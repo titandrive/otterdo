@@ -28,10 +28,15 @@
         <activity
             android:name=".SettingsActivity"
             android:exported="true"
+            android:theme="@style/Theme.OpenTodoWidget.Settings"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- A long press on the widget offers these settings (the launcher's "configure" entry). -->
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
 

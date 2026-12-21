@@ -40,7 +40,11 @@ object Live {
 }
 
 class LiveStarter : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Live.apply(context)
+    override fun onReceive(context: Context, intent: Intent) {
+        Live.apply(context)
+        // After an update the launcher still holds the old build's layout: draw the new one over it.
+        TodayWidget.redrawAll(context)
+    }
 }
 
 /**
