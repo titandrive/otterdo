@@ -68,6 +68,8 @@ import kotlinx.coroutines.delay
 class SettingsActivity : ComponentActivity() {
     private val io = Executors.newSingleThreadExecutor()
     private lateinit var prefs: Prefs
+    /** The widget the preview stands for: the one being configured, else the first on the home screen. */
+    private var shown = AppWidgetManager.INVALID_APPWIDGET_ID
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,6 +78,7 @@ class SettingsActivity : ComponentActivity() {
         // stays however this screen is left.
         val widget = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         if (widget != AppWidgetManager.INVALID_APPWIDGET_ID) setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget))
+        shown = if (widget != AppWidgetManager.INVALID_APPWIDGET_ID) widget else Lists.firstWidget(this)
         Live.apply(this)
         enableEdgeToEdge()
         setContent { AppTheme { Screen() } }
@@ -172,7 +175,7 @@ class SettingsActivity : ComponentActivity() {
                     SectionCard("Server", R.drawable.ic_server) {
                         if (connected) {
                             val name = remember(version) { prefs.userName }
-                            val count = remember(version) { Lists.today(this@SettingsActivity).size }
+                            val count = remember(version) { Lists.rows(this@SettingsActivity, shown).size }
                             SettingLabel(
                                 if (name != null) "Connected as $name" else "Connected",
                                 "${prefs.server.removePrefix("https://")} · $count ${if (count == 1) "task" else "tasks"} in Today",
@@ -258,7 +261,7 @@ class SettingsActivity : ComponentActivity() {
     /** The widget as it looks now, over the real wallpaper (see the hole in the page behind it). */
     @Composable
     private fun Preview(opacity: Int, version: Int, onBounds: (Rect) -> Unit) {
-        val rows = remember(version) { Lists.today(this).size.coerceAtMost(3) }
+        val rows = remember(version) { Lists.rows(this, shown).size.coerceAtMost(3) }
         Box(
             Modifier
                 .fillMaxWidth()
@@ -267,7 +270,7 @@ class SettingsActivity : ComponentActivity() {
                 .padding(12.dp),
         ) {
             AndroidView(
-                factory = { WidgetPreview(it) },
+                factory = { WidgetPreview(it, shown) },
                 update = { it.show(opacity, version) },
                 // The header and up to three tasks, or room for the line an empty widget shows.
                 modifier = Modifier.fillMaxWidth().height(if (rows == 0) 120.dp else 48.dp + 54.dp * rows),
@@ -327,7 +330,7 @@ class SettingsActivity : ComponentActivity() {
  * The widget drawn in the app: the same layouts a launcher gets, filled from the cached tasks. It
  * is only to look at, so touches pass through to the page (which scrolls) and its buttons do nothing.
  */
-private class WidgetPreview(context: Context) : FrameLayout(context) {
+private class WidgetPreview(context: Context, private val shown: Int) : FrameLayout(context) {
     private var drawn = -1
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
@@ -337,8 +340,8 @@ private class WidgetPreview(context: Context) : FrameLayout(context) {
             drawn = version
             removeAllViews()
             val today = LocalDate.now()
-            val rows = Lists.today(context).take(4)
-            val widget = TodayWidget.frame(context, 0).apply(context, this)
+            val rows = Lists.rows(context, shown).take(4)
+            val widget = TodayWidget.frame(context, shown).apply(context, this)
             val list = widget.findViewById<ListView>(R.id.list)
             list.adapter = object : BaseAdapter() {
                 override fun getCount() = rows.size

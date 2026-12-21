@@ -1,43 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The header's menu: its rows are built in MenuActivity, since they depend on the account's projects and labels. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/scrim"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <LinearLayout
+    <ScrollView
         android:id="@+id/sheet"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:layout_margin="10dp"
+        android:layout_marginHorizontal="10dp"
+        android:layout_marginTop="56dp"
+        android:layout_marginBottom="10dp"
         android:background="@drawable/sheet_bg"
         android:clickable="true"
-        android:orientation="vertical"
-        android:paddingVertical="8dp">
+        android:clipToOutline="true"
+        android:scrollbars="none">
 
-        <TextView
-            android:id="@+id/open_today"
-            style="@style/MenuItem"
-            android:text="@string/menu_open_today" />
-
-        <TextView
-            android:id="@+id/refresh"
-            style="@style/MenuItem"
-            android:text="@string/menu_refresh" />
-
-        <TextView
-            android:id="@+id/settings"
-            style="@style/MenuItem"
-            android:text="@string/menu_settings" />
-
-        <TextView
-            android:id="@+id/status"
+        <LinearLayout
+            android:id="@+id/items"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingHorizontal="18dp"
-            android:paddingTop="6dp"
-            android:paddingBottom="8dp"
-            android:textColor="@color/muted"
-            android:textSize="11.5sp" />
-    </LinearLayout>
+            android:orientation="vertical"
+            android:paddingVertical="8dp" />
+    </ScrollView>
 </FrameLayout>

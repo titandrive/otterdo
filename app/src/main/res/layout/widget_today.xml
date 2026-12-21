@@ -42,6 +42,8 @@
                     android:layout_height="wrap_content"
                     android:fontFamily="@font/jetbrains_mono"
                     android:includeFontPadding="false"
+                    android:ellipsize="end"
+                    android:maxWidth="190dp"
                     android:singleLine="true"
                     android:text="@string/today"
                     android:textColor="@color/mauve"

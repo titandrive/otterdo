@@ -62,6 +62,13 @@ class Prefs(context: Context) {
         get() = p.getBoolean("live", false)
         set(v) = p.edit().putBoolean("live", v).apply()
 
+    /** What the widget [id] lists; Today, unnarrowed, until its menu says otherwise. */
+    fun view(id: Int): ViewSpec = ViewSpec.parse(p.getString("view.$id", null))
+
+    fun setView(id: Int, spec: ViewSpec) = p.edit().putString("view.$id", spec.toJson().toString()).apply()
+
+    fun forgetView(id: Int) = p.edit().remove("view.$id").apply()
+
     /** This install's name on the server's event stream: random, made once. */
     val device: String
         get() = p.getString("device", null) ?: ("widget-" + java.util.UUID.randomUUID().toString()).also { p.edit().putString("device", it).apply() }

@@ -1,24 +1,26 @@
 package local.opentodowidget
 
 import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
+import android.text.TextUtils
 import android.text.format.DateFormat
-import android.view.KeyEvent
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
-import android.view.WindowManager
-import android.view.inputmethod.EditorInfo
-import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
-import java.io.IOException
-import java.time.LocalDate
-import java.time.LocalTime
 import java.util.Date
-import java.util.UUID
-import java.util.concurrent.Executors
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlin.math.roundToInt
 
 /** A card at the bottom of the screen over the dimmed home screen; a tap outside it closes. */
 abstract class SheetActivity : Activity() {
@@ -41,105 +43,168 @@ abstract class SheetActivity : Activity() {
 }
 
 /**
- * Quick add over the home screen. The line is read by the server's own quick-add parser, so dates,
- * `#project`, `@label` and `p1` work as in OpenTodo; a line that names no date is due today, since
- * the widget shows Today.
+ * The header's menu, for the widget whose header was tapped: which list it shows (Today, Upcoming,
+ * the Inbox), which projects and labels of it, then the list in the app, a refresh, the settings,
+ * and when the data is from. A choice is saved and drawn at once; picking a list closes the menu,
+ * ticking projects and labels leaves it open for more.
  */
-class AddActivity : SheetActivity() {
-    private val io = Executors.newSingleThreadExecutor()
-    private val key = UUID.randomUUID().toString()
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        sheet(R.layout.activity_add)
-        val line = findViewById<EditText>(R.id.line)
-        line.requestFocus()
-        line.setOnEditorActionListener { _, action, event ->
-            val enter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
-            if (action == EditorInfo.IME_ACTION_SEND || enter) { submit(); true } else false
-        }
-        findViewById<View>(R.id.send).setOnClickListener { submit() }
-    }
-
-    private fun submit() {
-        val line = findViewById<EditText>(R.id.line)
-        val send = findViewById<View>(R.id.send)
-        val status = findViewById<TextView>(R.id.status)
-        val text = line.text.toString().trim()
-        val api = Prefs(this).api()
-        if (text.isEmpty() || api == null || !send.isEnabled) return
-        send.isEnabled = false
-        line.isEnabled = false
-        status.visibility = View.VISIBLE
-        status.setText(R.string.adding)
-        val now = LocalTime.now()
-        val today = LocalDate.now().toString()
-        io.execute {
-            val error = try {
-                create(api, text, today, "%02d:%02d".format(now.hour, now.minute))
-                null
-            } catch (e: ApiException) {
-                e.message ?: "HTTP ${e.status}"
-            } catch (e: IOException) {
-                "Can't reach the server. Nothing was added."
-            }
-            runOnUiThread {
-                if (error == null) {
-                    Sync.runAsync(this)
-                    SyncJob.soon(this)
-                    finish()
-                } else {
-                    status.text = error
-                    send.isEnabled = true
-                    line.isEnabled = true
-                }
-            }
-        }
-    }
-
-    private fun create(api: Api, line: String, today: String, now: String) {
-        var title = line
-        var fields = JSONObject()
-        try {
-            val parsed = api.post("/quick-add/parse", JSONObject().put("line", line).put("today", today).put("now", now))
-            parsed.str("title")?.let { title = it }
-            fields = parsed.optJSONObject("fields") ?: fields
-        } catch (e: ApiException) {
-            // A server without the parser, or a line it refuses: the line is the title. A token problem is reported.
-            if (e.status == 401 || e.status == 403) throw e
-        }
-        val body = JSONObject().put("title", title)
-        for (k in listOf("due", "deadline", "start", "evening", "day_part", "energy", "project_id", "priority", "estimate_minutes", "recurrence")) {
-            if (fields.has(k) && !fields.isNull(k)) body.put(k, fields.get(k))
-        }
-        fields.optJSONArray("labels")?.let { labels ->
-            val ids = JSONArray()
-            for (i in 0 until labels.length()) {
-                val l = labels.optJSONObject(i) ?: continue
-                // A label the line names that does not exist yet is created first, as the app does.
-                val id = l.str("id") ?: l.str("name")?.let { api.post("/labels", JSONObject().put("name", it), "$key-label-$i").str("id") }
-                if (id != null) ids.put(id)
-            }
-            if (ids.length() > 0) body.put("labels", ids)
-        }
-        if (!body.has("due") && !body.has("start") && !body.has("deadline")) body.put("due", JSONObject().put("date", today))
-        api.post("/tasks?default_reminder=true", body, key)
-    }
-}
-
-/** The header's menu: the list in the app, a refresh, the settings, and when the data is from. */
 class MenuActivity : SheetActivity() {
+    private lateinit var prefs: Prefs
+    private lateinit var items: LinearLayout
+    private lateinit var scroll: ScrollView
+    private lateinit var font: Typeface
+    private var widget = AppWidgetManager.INVALID_APPWIDGET_ID
+    private var spec = ViewSpec()
+    private var projectsOpen = false
+    private var labelsOpen = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sheet(R.layout.activity_menu)
-        findViewById<View>(R.id.open_today).setOnClickListener { OpenTodo.open(this, "/today"); finish() }
-        findViewById<View>(R.id.refresh).setOnClickListener { TodayWidget.refresh(this); finish() }
-        findViewById<View>(R.id.settings).setOnClickListener {
-            startActivity(android.content.Intent(this, SettingsActivity::class.java))
+        prefs = Prefs(this)
+        items = findViewById(R.id.items)
+        scroll = findViewById(R.id.sheet)
+        font = resources.getFont(R.font.jetbrains_mono)
+        widget = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        if (widget == AppWidgetManager.INVALID_APPWIDGET_ID) widget = Lists.firstWidget(this)
+        spec = prefs.view(widget)
+        // A project or label that is gone would narrow the list to nothing, unseen: it is unticked.
+        Store.snapshot(this)?.let { s ->
+            val kept = spec.copy(
+                projects = spec.projects.filterTo(LinkedHashSet()) { it == ViewSpec.NO_PROJECT || s.projects[it]?.archived == false },
+                labels = spec.labels.filterTo(LinkedHashSet()) { it in s.labels },
+            )
+            if (kept != spec) set(kept)
+        }
+        render()
+    }
+
+    private fun dp(v: Float): Int = (v * resources.displayMetrics.density).roundToInt()
+
+    private fun set(next: ViewSpec) {
+        spec = next
+        prefs.setView(widget, next)
+        TodayWidget.redrawAll(this)
+    }
+
+    private fun words(text: String, color: Int, sp: Float) = TextView(this).apply {
+        this.text = text
+        setTextColor(getColor(color))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+        typeface = font
+        includeFontPadding = false
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+    }
+
+    private fun image(icon: Int, tint: Int, inset: Float = 0f) = ImageView(this).apply {
+        setImageResource(icon)
+        imageTintList = ColorStateList.valueOf(getColor(tint))
+        dp(inset).let { setPadding(it, it, it, it) }
+    }
+
+    /** One row: an icon, words, then on the right a note, a tick or an arrow. */
+    private fun row(icon: Int, tint: Int, text: String, inset: Float = 0f, indent: Boolean = false, note: String? = null, ticked: Boolean = false, arrow: Boolean? = null, tap: () -> Unit) {
+        val ripple = TypedValue().also { theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true) }.resourceId
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(if (indent) 30f else 16f), 0, dp(14f), 0)
+            setBackgroundResource(ripple)
+            setOnClickListener { tap() }
+        }
+        if (icon != 0) r.addView(image(icon, tint, inset), LinearLayout.LayoutParams(dp(24f), dp(24f)))
+        r.addView(words(text, if (ticked && arrow == null) R.color.mauve else R.color.text, 15f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(if (icon != 0) 14f else 0f) })
+        if (note != null) r.addView(words(note, R.color.muted, 13f).apply { maxWidth = dp(150f) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(8f) })
+        when {
+            arrow != null -> r.addView(image(R.drawable.ic_chevron_down, R.color.muted).apply { rotation = if (arrow) 180f else 0f }, LinearLayout.LayoutParams(dp(24f), dp(24f)).apply { marginStart = dp(4f) })
+            ticked -> r.addView(image(R.drawable.ic_check, R.color.mauve), LinearLayout.LayoutParams(dp(24f), dp(24f)).apply { marginStart = dp(8f) })
+            else -> r.addView(View(this), LinearLayout.LayoutParams(dp(24f), dp(24f)).apply { marginStart = dp(8f) })
+        }
+        items.addView(r, LinearLayout.LayoutParams(MATCH_PARENT, dp(48f)))
+    }
+
+    private fun rule() {
+        items.addView(View(this).apply { setBackgroundColor(getColor(R.color.surface0)) }, LinearLayout.LayoutParams(MATCH_PARENT, dp(1f)).apply {
+            topMargin = dp(6f)
+            bottomMargin = dp(6f)
+        })
+    }
+
+    /** What a narrowing row says on its right: All, the one name, or how many. */
+    private fun summary(picked: Set<String>, name: (String) -> String?): String = when (picked.size) {
+        0 -> getString(R.string.menu_all)
+        1 -> name(picked.first()) ?: "1"
+        else -> picked.size.toString()
+    }
+
+    private fun toggle(set: Set<String>, id: String): Set<String> = if (id in set) set - id else set + id
+
+    private fun render() {
+        val at = scroll.scrollY
+        items.removeAllViews()
+        val snapshot = Store.snapshot(this)
+
+        items.addView(words(getString(R.string.menu_show), R.color.muted, 12f).apply { setPadding(dp(16f), dp(8f), dp(16f), dp(6f)) })
+        for ((kind, icon, tint) in listOf(
+            Triple(ViewSpec.TODAY, R.drawable.ic_cal, R.color.green),
+            Triple(ViewSpec.UPCOMING, R.drawable.ic_upcoming, R.color.mauve),
+            Triple(ViewSpec.INBOX, R.drawable.ic_inbox, R.color.blue),
+        )) {
+            val count = if (snapshot == null) null else Lists.rows(this, spec.copy(kind = kind)).size.toString()
+            row(icon, tint, Lists.name(this, kind), inset = if (kind == ViewSpec.INBOX) 2.5f else 0f, note = count, ticked = spec.kind == kind) {
+                set(spec.copy(kind = kind))
+                finish()
+            }
+        }
+
+        if (snapshot != null) {
+            val projects = snapshot.projects.values.filter { !it.archived }.sortedBy { it.name.lowercase() }
+            val labels = snapshot.labels.values.sortedBy { it.name.lowercase() }
+            if (spec.kind != ViewSpec.INBOX || labels.isNotEmpty()) rule()
+            // Every Inbox task is without a project, so there is nothing to pick there.
+            if (spec.kind != ViewSpec.INBOX) {
+                row(R.drawable.ic_hash, R.color.subtext1, getString(R.string.menu_projects), inset = 4.5f, arrow = projectsOpen,
+                    note = summary(spec.projects) { if (it == ViewSpec.NO_PROJECT) getString(R.string.no_project) else snapshot.projects[it]?.name }) {
+                    projectsOpen = !projectsOpen
+                    render()
+                }
+                if (projectsOpen) {
+                    row(0, 0, getString(R.string.menu_all), indent = true, ticked = spec.projects.isEmpty()) { set(spec.copy(projects = emptySet())); render() }
+                    row(R.drawable.ic_inbox, R.color.muted, getString(R.string.no_project), inset = 2.5f, indent = true, ticked = ViewSpec.NO_PROJECT in spec.projects) {
+                        set(spec.copy(projects = toggle(spec.projects, ViewSpec.NO_PROJECT))); render()
+                    }
+                    for (p in projects) row(R.drawable.ic_hash, Palette.nearest(p.color), p.name, inset = 4.5f, indent = true, ticked = p.id in spec.projects) {
+                        set(spec.copy(projects = toggle(spec.projects, p.id))); render()
+                    }
+                }
+            }
+            if (labels.isNotEmpty()) {
+                row(R.drawable.ic_tag, R.color.subtext1, getString(R.string.menu_labels), arrow = labelsOpen, note = summary(spec.labels) { snapshot.labels[it]?.name }) {
+                    labelsOpen = !labelsOpen
+                    render()
+                }
+                if (labelsOpen) {
+                    row(0, 0, getString(R.string.menu_all), indent = true, ticked = spec.labels.isEmpty()) { set(spec.copy(labels = emptySet())); render() }
+                    for (l in labels) row(R.drawable.ic_tag, Palette.nearest(l.color), l.name, indent = true, ticked = l.id in spec.labels) {
+                        set(spec.copy(labels = toggle(spec.labels, l.id))); render()
+                    }
+                }
+            }
+        }
+
+        rule()
+        row(0, 0, getString(R.string.menu_open, Lists.name(this, spec.kind))) { OpenTodo.open(this, spec.path); finish() }
+        row(0, 0, getString(R.string.menu_refresh)) { TodayWidget.refresh(this); finish() }
+        row(0, 0, getString(R.string.menu_settings)) {
+            startActivity(Intent(this, SettingsActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget))
             finish()
         }
-        findViewById<TextView>(R.id.status).text = Status.line(this)
+        items.addView(words(Status.line(this), R.color.muted, 11.5f).apply {
+            maxLines = 4
+            setPadding(dp(16f), dp(6f), dp(16f), dp(8f))
+        })
+        scroll.post { scroll.scrollTo(0, at) }
     }
 }
 

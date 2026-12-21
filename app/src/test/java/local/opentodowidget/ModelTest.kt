@@ -129,4 +129,114 @@ class ModelTest {
         assertEquals(R.color.mauve, Palette.nearest(null))
         assertEquals(R.color.mauve, Palette.nearest("tomato"))
     }
+
+    @Test
+    fun quickAddReadsTheServersChips() {
+        val line = "Sample tomorrow 3pm p1 #nope"
+        val p = Parsed.from(line, JSONObject("""{"title":"Sample #nope","fields":{"due":{"date":"2026-12-21","time":"15:00"},"priority":1},
+            "chips":[{"kind":"due","text":"x","start":7,"end":19},{"kind":"priority","text":"P1","start":20,"end":22},
+                     {"kind":"unmatched","text":"#nope","start":23,"end":28},{"kind":"label","text":"bad","start":30,"end":40}]}"""))
+        assertEquals("Sample #nope", p.title)
+        assertEquals(listOf("due", "priority"), p.tokens.map { it.kind })
+        assertEquals("tomorrow 3pm", line.substring(p.token("due")!!.start, p.token("due")!!.end))
+        assertEquals(1, p.fields.getInt("priority"))
+    }
+
+    @Test
+    fun quickAddChipWordsAndEdits() {
+        val today = LocalDate.parse("2026-12-20")
+        assertEquals("Tomorrow 15:00", QuickText.dueLabel(today.plusDays(1), LocalTime.of(15, 0), today, true))
+        assertEquals("Today", QuickText.dueLabel(today, null, today, true))
+        assertEquals("Wednesday 3:00 PM", QuickText.dueLabel(today.plusDays(3), LocalTime.of(15, 0), today, false))
+        assertEquals("Jan 9 2027", QuickText.dueLabel(LocalDate.parse("2027-01-09"), null, today, true))
+        assertEquals(R.color.red, QuickText.dueTone(today.minusDays(2), today))
+        assertEquals(R.color.peach, QuickText.dueTone(today.plusDays(1), today))
+        assertEquals("At time of task", QuickText.reminderLabel(JSONArray("""[{"kind":"relative","offset_minutes":0}]""")))
+        assertEquals("30 min before", QuickText.reminderLabel(JSONArray("""[{"kind":"relative","offset_minutes":-30}]""")))
+        assertEquals("2 hours before", QuickText.reminderLabel(JSONArray("""[{"kind":"relative","offset_minutes":-120}]""")))
+        assertEquals(null, QuickText.reminderLabel(JSONArray()))
+
+        fun apply(text: String, token: Token?, words: String?) = QuickText.edit(text, token, words).let { (a, b, w) -> text.replaceRange(a, b, w) }
+        assertEquals("Sample today p1", apply("Sample tomorrow 3pm p1", Token("due", 7, 19), "today"))
+        assertEquals("Sample p1", apply("Sample tomorrow 3pm p1", Token("due", 7, 19), null))
+        assertEquals("Sample tomorrow ", apply("Sample", null, "tomorrow"))
+        assertEquals("tomorrow ", apply("", null, "tomorrow"))
+        assertEquals("sideproject", QuickText.norm("Side-Project "))
+    }
+
+    @Test
+    fun quickAddShorthands() {
+        assertEquals("Call mum tmr 3pm" to listOf(9), QuickText.shorthand("Call mum tom 3pm"))
+        assertEquals("Tmr gym, tdy rest" to listOf(0, 9), QuickText.shorthand("Tom gym, tod rest").let { it.first.replaceFirst("tmr", "Tmr") to it.second })
+        // Longer words, quoted words, projects and labels are left alone.
+        assertEquals("tomato today atom \"tom\" #tom @tod" to emptyList<Int>(), QuickText.shorthand("tomato today atom \"tom\" #tom @tod"))
+        // A swapped word the server kept in the title (a second date) reads as typed again.
+        assertEquals("Ask tom", QuickText.unswap("Ask tmr", "Ask tom friday", listOf(4), listOf(Token("due", 8, 14))))
+        assertEquals("Ask", QuickText.unswap("Ask", "Ask tom", listOf(4), listOf(Token("due", 4, 7))))
+    }
+
+    private fun rows(s: Snapshot, spec: ViewSpec) = s.rows(spec, today, noon, zone, null).map { it.id }
+
+    @Test
+    fun upcomingHoldsWhatIsAheadByDay() {
+        val s = snapshot(
+            task("today", "due" to due("2026-12-20")),
+            task("later", "due" to due("2026-12-28")),
+            task("tomorrow-late", "due" to due("2026-12-21", "18:00")),
+            task("tomorrow", "due" to due("2026-12-21", "09:00")),
+            task("deadline", "deadline" to "2026-12-22"),
+            task("someday", "due" to due("2026-12-23"), "start" to "someday", "project_id" to "p"),
+            task("waiting", "due" to due("2026-12-23"), "start" to "2026-12-22", "project_id" to "p"),
+            task("unplaced", "start" to "2026-12-24"),
+            projects = JSONArray().put(JSONObject().put("id", "p").put("name", "P")),
+        )
+        assertEquals(listOf("tomorrow", "tomorrow-late", "deadline", "unplaced", "later"), rows(s, ViewSpec(ViewSpec.UPCOMING)))
+        assertEquals(listOf("today"), rows(s, ViewSpec()))
+    }
+
+    @Test
+    fun inboxHoldsTheUnplacedAndFollowsParents() {
+        val s = snapshot(
+            task("b", "position" to 2.0),
+            task("a", "position" to 1.0),
+            task("dated", "due" to due("2026-12-20")),
+            task("placed", "project_id" to "p"),
+            task("child-of-placed", "parent_id" to "placed"),
+            task("done-parent", "project_id" to "p", "completed_at" to 5),
+            task("child-of-done", "parent_id" to "done-parent"),
+            task("child-of-a", "parent_id" to "a", "position" to 3.0),
+            task("deadline-only", "deadline" to "2026-12-30", "position" to 4.0),
+            task("week", "sector" to "2026-W52"),
+            task("someday", "start" to "someday"),
+            projects = JSONArray().put(JSONObject().put("id", "p").put("name", "P")),
+        )
+        assertEquals(listOf("a", "b", "child-of-a", "deadline-only"), rows(s, ViewSpec(ViewSpec.INBOX)))
+        // The cache keeps the answer, and a ticked project does not empty the Inbox.
+        val again = Snapshot.parse(s.toJson().toString())!!
+        assertEquals(listOf("a", "b", "child-of-a", "deadline-only"), rows(again, ViewSpec(ViewSpec.INBOX, projects = setOf("p"))))
+        assertEquals("a", again.task("a")?.id)
+    }
+
+    @Test
+    fun aViewIsNarrowedToTickedProjectsAndLabels() {
+        val s = snapshot(
+            task("home", "due" to due("2026-12-20"), "project_id" to "h", "labels" to JSONArray().put("l1")),
+            task("work", "due" to due("2026-12-20"), "project_id" to "w", "labels" to JSONArray().put("l2")),
+            task("none", "due" to due("2026-12-20")),
+            projects = JSONArray().put(JSONObject().put("id", "h").put("name", "Home")).put(JSONObject().put("id", "w").put("name", "Work")),
+        )
+        assertEquals(setOf("home", "work", "none"), rows(s, ViewSpec()).toSet())
+        assertEquals(listOf("home"), rows(s, ViewSpec(projects = setOf("h"))))
+        assertEquals(setOf("home", "none"), rows(s, ViewSpec(projects = setOf("h", ViewSpec.NO_PROJECT))).toSet())
+        assertEquals(listOf("work"), rows(s, ViewSpec(labels = setOf("l2"))))
+        assertEquals(emptyList<String>(), rows(s, ViewSpec(projects = setOf("h"), labels = setOf("l2"))))
+
+        val spec = ViewSpec(ViewSpec.UPCOMING, setOf("h", ViewSpec.NO_PROJECT), setOf("l1"))
+        assertEquals(spec, ViewSpec.parse(spec.toJson().toString()))
+        assertEquals(ViewSpec(), ViewSpec.parse("nonsense"))
+        assertEquals(ViewSpec(), ViewSpec.parse(null))
+        assertTrue(spec.filtered)
+        assertFalse(ViewSpec(ViewSpec.INBOX, projects = setOf("h")).filtered)
+        assertEquals("/inbox", ViewSpec(ViewSpec.INBOX).path)
+    }
 }

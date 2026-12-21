@@ -70,8 +70,8 @@ class RowActionActivity : Activity() {
 
     /** Hides the row at once, remembers the tick, and sends it: now if this process lives, else by the job. */
     private fun complete(id: String) {
-        val row = Lists.today(this).firstOrNull { it.id == id } ?: return
-        Store.addPending(this, Pending(id, row.occurrence, row.recurring, System.currentTimeMillis()))
+        val task = Store.snapshot(this)?.task(id) ?: return
+        Store.addPending(this, Pending(id, task.due?.date, task.recurring, System.currentTimeMillis()))
         TodayWidget.redrawAll(this)
         Sync.runAsync(this)
         SyncJob.soon(this)

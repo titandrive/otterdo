@@ -9,6 +9,17 @@
     <string name="add_task">Add task</string>
     <string name="complete">Complete task</string>
     <string name="empty_today">Nothing due today</string>
+    <string name="empty_upcoming">Nothing coming up</string>
+    <string name="empty_inbox">The Inbox is empty</string>
+    <string name="empty_filtered">Nothing here for this filter</string>
+    <string name="upcoming">Upcoming</string>
+    <string name="tomorrow">Tomorrow</string>
+    <string name="filtered">filtered</string>
+    <string name="no_project">No project</string>
+    <string name="menu_show">Show</string>
+    <string name="menu_projects">Projects</string>
+    <string name="menu_labels">Labels</string>
+    <string name="menu_all">All</string>
     <string name="not_set_up">Tap to connect to your OpenTodo server</string>
     <string name="inbox">Inbox</string>
 
@@ -31,9 +42,16 @@
     <string name="live_help">Keeps one connection to your server open and refreshes the widget the moment a task changes anywhere. Android shows a silent notification while it runs (hidden unless you allow notifications for this app) and it uses a little battery. Off: the widget refreshes on the schedule above.</string>
     <string name="live_channel">Live updates</string>
     <string name="live_running">Listening for changes on your OpenTodo server</string>
-    <string name="add_hint">Task name, e.g. Call the dentist tomorrow 9:00 p1</string>
-    <string name="adding">Adding…</string>
-    <string name="menu_open_today">Open Today in OpenTodo</string>
+    <string name="shortcut_add_long">Add a task to OpenTodo</string>
+    <string name="task_name">Task name</string>
+    <string name="task_description">Description</string>
+    <string name="task_added">Task added</string>
+    <string name="add_more">More</string>
+    <string name="discard_title">Discard changes?</string>
+    <string name="discard_body">The changes you\'ve made will not be saved.</string>
+    <string name="discard_cancel">Cancel</string>
+    <string name="discard_confirm">Discard</string>
+    <string name="menu_open">Open %1$s in OpenTodo</string>
     <string name="menu_refresh">Refresh</string>
     <string name="menu_settings">Widget settings</string>
     <string name="opentodo_missing">The OpenTodo app is not installed.</string>

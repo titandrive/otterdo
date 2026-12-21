@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A calendar page with the days ahead as dots. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M6.5,5 H17.5 A2.5,2.5 0 0 1 20,7.5 V17.5 A2.5,2.5 0 0 1 17.5,20 H6.5 A2.5,2.5 0 0 1 4,17.5 V7.5 A2.5,2.5 0 0 1 6.5,5 Z M4,9.5 H20 M8,3 V6.5 M16,3 V6.5"
+        android:strokeColor="#ffffff" android:strokeWidth="1.9" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M8,13.2 h0.01 M12,13.2 h0.01 M16,13.2 h0.01 M8,16.6 h0.01 M12,16.6 h0.01" android:strokeColor="#ffffff" android:strokeWidth="2.2" android:strokeLineCap="round" />
+</vector>

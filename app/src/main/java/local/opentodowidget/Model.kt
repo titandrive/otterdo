@@ -37,6 +37,8 @@ data class Task(
     val recurring: Boolean,
     val assigneeId: String?,
     val position: Double,
+    /** In the Inbox, as the server's tasks said when fetched: no project, no schedule, and no parent with either. */
+    val inbox: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("title", title).put("project_id", projectId ?: JSONObject.NULL).put("parent_id", parentId ?: JSONObject.NULL)
@@ -44,7 +46,7 @@ data class Task(
         .put("due", due?.let { JSONObject().put("date", it.date).put("time", it.time ?: JSONObject.NULL).put("tz", it.tz ?: JSONObject.NULL) } ?: JSONObject.NULL)
         .put("deadline", deadline ?: JSONObject.NULL).put("start", start ?: JSONObject.NULL).put("start_time", startTime ?: JSONObject.NULL)
         .put("labels", JSONArray(labels)).put("recurrence", if (recurring) "x" else JSONObject.NULL)
-        .put("assignee_id", assigneeId ?: JSONObject.NULL).put("position", position)
+        .put("assignee_id", assigneeId ?: JSONObject.NULL).put("position", position).put("inbox", inbox)
 
     companion object {
         private val DATE = Regex("""\d{4}-\d\d-\d\d""")
@@ -77,6 +79,7 @@ data class Task(
                 recurring = o.str("recurrence") != null,
                 assigneeId = o.str("assignee_id"),
                 position = o.optDouble("position", 0.0),
+                inbox = o.optBoolean("inbox", false),
             )
         }
     }
@@ -84,12 +87,47 @@ data class Task(
 
 data class Named(val id: String, val name: String, val color: String?, val archived: Boolean = false)
 
+/**
+ * What one widget lists: Today, Upcoming or the Inbox, narrowed to the ticked projects and labels.
+ * Nothing ticked is no narrowing. [NO_PROJECT] among the projects stands for tasks without one.
+ */
+data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptySet(), val labels: Set<String> = emptySet()) {
+    val filtered: Boolean get() = (kind != INBOX && projects.isNotEmpty()) || labels.isNotEmpty()
+
+    /** The page of the OpenTodo app that shows this list. */
+    val path: String get() = when (kind) { UPCOMING -> "/upcoming"; INBOX -> "/inbox"; else -> "/today" }
+
+    /** Whether [t] passes the ticked projects and labels. Every Inbox task is without a project, so projects do not narrow the Inbox. */
+    fun keeps(t: Task): Boolean =
+        (kind == INBOX || projects.isEmpty() || (t.projectId ?: NO_PROJECT) in projects) && (labels.isEmpty() || t.labels.any { it in labels })
+
+    fun toJson(): JSONObject = JSONObject().put("kind", kind).put("projects", JSONArray(projects.toList())).put("labels", JSONArray(labels.toList()))
+
+    companion object {
+        const val TODAY = "today"
+        const val UPCOMING = "upcoming"
+        const val INBOX = "inbox"
+        const val NO_PROJECT = "none"
+
+        fun parse(json: String?): ViewSpec {
+            if (json.isNullOrEmpty()) return ViewSpec()
+            return try {
+                val o = JSONObject(json)
+                fun set(key: String) = o.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNullTo(LinkedHashSet()) { a.optString(it).takeIf { s -> s.isNotEmpty() } } }.orEmpty()
+                ViewSpec(o.optString("kind").takeIf { it == UPCOMING || it == INBOX } ?: TODAY, set("projects"), set("labels"))
+            } catch (e: Exception) {
+                ViewSpec()
+            }
+        }
+    }
+}
+
 /** One line of the widget. */
 data class Row(
     val id: String,
     val title: String,
     val priority: Int,
-    /** The due date and time on this phone's clock; null for a task that is here by its deadline or start alone. */
+    /** The due date and time on this phone's clock; null for a task that is here by its deadline or start alone, or has no date. */
     val date: String?,
     val time: String?,
     /** Due before today, due today at a time that has passed, or past its deadline: drawn in red. */
@@ -105,8 +143,8 @@ data class Row(
 )
 
 /**
- * What the last refresh fetched: every open task that carries a date of some kind, with the
- * projects and labels to name them. The lists are computed from it when drawn, so a widget turns
+ * What the last refresh fetched: every open task that carries a date of some kind or is in the
+ * Inbox, with the projects and labels to name them. The lists are computed from it when drawn, so a widget turns
  * over at midnight without the network.
  */
 class Snapshot(val fetchedAt: Long, val tasks: List<Task>, val projects: Map<String, Named>, val labels: Map<String, Named>, private val reminderCounts: Map<String, Int>) {
@@ -117,13 +155,62 @@ class Snapshot(val fetchedAt: Long, val tasks: List<Task>, val projects: Map<Str
      * assigned to someone else or in an archived project; by due date and time, priority, position.
      * [hidden] are the tasks ticked here that the server has not confirmed yet.
      */
-    fun today(today: LocalDate, now: LocalTime, zone: ZoneId, me: String?, hidden: Set<String> = emptySet()): List<Row> {
-        val day = today.toString()
-        val clock = "%02d:%02d".format(now.hour, now.minute)
-        return tasks.asSequence()
+    fun today(today: LocalDate, now: LocalTime, zone: ZoneId, me: String?, hidden: Set<String> = emptySet()): List<Row> =
+        rows(ViewSpec(), today, now, zone, me, hidden)
+
+    /** The list [spec] names, narrowed to its projects and labels. */
+    fun rows(spec: ViewSpec, today: LocalDate, now: LocalTime, zone: ZoneId, me: String?, hidden: Set<String> = emptySet()): List<Row> {
+        val mine = tasks.asSequence()
             .filter { it.id !in hidden }
             .filter { me == null || it.assigneeId == null || it.assigneeId == me }
             .filter { it.projectId == null || projects[it.projectId]?.archived != true }
+            .filter { spec.keeps(it) }
+        return when (spec.kind) {
+            ViewSpec.UPCOMING -> upcoming(mine, today, now, zone)
+            ViewSpec.INBOX -> mine.filter { it.inbox }.sortedWith(compareBy({ it.position }, { it.id })).map { row(it, null, false) }.toList()
+            else -> today(mine, today, now, zone)
+        }
+    }
+
+    /** The open task [id], whatever list it is in. */
+    fun task(id: String): Task? = tasks.firstOrNull { it.id == id }
+
+    private fun row(t: Task, local: Due?, overdue: Boolean) = Row(
+        id = t.id, title = t.title, priority = t.priority, date = local?.date, time = local?.time, overdue = overdue,
+        recurring = t.recurring, occurrence = t.due?.date, deadline = t.deadline,
+        project = t.projectId?.let { projects[it] }, labels = t.labels.mapNotNull { labels[it] },
+        reminders = reminderCounts[t.id] ?: 0,
+    )
+
+    /**
+     * Upcoming as the OpenTodo app lists it (web/src/lib/views.ts inUpcoming, upcomingDate): open
+     * tasks due after today, undated ones whose deadline is ahead, and tasks without a project that
+     * wait for a start date, under that date; not those parked in Someday or waiting for a start
+     * otherwise. By the day they are listed under, then time, priority, position.
+     */
+    private fun upcoming(tasks: Sequence<Task>, today: LocalDate, now: LocalTime, zone: ZoneId): List<Row> {
+        val day = today.toString()
+        val clock = "%02d:%02d".format(now.hour, now.minute)
+        return tasks.mapNotNull { t ->
+            val local = t.due?.local(zone)
+            val deferred = t.start != null && t.start != "someday" && (t.start > day || (t.start == day && t.startTime != null && t.startTime > clock))
+            val on = when {
+                t.projectId == null && deferred -> if (local == null) t.start else local.date.takeIf { it > day }
+                t.start == "someday" || deferred -> null
+                local != null -> local.date.takeIf { it > day }
+                else -> t.deadline?.takeIf { it > day }
+            } ?: return@mapNotNull null
+            Triple(t, on, row(t, local, false))
+        }
+            .sortedWith(compareBy({ it.second }, { it.third.time ?: "99:99" }, { it.first.priority }, { it.first.position }, { it.first.id }))
+            .map { it.third }
+            .toList()
+    }
+
+    private fun today(tasks: Sequence<Task>, today: LocalDate, now: LocalTime, zone: ZoneId): List<Row> {
+        val day = today.toString()
+        val clock = "%02d:%02d".format(now.hour, now.minute)
+        return tasks
             .mapNotNull { t ->
                 val local = t.due?.local(zone)
                 val hard = (local != null && local.date <= day) || (t.deadline != null && t.deadline <= day)
@@ -131,12 +218,7 @@ class Snapshot(val fetchedAt: Long, val tasks: List<Task>, val projects: Map<Str
                 if (!hard && !started) return@mapNotNull null
                 val late = local != null && (local.date < day || (local.date == day && local.time != null && local.time < clock))
                 val overdue = late || (t.deadline != null && t.deadline < day && local?.date != day)
-                t to Row(
-                    id = t.id, title = t.title, priority = t.priority, date = local?.date, time = local?.time, overdue = overdue,
-                    recurring = t.recurring, occurrence = t.due?.date, deadline = t.deadline,
-                    project = t.projectId?.let { projects[it] }, labels = t.labels.mapNotNull { labels[it] },
-                    reminders = reminderCounts[t.id] ?: 0,
-                )
+                t to row(t, local, overdue)
             }
             .sortedWith(
                 compareBy<Pair<Task, Row>>({ it.second.date ?: "9999-99-99" }, { it.second.time ?: "99:99" }, { it.first.priority }, { it.first.position }, { it.first.id }),
@@ -168,11 +250,29 @@ class Snapshot(val fetchedAt: Long, val tasks: List<Task>, val projects: Map<Str
 
         /**
          * From the server's answers: keeps the open tasks that have a due date, a deadline or a start
-         * date, and counts their reminders that are neither deleted nor dismissed.
+         * date, and those in the Inbox, and counts their reminders that are neither deleted nor dismissed.
+         *
+         * The Inbox is decided here, while every task is at hand (web/src/lib/inbox.ts): open, without
+         * a project or a schedule (a due date, a start, Someday, a time sector), and no parent that has
+         * either, whether that parent is open or done.
          */
         fun fromServer(now: Long, tasks: JSONArray, projects: JSONArray, labels: JSONArray, reminders: JSONArray): Snapshot {
-            val dated = (0 until tasks.length()).mapNotNull { i -> tasks.optJSONObject(i)?.let { Task.parseOpen(it) } }
-                .filter { it.due != null || it.deadline != null || (it.start != null && it.start != "someday") }
+            val all = (0 until tasks.length()).mapNotNull { tasks.optJSONObject(it) }
+            fun placed(o: JSONObject) = o.str("project_id") != null || !o.isNull("due") || o.str("start") != null || o.str("sector") != null
+            val byId = all.mapNotNull { o -> o.str("id")?.let { it to o } }.toMap()
+            fun inInbox(o: JSONObject): Boolean {
+                if (placed(o)) return false
+                var parent = o.str("parent_id")
+                var depth = 0
+                while (parent != null && depth++ < 64) {
+                    val p = byId[parent] ?: break
+                    if (placed(p)) return false
+                    parent = p.str("parent_id")
+                }
+                return true
+            }
+            val dated = all.mapNotNull { o -> Task.parseOpen(o)?.let { if (inInbox(o)) it.copy(inbox = true) else it } }
+                .filter { it.inbox || it.due != null || it.deadline != null || (it.start != null && it.start != "someday") }
             val ids = dated.mapTo(HashSet()) { it.id }
             val counts = HashMap<String, Int>()
             for (i in 0 until reminders.length()) {

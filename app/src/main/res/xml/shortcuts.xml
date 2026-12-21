@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long press on the app's icon: quick add, which a launcher can also pin as an icon of its own. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_shortcut_add"
+        android:shortcutId="add"
+        android:shortcutLongLabel="@string/shortcut_add_long"
+        android:shortcutShortLabel="@string/add_task">
+        <intent
+            android:action="local.opentodowidget.ADD"
+            android:targetClass="local.opentodowidget.AddActivity"
+            android:targetPackage="local.opentodowidget" />
+    </shortcut>
+</shortcuts>

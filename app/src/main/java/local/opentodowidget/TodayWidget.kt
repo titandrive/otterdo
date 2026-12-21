@@ -18,7 +18,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** The Today list widget: a header (menu, refresh, add) over a scrolling list of tasks. */
+/**
+ * The list widget: a header (the list's name and its menu, refresh, add) over a scrolling list of
+ * tasks. Each widget lists what its menu was set to: Today, Upcoming or the Inbox, all of it or
+ * only some projects and labels.
+ */
 class TodayWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         draw(context, manager, ids)
@@ -32,6 +36,11 @@ class TodayWidget : AppWidgetProvider() {
     }
 
     override fun onDisabled(context: Context) = SyncJob.cancel(context)
+
+    override fun onDeleted(context: Context, ids: IntArray) {
+        val prefs = Prefs(context)
+        ids.forEach { prefs.forgetView(it) }
+    }
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == ACTION_REFRESH) refresh(context, goAsync()) else super.onReceive(context, intent)
@@ -73,6 +82,7 @@ class TodayWidget : AppWidgetProvider() {
         fun frame(context: Context, id: Int): RemoteViews {
             val prefs = Prefs(context)
             val error = prefs.lastError
+            val spec = prefs.view(id)
             val immutable = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             run {
                 val v = RemoteViews(context.packageName, R.layout.widget_today)
@@ -82,6 +92,7 @@ class TodayWidget : AppWidgetProvider() {
                 val rows = Intent(context, RowsService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                 rows.data = Uri.parse(rows.toUri(Intent.URI_INTENT_SCHEME))
                 v.setRemoteAdapter(R.id.list, rows)
+                v.setTextViewText(R.id.title, Lists.title(context, spec))
                 v.setEmptyView(R.id.list, R.id.empty)
                 v.setPendingIntentTemplate(R.id.list, RowAction.template(context))
 
@@ -91,15 +102,20 @@ class TodayWidget : AppWidgetProvider() {
                         !prefs.configured -> context.getString(R.string.not_set_up)
                         Store.snapshot(context) == null && error != null -> error
                         Store.snapshot(context) == null -> ""
+                        spec.filtered -> context.getString(R.string.empty_filtered)
+                        spec.kind == ViewSpec.UPCOMING -> context.getString(R.string.empty_upcoming)
+                        spec.kind == ViewSpec.INBOX -> context.getString(R.string.empty_inbox)
                         else -> context.getString(R.string.empty_today)
                     },
                 )
                 val settings = PendingIntent.getActivity(context, 1, Intent(context, SettingsActivity::class.java), immutable)
                 v.setOnClickPendingIntent(
                     R.id.empty,
-                    if (prefs.configured && Store.snapshot(context) != null) PendingIntent.getActivity(context, 5, OpenTodo.intent("/today"), immutable) else settings,
+                    if (prefs.configured && Store.snapshot(context) != null) PendingIntent.getActivity(context, 5, OpenTodo.intent(spec.path), immutable) else settings,
                 )
-                v.setOnClickPendingIntent(R.id.heading, PendingIntent.getActivity(context, 2, Intent(context, MenuActivity::class.java), immutable))
+                // The menu is told which widget it is for; the data Uri keeps one widget's intent from replacing another's.
+                val menu = Intent(context, MenuActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).setData(Uri.parse("widget:$id"))
+                v.setOnClickPendingIntent(R.id.heading, PendingIntent.getActivity(context, 2, menu, immutable))
                 v.setOnClickPendingIntent(
                     R.id.add,
                     if (prefs.configured) PendingIntent.getActivity(context, 3, Intent(context, AddActivity::class.java), immutable) else settings,
@@ -130,11 +146,12 @@ internal fun RemoteViews.textColor(context: Context, view: Int, color: Int) {
 }
 
 class RowsService : RemoteViewsService() {
-    override fun onGetViewFactory(intent: Intent): RemoteViewsFactory = RowsFactory(applicationContext)
+    override fun onGetViewFactory(intent: Intent): RemoteViewsFactory =
+        RowsFactory(applicationContext, intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID))
 }
 
 /** The widget's rows, read from the cache each time the launcher is told the data changed. */
-class RowsFactory(private val context: Context) : RemoteViewsService.RemoteViewsFactory {
+class RowsFactory(private val context: Context, private val widget: Int) : RemoteViewsService.RemoteViewsFactory {
     private var rows: List<Row> = emptyList()
     private var today: LocalDate = LocalDate.now()
 
@@ -143,7 +160,7 @@ class RowsFactory(private val context: Context) : RemoteViewsService.RemoteViews
 
     override fun onDataSetChanged() {
         today = LocalDate.now()
-        rows = Lists.today(context)
+        rows = Lists.rows(context, widget)
     }
 
     override fun getCount(): Int = rows.size
@@ -166,7 +183,9 @@ object RowViews {
         v.tint(context, R.id.ring, Palette.priority(r.priority))
 
         val label = Dates.label(context, r, today)
-        val tone = if (r.overdue) R.color.red else R.color.green
+        // Red when late, green for today, and the days ahead as quick add colours them.
+        val ahead = r.date?.takeIf { it > today.toString() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val tone = if (r.overdue) R.color.red else if (ahead != null) QuickText.dueTone(ahead, today) else R.color.green
         v.setViewVisibility(R.id.date_icon, if (label != null) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.date, if (label != null) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.repeat, if (label != null && r.recurring) View.VISIBLE else View.GONE)
@@ -201,11 +220,39 @@ object RowViews {
 
 /** The lists a widget shows, from the cache and this phone's clock. */
 object Lists {
-    fun today(context: Context): List<Row> {
+    /** The most rows a widget is given: a list in a launcher is not for hundreds. */
+    private const val MOST = 150
+
+    /** The rows of the widget [id]. */
+    fun rows(context: Context, id: Int): List<Row> = rows(context, Prefs(context).view(id))
+
+    fun rows(context: Context, spec: ViewSpec): List<Row> {
         val snapshot = Store.snapshot(context) ?: return emptyList()
         val hidden = Store.pending(context).mapTo(HashSet()) { it.id }
-        return snapshot.today(LocalDate.now(), LocalTime.now(), ZoneId.systemDefault(), Prefs(context).userId, hidden)
+        return snapshot.rows(spec, LocalDate.now(), LocalTime.now(), ZoneId.systemDefault(), Prefs(context).userId, hidden).take(MOST)
     }
+
+    fun name(context: Context, kind: String): String = context.getString(
+        when (kind) { ViewSpec.UPCOMING -> R.string.upcoming; ViewSpec.INBOX -> R.string.inbox; else -> R.string.today },
+    )
+
+    /** The header: the list's name, and the one project or label it is narrowed to, or a mark that it is narrowed. */
+    fun title(context: Context, spec: ViewSpec): String {
+        val name = name(context, spec.kind)
+        if (!spec.filtered) return name
+        val snapshot = Store.snapshot(context)
+        val projects = if (spec.kind == ViewSpec.INBOX) emptySet() else spec.projects
+        val one = when {
+            projects.size == 1 && spec.labels.isEmpty() -> projects.first().let { if (it == ViewSpec.NO_PROJECT) context.getString(R.string.no_project) else snapshot?.projects?.get(it)?.name?.let { n -> "#$n" } }
+            projects.isEmpty() && spec.labels.size == 1 -> snapshot?.labels?.get(spec.labels.first())?.name?.let { "@$it" }
+            else -> null
+        }
+        return "$name · " + (one ?: context.getString(R.string.filtered))
+    }
+
+    /** The widget a screen without one of its own stands for: the first on the home screen. */
+    fun firstWidget(context: Context): Int =
+        AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, TodayWidget::class.java)).firstOrNull() ?: AppWidgetManager.INVALID_APPWIDGET_ID
 }
 
 /** A row's date in words: the time alone for today, Yesterday, else the day and month; null without a due date. */
@@ -218,6 +265,7 @@ object Dates {
         val day = when {
             date == today -> if (time != null) return time else context.getString(R.string.today)
             date == today.minusDays(1) -> context.getString(R.string.yesterday)
+            date == today.plusDays(1) -> context.getString(R.string.tomorrow)
             else -> {
                 val skeleton = if (date.year == today.year) "MMMd" else "yMMMd"
                 DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(Locale.getDefault(), skeleton), Locale.getDefault()).format(date)

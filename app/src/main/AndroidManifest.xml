@@ -38,15 +38,30 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
+            <!-- A long press on the app's icon offers quick add. -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- Quick add and the header menu: sheets over the home screen, in a task of their own. -->
+        <!--
+            Quick add is open to the launcher and to other apps (a gesture, an automation), so the
+            pane can be brought up from anywhere. It takes nothing from whoever opens it: the task
+            is typed and sent by hand.
+        -->
         <activity
             android:name=".AddActivity"
             android:excludeFromRecents="true"
-            android:exported="false"
+            android:exported="true"
+            android:label="@string/add_task"
             android:taskAffinity=""
-            android:theme="@style/Theme.OpenTodoWidget.Sheet" />
+            android:theme="@style/Theme.OpenTodoWidget.Sheet">
+            <intent-filter>
+                <action android:name="local.opentodowidget.ADD" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".MenuActivity"
             android:excludeFromRecents="true"
