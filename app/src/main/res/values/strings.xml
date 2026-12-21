@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenTodo Widget</string>
+    <string name="widget_label">OpenTodo Today</string>
+    <string name="widget_description">Today\'s tasks from your OpenTodo server</string>
+    <string name="today">Today</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="refresh">Refresh</string>
+    <string name="add_task">Add task</string>
+    <string name="complete">Complete task</string>
+    <string name="empty_today">Nothing due today</string>
+    <string name="not_set_up">Tap to connect to your OpenTodo server</string>
+    <string name="inbox">Inbox</string>
+
+    <string name="settings_title">OpenTodo Widget</string>
+    <string name="server_label">Server address</string>
+    <string name="server_hint">https://todo.example.com</string>
+    <string name="token_label">API token</string>
+    <string name="token_hint">ot_…</string>
+    <string name="token_saved_hint">Saved. Enter a new one to replace it</string>
+    <string name="token_help">Create one in OpenTodo: Settings → Integrations → API tokens → New token. Give it full access so the widget can tick tasks off and add new ones. It is stored encrypted on this phone and sent only to your server.</string>
+    <string name="connect">Connect</string>
+    <string name="connecting">Connecting…</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="refresh_now">Refresh now</string>
+    <string name="interval_label">Refresh in the background every</string>
+    <string name="opacity_label">Widget background</string>
+    <string name="status_never">Not connected yet.</string>
+
+    <string name="live_label">Live updates</string>
+    <string name="live_help">Keeps one connection to your server open and refreshes the widget the moment a task changes anywhere. Android shows a silent notification while it runs (hidden unless you allow notifications for this app) and it uses a little battery. Off: the widget refreshes on the schedule above.</string>
+    <string name="live_channel">Live updates</string>
+    <string name="live_running">Listening for changes on your OpenTodo server</string>
+    <string name="add_hint">Task name, e.g. Call the dentist tomorrow 9:00 p1</string>
+    <string name="adding">Adding…</string>
+    <string name="menu_open_today">Open Today in OpenTodo</string>
+    <string name="menu_refresh">Refresh</string>
+    <string name="menu_settings">Widget settings</string>
+    <string name="opentodo_missing">The OpenTodo app is not installed.</string>
+</resources>

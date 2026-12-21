@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Catppuccin Latte (light). The night variant in values-night is Macchiato. -->
+<resources>
+    <color name="base">#eff1f5</color>
+    <color name="mantle">#e6e9ef</color>
+    <color name="crust">#dce0e8</color>
+    <color name="surface0">#ccd0da</color>
+    <color name="surface1">#bcc0cc</color>
+    <color name="surface2">#acb0be</color>
+    <color name="overlay0">#9ca0b0</color>
+    <color name="overlay1">#8c8fa1</color>
+    <color name="overlay2">#7c7f93</color>
+    <color name="subtext0">#6c6f85</color>
+    <color name="subtext1">#5c5f77</color>
+    <color name="text">#4c4f69</color>
+    <color name="mauve">#8839ef</color>
+    <color name="red">#d20f39</color>
+    <color name="peach">#fe640b</color>
+    <color name="yellow">#df8e1d</color>
+    <color name="green">#40a02b</color>
+    <color name="teal">#179299</color>
+    <color name="sky">#04a5e5</color>
+    <color name="blue">#1e66f5</color>
+    <color name="lavender">#7287fd</color>
+    <color name="pink">#ea76cb</color>
+    <!-- Text and icons on the accent. -->
+    <color name="on_accent">#eff1f5</color>
+    <!-- Row text that is secondary: the muted tone of the Todoist theme (overlay2 in Latte, overlay1 in Macchiato). -->
+    <color name="muted">#7c7f93</color>
+    <!-- The line under each row: the text colour at 12%. -->
+    <color name="divider">#1f4c4f69</color>
+    <color name="launcher_bg">#24273a</color>
+</resources>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Catppuccin Macchiato (dark). -->
+<resources>
+    <color name="base">#24273a</color>
+    <color name="mantle">#1e2030</color>
+    <color name="crust">#181926</color>
+    <color name="surface0">#363a4f</color>
+    <color name="surface1">#494d64</color>
+    <color name="surface2">#5b6078</color>
+    <color name="overlay0">#6e738d</color>
+    <color name="overlay1">#8087a2</color>
+    <color name="overlay2">#939ab7</color>
+    <color name="subtext0">#a5adcb</color>
+    <color name="subtext1">#b8c0e0</color>
+    <color name="text">#cad3f5</color>
+    <color name="mauve">#c6a0f6</color>
+    <color name="red">#ed8796</color>
+    <color name="peach">#f5a97f</color>
+    <color name="yellow">#eed49f</color>
+    <color name="green">#a6da95</color>
+    <color name="teal">#8bd5ca</color>
+    <color name="sky">#91d7e3</color>
+    <color name="blue">#8aadf4</color>
+    <color name="lavender">#b7bdf8</color>
+    <color name="pink">#f5bde6</color>
+    <color name="on_accent">#24273a</color>
+    <color name="muted">#8087a2</color>
+    <color name="divider">#1fcad3f5</color>
+</resources>

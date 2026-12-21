@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+*.apk
+.idea/
+.kotlin/
+# A screenshot of a real home screen: kept local.
+docs/side-by-side.png

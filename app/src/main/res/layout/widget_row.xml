@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    One task: a 48dp box holding the ring (tap: complete), then the title over a line with the due
+    date, repeat mark, reminders and labels on the left and the project on the right (tap: open),
+    and a hairline under it all.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:id="@+id/check"
+            android:layout_width="48dp"
+            android:layout_height="match_parent"
+            android:contentDescription="@string/complete">
+
+            <ImageView
+                android:id="@+id/ring"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_ring"
+                android:tint="@color/muted" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:id="@+id/open"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingTop="5.3dp"
+            android:paddingEnd="13.2dp"
+            android:paddingBottom="4.1dp">
+
+            <TextView
+                android:id="@+id/title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="@font/jetbrains_mono"
+                android:includeFontPadding="false"
+                android:maxLines="2"
+                android:textColor="@color/text"
+                android:textSize="13.75sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="-2dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/date_icon"
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
+                    android:layout_marginStart="1.4dp"
+                    android:layout_marginEnd="3dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_date" />
+
+                <TextView
+                    android:id="@+id/date"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/jetbrains_mono"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:textSize="12.45sp" />
+
+                <ImageView
+                    android:id="@+id/repeat"
+                    android:layout_width="11.8dp"
+                    android:layout_height="8.8dp"
+                    android:layout_marginStart="2.3dp"
+                    android:layout_marginEnd="1.5dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_repeat" />
+
+                <ImageView
+                    android:id="@+id/alarm"
+                    android:layout_width="13.4dp"
+                    android:layout_height="11.7dp"
+                    android:layout_marginStart="4.6dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_alarm"
+                    android:tint="@color/subtext1" />
+
+                <TextView
+                    android:id="@+id/alarm_count"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="2.3dp"
+                    android:fontFamily="@font/jetbrains_mono"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:textColor="@color/subtext1"
+                    android:textSize="12.45sp" />
+
+                <TextView
+                    android:id="@+id/labels"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="@font/jetbrains_mono"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:textColor="@color/muted"
+                    android:textSize="12.45sp" />
+
+                <TextView
+                    android:id="@+id/project"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/jetbrains_mono"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:textColor="@color/subtext1"
+                    android:textSize="12.45sp" />
+
+                <ImageView
+                    android:id="@+id/project_icon"
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:layout_marginStart="2.2dp"
+                    android:importantForAccessibility="no"
+                    android:scaleType="center"
+                    android:src="@drawable/ic_hash" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="1px"
+        android:background="@color/divider" />
+</LinearLayout>

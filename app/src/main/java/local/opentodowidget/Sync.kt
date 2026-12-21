@@ -1,0 +1,166 @@
+package local.opentodowidget
+
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.os.Build
+import java.io.IOException
+import java.util.concurrent.Executors
+import org.json.JSONObject
+
+/**
+ * One refresh: send the completions ticked on the widget, then fetch the tasks, projects and labels
+ * and redraw. Serialised, so a tick is never sent twice by two refreshes that overlap.
+ */
+object Sync {
+    private val lock = Any()
+    private val executor = Executors.newSingleThreadExecutor()
+
+    /** A refresh the user asked for is running: the widget shows a spinner in place of the refresh button. */
+    @Volatile var busy = false
+
+    /** Nothing waits to be sent and the last refresh is seconds old: a queued job has nothing left to do. */
+    fun fresh(context: Context): Boolean =
+        Store.pending(context).isEmpty() && System.currentTimeMillis() - Prefs(context).lastSync in 0 until 30_000
+
+    /** When the newest refresh began, unix ms: one that began after a change was announced already has it. */
+    @Volatile var lastStarted = 0L
+
+    /** Null on success, otherwise why it failed, in words for the widget. */
+    fun run(context: Context): String? = synchronized(lock) {
+        lastStarted = System.currentTimeMillis()
+        val app = context.applicationContext
+        val prefs = Prefs(app)
+        val api = prefs.api()
+        val error = if (api == null) "Open the app to connect to your OpenTodo server." else try {
+            push(app, api)
+            val me = api.get("/me")
+            if (me.optJSONObject("encryption")?.optBoolean("enabled", false) == true) {
+                "This account is end-to-end encrypted; the widget cannot read its tasks."
+            } else {
+                me.optJSONObject("user")?.let { u ->
+                    prefs.userId = u.str("id")
+                    prefs.userName = u.str("name") ?: u.str("email")
+                }
+                val snapshot = Snapshot.fromServer(System.currentTimeMillis(), api.list("tasks"), api.list("projects"), api.list("labels"), api.list("reminders"))
+                Store.save(app, snapshot)
+                prefs.lastSync = snapshot.fetchedAt
+                null
+            }
+        } catch (e: ApiException) {
+            when {
+                e.status == 401 -> "The server refused the API token. Open the app to enter a new one."
+                e.code == "insufficient_scope" -> "The API token is read-only; create one with full access to tick tasks."
+                else -> e.message ?: "HTTP ${e.status}"
+            }
+        } catch (e: IOException) {
+            "Can't reach the server (${e.javaClass.simpleName.removeSuffix("Exception")})."
+        } catch (e: Exception) {
+            "Refresh failed: ${e.message ?: e.javaClass.simpleName}"
+        }
+        prefs.lastError = error
+        busy = false
+        TodayWidget.redrawAll(app)
+        error
+    }
+
+    /**
+     * For the "as soon as possible" job: waits for a refresh already under way in this process, then
+     * refreshes only if something is still waiting to be sent or the data is not seconds old.
+     */
+    fun runIfStale(context: Context, done: () -> Unit) {
+        val app = context.applicationContext
+        executor.execute {
+            try { if (!fresh(app)) run(app) } finally { done() }
+        }
+    }
+
+    /** A refresh on a background thread of this process; [done] runs after it, on that thread. */
+    fun runAsync(context: Context, done: (() -> Unit)? = null) {
+        val app = context.applicationContext
+        executor.execute {
+            try { run(app) } finally { done?.invoke() }
+        }
+    }
+
+    /**
+     * Sends each waiting completion once. A repeating task is completed by its occurrence date, which
+     * the server applies at most once per date; where that route does not apply (a rule that repeats
+     * after completion) the task is read first and completed only if it still has the date it was
+     * ticked with, so a retry after a lost answer never completes the next occurrence too.
+     * A network failure leaves the rest waiting and ends the refresh.
+     */
+    private fun push(context: Context, api: Api) {
+        for (p in Store.pending(context)) {
+            try {
+                val done = JSONObject().put("completed_at", p.at)
+                if (p.recurring && p.occurrence != null) {
+                    try {
+                        api.post("/tasks/${enc(p.id)}/occurrences/${p.occurrence}/complete", done)
+                    } catch (e: ApiException) {
+                        if (e.status != 400) throw e
+                        val now = api.get("/tasks/${enc(p.id)}")
+                        val still = now.isNull("completed_at") && now.optJSONObject("due")?.str("date") == p.occurrence
+                        if (still) api.patch("/tasks/${enc(p.id)}", done)
+                    }
+                } else {
+                    api.patch("/tasks/${enc(p.id)}", done)
+                }
+                Store.removePending(context, p.id)
+            } catch (e: ApiException) {
+                // The server said no (gone, forbidden, read-only token): the tick is dropped and the task shows again.
+                if (e.status in 400..499 && e.status != 401) Store.removePending(context, p.id)
+                if (e.status == 401 || e.status >= 500 || e.code == "insufficient_scope") throw e
+            }
+        }
+    }
+
+    private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+}
+
+/** Background refreshes through the platform's JobScheduler: a periodic one, and one "as soon as possible". */
+class SyncJob : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        if (params.jobId == NOW) Sync.runIfStale(this) { jobFinished(params, false) }
+        else Sync.runAsync(this) { jobFinished(params, false) }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean = true
+
+    companion object {
+        private const val PERIODIC = 1
+        private const val NOW = 2
+
+        /** The repeating refresh, kept across reboots; called again when the interval changes. */
+        fun schedule(context: Context) {
+            val js = context.getSystemService(JobScheduler::class.java)
+            val minutes = Prefs(context).intervalMinutes.toLong()
+            val existing = js.getPendingJob(PERIODIC)
+            if (existing != null && existing.intervalMillis == minutes * 60_000) return
+            js.schedule(
+                JobInfo.Builder(PERIODIC, ComponentName(context, SyncJob::class.java))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setPeriodic(minutes * 60_000)
+                    .setPersisted(true)
+                    .build(),
+            )
+        }
+
+        fun cancel(context: Context) = context.getSystemService(JobScheduler::class.java).cancel(PERIODIC)
+
+        /** A refresh as soon as there is a network, for when this process may not live long enough to do it itself. */
+        fun soon(context: Context) {
+            val b = JobInfo.Builder(NOW, ComponentName(context, SyncJob::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) b.setExpedited(true) else b.setOverrideDeadline(0)
+            val js = context.getSystemService(JobScheduler::class.java)
+            // The expedited quota can run out; an ordinary job then does the same a little later.
+            if (js.schedule(b.build()) != JobScheduler.RESULT_SUCCESS && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                js.schedule(JobInfo.Builder(NOW, ComponentName(context, SyncJob::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build())
+            }
+        }
+    }
+}

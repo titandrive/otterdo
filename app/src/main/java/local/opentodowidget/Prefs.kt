@@ -1,0 +1,110 @@
+package local.opentodowidget
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * The app's settings. The API token never leaves the phone except as the Authorization header to
+ * the configured server; at rest it is encrypted with a key held in the Android Keystore.
+ */
+class Prefs(context: Context) {
+    private val p = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    /** The server's address without a trailing slash, e.g. `https://todo.example.com`; empty until set up. */
+    var server: String
+        get() = p.getString("server", "").orEmpty()
+        set(v) = p.edit().putString("server", v.trim().trimEnd('/')).apply()
+
+    var token: String?
+        get() = p.getString("token", null)?.let { Sealed.open(it) }
+        set(v) = p.edit().putString("token", v?.takeIf { it.isNotBlank() }?.let { Sealed.seal(it.trim()) }).apply()
+
+    val configured: Boolean get() = server.isNotEmpty() && p.contains("token")
+
+    /** The signed-in account's id, to leave out tasks assigned to someone else as the app's Today does. */
+    var userId: String?
+        get() = p.getString("userId", null)
+        set(v) = p.edit().putString("userId", v).apply()
+
+    var userName: String?
+        get() = p.getString("userName", null)
+        set(v) = p.edit().putString("userName", v).apply()
+
+    /** When the last refresh succeeded, unix ms; 0 before the first. */
+    var lastSync: Long
+        get() = p.getLong("lastSync", 0)
+        set(v) = p.edit().putLong("lastSync", v).apply()
+
+    /** Why the last refresh failed, in words for the widget and the settings screen; null after a success. */
+    var lastError: String?
+        get() = p.getString("lastError", null)
+        set(v) = p.edit().putString("lastError", v).apply()
+
+    /** Minutes between background refreshes; Android runs periodic jobs no more often than every 15. */
+    var intervalMinutes: Int
+        get() = p.getInt("interval", 15)
+        set(v) = p.edit().putInt("interval", v.coerceAtLeast(15)).apply()
+
+    /** The widget's background, 0 (clear, the wallpaper shows through) to 100 (solid). */
+    var opacity: Int
+        get() = p.getInt("opacity", 0)
+        set(v) = p.edit().putInt("opacity", v.coerceIn(0, 100)).apply()
+
+    /** Keep a connection to the server open and refresh the moment something changes (off unless turned on). */
+    var live: Boolean
+        get() = p.getBoolean("live", false)
+        set(v) = p.edit().putBoolean("live", v).apply()
+
+    /** This install's name on the server's event stream: random, made once. */
+    val device: String
+        get() = p.getString("device", null) ?: ("widget-" + java.util.UUID.randomUUID().toString()).also { p.edit().putString("device", it).apply() }
+
+    fun api(): Api? {
+        val t = token ?: return null
+        return if (server.isEmpty()) null else Api(server, t)
+    }
+
+    fun signOut() {
+        p.edit().remove("token").remove("userId").remove("userName").remove("lastSync").remove("lastError").apply()
+    }
+}
+
+/** AES-256-GCM with a Keystore key that cannot be exported: `base64(iv || ciphertext)`. */
+private object Sealed {
+    private const val ALIAS = "opentodo-widget-token"
+
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build(),
+        )
+        return gen.generateKey()
+    }
+
+    fun seal(plain: String): String {
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+        return Base64.encodeToString(c.iv + c.doFinal(plain.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+    }
+
+    /** Null when the stored value cannot be read (a restored backup without the key): the user enters the token again. */
+    fun open(sealed: String): String? = try {
+        val raw = Base64.decode(sealed, Base64.NO_WRAP)
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw, 0, 12)) }
+        String(c.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
+    } catch (e: Exception) {
+        null
+    }
+}
