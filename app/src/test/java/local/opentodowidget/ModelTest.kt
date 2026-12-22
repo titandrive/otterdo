@@ -248,7 +248,7 @@ class ModelTest {
             "chips":[{"kind":"priority","start":20,"end":22},{"kind":"due","start":16,"end":19},{"kind":"due","start":7,"end":15},{"kind":"due","start":28,"end":31}]}"""))
         assertEquals(listOf("due" to "tomorrow 3pm", "priority" to "p1", "due" to "5pm"), p.tokens.map { it.kind to line.substring(it.start, it.end) })
         assertEquals(2, p.tokens("due").size)
-        val q = QuickText.parsed("Ask tom friday", listOf(4), JSONObject("""{"title":"Ask tmr","fields":{},"chips":[{"kind":"due","start":8,"end":14}]}"""))
+        val q = QuickText.parsed("Ask tom friday", QuickText.Sent("Ask tmr friday", listOf(4), emptyList()), JSONObject("""{"title":"Ask tmr","fields":{},"chips":[{"kind":"due","start":8,"end":14}]}"""))
         assertEquals("Ask tom", q.title)
     }
 
@@ -319,5 +319,31 @@ class ModelTest {
         assertNull(sub.task().due)
         assertFalse(sub.task().inbox)
         assertEquals("parent", Add.parse(sub.toJson())!!.plain().parent)
+    }
+
+    @Test
+    fun timesTypedWithoutAColon() {
+        fun sent(line: String) = QuickText.sent(line, 2026).text
+        assertEquals("call mom 21:30", sent("call mom 2130"))
+        assertEquals("call mom 9:30pm", sent("call mom 930pm"))
+        assertEquals("gym tmr 09:30, then 11:30 AM and 12:05 pm.", sent("gym tom 0930, then 1130 AM and 1205 pm."))
+        assertEquals("fri 18:00", sent("fri 1800"))
+        // Not times: no such hour or minute, three bare digits, part of a word, quoted, a project, a year.
+        for (line in listOf("buy 500 nails", "flight 2460", "room 2475 at 1330pm", "a2130 2130b 21300", "\"2130\" #2130 @0930", "taxes 2026", "plan 2027", "trip dec 25 2030", "trip 25th december, 2031", "9pm 21:30 9:30pm")) {
+            assertEquals(line, sent(line))
+        }
+        // A past year is no date to come, so after a date it is a time; and so is a year far off standing alone.
+        assertEquals("dinner dec 25 20:15", sent("dinner dec 25 2015"))
+        assertEquals("call 20:30", sent("call 2030"))
+
+        // What the parser says about the line it was sent is told of the line as typed.
+        val line = "call mom tom 2130 p1 and 0930"
+        val s = QuickText.sent(line, 2026)
+        assertEquals("call mom tmr 21:30 p1 and 09:30", s.text)
+        assertEquals(listOf(15, 27), s.colons)
+        val p = QuickText.parsed(line, s, JSONObject("""{"title":"call mom and 09:30","fields":{},
+            "chips":[{"kind":"due","start":9,"end":12},{"kind":"due","start":13,"end":18},{"kind":"priority","start":19,"end":21}]}"""))
+        assertEquals(listOf("due" to "tom 2130", "priority" to "p1"), p.tokens.map { it.kind to line.substring(it.start, it.end) })
+        assertEquals("call mom and 0930", p.title)
     }
 }

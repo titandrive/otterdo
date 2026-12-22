@@ -14,6 +14,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import java.net.HttpURLConnection
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
@@ -52,6 +53,11 @@ class LiveStarter : BroadcastReceiver() {
  * (docs/sync.md "Live updates"). The stream carries no task data, only "there is something new";
  * the refresh is the same one the schedule runs. Reconnects with backoff, at once when the network
  * returns, and refreshes when the phone is unlocked, since a sleeping phone may have missed events.
+ *
+ * A sleeping phone also loses the connection without being told: the server's pings stop coming
+ * and the read only gives up after its timeout. So when the screen comes on, a stream that has
+ * been quiet for longer than a ping is dropped and opened again at once, and one that is waiting
+ * to reconnect stops waiting; a change made in the first minute awake is then heard, not missed.
  */
 class LiveService : Service() {
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
@@ -60,15 +66,34 @@ class LiveService : Service() {
     @Volatile private var stopped = false
     @Volatile private var connection: HttpURLConnection? = null
     private val wake = Object()
+    /** Set under [wake]: reconnect now, not after the backoff. */
+    private var hurry = false
+    /** When the stream last said anything, a ping included. */
+    @Volatile private var heard = 0L
 
     private val unlocked = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (System.currentTimeMillis() - Prefs(context).lastSync > 60_000) changed()
+            val now = System.currentTimeMillis()
+            val quiet = now - heard
+            val open = connection
+            if (open == null || quiet > QUIET_MS) {
+                Log.i(TAG, "live: screen on, stream " + (if (open == null) "not connected" else "quiet ${quiet / 1000} s") + ", reconnecting")
+                hurry()
+                // Closing it ends the reader's blocked read; the new connection refreshes.
+                if (open != null) Thread { open.disconnect() }.start()
+            } else if (now - Prefs(context).lastSync > 60_000) {
+                changed()
+            }
         }
     }
 
     private val network = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = synchronized(wake) { wake.notifyAll() }
+        override fun onAvailable(network: Network) = hurry()
+    }
+
+    private fun hurry() = synchronized(wake) {
+        hurry = true
+        wake.notifyAll()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -80,8 +105,10 @@ class LiveService : Service() {
         val notification = notification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(NOTIFICATION, notification)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) registerReceiver(unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), Context.RECEIVER_NOT_EXPORTED)
-        else registerReceiver(unlocked, IntentFilter(Intent.ACTION_USER_PRESENT))
+        // The screen coming on (a notification answered on the lock screen) and the unlock after it.
+        val awake = IntentFilter(Intent.ACTION_USER_PRESENT).apply { addAction(Intent.ACTION_SCREEN_ON) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) registerReceiver(unlocked, awake, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(unlocked, awake)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         reader = Thread({ listen() }, "live").apply { start() }
     }
@@ -108,7 +135,7 @@ class LiveService : Service() {
             if (stopped || queued?.isDone == false) return
             queued = scheduler.schedule({
                 // A refresh that began after the event already fetched the change (this widget's own tick, say).
-                if (Sync.lastStarted <= at) Sync.run(this)
+                if (Sync.lastStarted <= at) Log.i(TAG, "live: refreshed" + if (Sync.run(this) == null) "" else ", with an error")
             }, 600, TimeUnit.MILLISECONDS)
         }
     }
@@ -123,7 +150,9 @@ class LiveService : Service() {
             try {
                 val c = api.openEvents(prefs.device)
                 connection = c
+                heard = System.currentTimeMillis()
                 state = "connected"
+                Log.i(TAG, "live: connected")
                 backoff = 1_000L
                 wait = 1_000L
                 changed() // covers whatever happened while not connected
@@ -131,9 +160,13 @@ class LiveService : Service() {
                 c.inputStream.bufferedReader().use { lines ->
                     while (!stopped) {
                         val line = lines.readLine() ?: break
+                        heard = System.currentTimeMillis()
                         when {
                             line.startsWith("event:") -> event = line.substring(6).trim()
-                            line.startsWith("data:") && event == "ops" -> changed()
+                            line.startsWith("data:") && event == "ops" -> {
+                                Log.i(TAG, "live: the server says something changed")
+                                changed()
+                            }
                             line.isEmpty() -> event = ""
                         }
                     }
@@ -150,6 +183,7 @@ class LiveService : Service() {
                 e.code?.removePrefix("retry:")?.toLongOrNull()?.let { wait = maxOf(wait, it.coerceAtMost(300) * 1000) }
             } catch (e: Exception) {
                 // Dropped, timed out or offline: try again below.
+                if (!stopped) Log.i(TAG, "live: connection lost (${e.javaClass.simpleName})")
             } finally {
                 connection?.disconnect()
                 connection = null
@@ -157,8 +191,12 @@ class LiveService : Service() {
             if (stopped) return
             state = "reconnecting"
             backoff = (backoff * 2).coerceAtMost(30_000L)
-            // Until the backoff passes or the network comes back, whichever is first.
-            synchronized(wake) { runCatching { wake.wait(wait + (0..500).random()) } }
+            // Until the backoff passes, or at once when the network or the screen comes back.
+            synchronized(wake) {
+                if (!hurry) runCatching { wake.wait(wait + (0..500).random()) }
+                if (hurry) backoff = 1_000L
+                hurry = false
+            }
         }
     }
 
@@ -178,6 +216,9 @@ class LiveService : Service() {
     companion object {
         private const val CHANNEL = "live"
         private const val NOTIFICATION = 1
+        private const val TAG = "OpenTodoWidget"
+        /** The server pings every 25 s; quiet for longer than this, the connection is taken for dead. */
+        private const val QUIET_MS = 35_000L
         @Volatile var running = false
         /** In words, for the settings screen. */
         @Volatile var state = "off"

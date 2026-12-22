@@ -63,13 +63,14 @@ class Parsed(val line: String, val title: String, val fields: JSONObject, val to
     fun tokens(kind: String): List<Token> = tokens.filter { it.kind == kind }
 
     companion object {
-        fun from(line: String, o: JSONObject): Parsed {
+        /** [at] turns a position the parser gives into one in [line], when the parser was sent the line changed. */
+        fun from(line: String, o: JSONObject, at: (Int) -> Int = { it }): Parsed {
             val tokens = ArrayList<Token>()
             val chips = o.optJSONArray("chips") ?: JSONArray()
             for (i in 0 until chips.length()) {
                 val c = chips.optJSONObject(i) ?: continue
-                val start = c.optInt("start", -1)
-                val end = c.optInt("end", -1)
+                val start = c.optInt("start", -1).let { if (it < 0) it else at(it) }
+                val end = c.optInt("end", -1).let { if (it < 0) it else at(it) }
                 // Offsets count UTF-16 units, as a Kotlin string does. "unmatched" is a #name that names nothing.
                 if (start in 0 until end && end <= line.length && c.optString("kind") != "unmatched") tokens.add(Token(c.optString("kind"), start, end))
             }
@@ -198,16 +199,95 @@ object QuickText {
         return t
     }
 
-    /** A parser's [answer] about [line], which it was sent with the shorthands at [swapped] swapped. */
-    fun parsed(line: String, swapped: List<Int>, answer: JSONObject): Parsed {
-        val p = Parsed.from(line, answer)
-        return if (swapped.isEmpty()) p else Parsed(line, unswap(p.title, line, swapped, p.tokens), p.fields, p.tokens)
+    /**
+     * A line as the parser is sent it: [text] is the typed line with the shorthands at [swapped]
+     * swapped and a colon put before the minutes at [colons] (positions in the typed line).
+     */
+    class Sent(val text: String, val swapped: List<Int>, val colons: List<Int>) {
+        /** Where a position in [text] is in the line as typed: each colon before it is one character too many. */
+        fun typed(p: Int): Int = p - colons.indices.count { colons[it] + it < p }
+    }
+
+    private val TIME = Regex("(?<!\\S)(\\d{3,4})(?:( ?[aApP][mM])(?![\\p{L}\\p{N}])|(?=[\\s.,;!?)]|$))")
+    private val MONTHS = setOf(
+        "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+        "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+    )
+    private val DAY = Regex("\\d{1,2}(st|nd|rd|th)?")
+
+    /**
+     * Where a time typed without its colon has its minutes: `2130`, `0930`, `930pm`, `1130 am`. The
+     * parser reads a time only with the colon, so one is put in before the line is sent.
+     *
+     * With am or pm, three or four digits that make an hour of 1 to 12 and minutes. Without, only
+     * four digits that make a time of day, standing alone, since a bare number is as often a count;
+     * and not a year: [year] and the one after it, or a later one that follows a date ("dec 25
+     * 2030"), which the parser reads as that date's year. Inside double quotes nothing is a time.
+     */
+    fun times(line: String, year: Int): List<Int> {
+        val quoted = BooleanArray(line.length)
+        var q = false
+        for (i in line.indices) {
+            if (line[i] == '"') q = !q
+            quoted[i] = q
+        }
+        val at = ArrayList<Int>()
+        for (m in TIME.findAll(line)) {
+            val digits = m.groupValues[1]
+            val start = m.range.first
+            if (quoted[start] || digits.takeLast(2).toInt() > 59) continue
+            val hours = digits.dropLast(2).toInt()
+            val time = if (m.groupValues[2].isNotEmpty()) hours in 1..12 else digits.length == 4 && hours <= 23 && !isYear(line, start, digits.toInt(), year)
+            if (time) at.add(start + digits.length - 2)
+        }
+        return at
+    }
+
+    private fun isYear(line: String, start: Int, n: Int, year: Int): Boolean {
+        if (n == year || n == year + 1) return true
+        if (n < year || n > 2059) return false
+        val before = line.substring(0, start).trimEnd().substringAfterLast(' ').lowercase().trimEnd(',', '.')
+        return before in MONTHS || DAY.matches(before)
+    }
+
+    /** [line] as the parser is sent it: shorthands swapped, and times typed without a colon given one. */
+    fun sent(line: String, year: Int = LocalDate.now().year): Sent {
+        val (text, swapped) = shorthand(line)
+        val colons = times(text, year)
+        val out = StringBuilder(text)
+        for (c in colons.asReversed()) out.insert(c, ':')
+        return Sent(out.toString(), swapped, colons)
+    }
+
+    /** The title for a line that was sent with colons put in: a time the parser left in [title] reads as typed again. */
+    fun uncolon(title: String, line: String, colons: List<Int>, tokens: List<Token>): String {
+        var t = title
+        var from = 0
+        for (c in colons) {
+            if (tokens.any { c >= it.start && c < it.end }) continue
+            var start = c
+            while (start > 0 && line[start - 1].isDigit()) start--
+            val typed = line.substring(start, c + 2)
+            val was = line.substring(start, c) + ":" + line.substring(c, c + 2)
+            val found = t.indexOf(was, from)
+            if (found < 0) continue
+            t = t.replaceRange(found, found + was.length, typed)
+            from = found + typed.length
+        }
+        return t
+    }
+
+    /** A parser's [answer] about [line], which it was sent as [sent]: positions and title are those of the line as typed. */
+    fun parsed(line: String, sent: Sent, answer: JSONObject): Parsed {
+        val p = Parsed.from(line, answer, sent::typed)
+        if (sent.swapped.isEmpty() && sent.colons.isEmpty()) return p
+        return Parsed(line, uncolon(unswap(p.title, line, sent.swapped, p.tokens), line, sent.colons, p.tokens), p.fields, p.tokens)
     }
 
     /** Has the server read [line], with this app's shorthands: the way when the parser on the phone cannot run. */
     fun read(api: Api, line: String, today: String, now: String): Parsed {
-        val (sent, swapped) = shorthand(line)
-        return parsed(line, swapped, api.post("/quick-add/parse", JSONObject().put("line", sent).put("today", today).put("now", now)))
+        val sent = sent(line)
+        return parsed(line, sent, api.post("/quick-add/parse", JSONObject().put("line", sent.text).put("today", today).put("now", now)))
     }
 
     /** A name as `#name` and `@name` compare it: case, spaces and punctuation aside. */
@@ -530,9 +610,9 @@ class AddActivity : SheetActivity() {
     /** Has the parser on the phone read [text]; [done] gets null if it could not. */
     private fun readLocal(text: String, done: (Parsed?) -> Unit) {
         val p = parser ?: return done(null)
-        val (sent, swapped) = QuickText.shorthand(text)
-        p.read(sent, setting.put("today", LocalDate.now().toString()).put("now", clock())) { answer ->
-            done(answer?.let { QuickText.parsed(text, swapped, it) })
+        val sent = QuickText.sent(text)
+        p.read(sent.text, setting.put("today", LocalDate.now().toString()).put("now", clock())) { answer ->
+            done(answer?.let { QuickText.parsed(text, sent, it) })
         }
     }
 
