@@ -1,0 +1,4 @@
+app/src/main/assets/quickadd.js is OpenTodo's quick-add parser (web/src/lib/nlp and the
+files it needs, from https://github.com/OpenTodoApp/opentodo), bundled unchanged by
+parser/build.mjs. OpenTodo is licensed under AGPL-3.0-only; its licence text is in
+OpenTodo-LICENSE.txt. An app that ships this file is distributed under those terms.

@@ -6,3 +6,5 @@ local.properties
 .kotlin/
 # A screenshot of a real home screen: kept local.
 docs/side-by-side.png
+# The bundler for parser/build.mjs.
+parser/node_modules/

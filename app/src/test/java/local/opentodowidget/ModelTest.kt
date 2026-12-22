@@ -239,4 +239,16 @@ class ModelTest {
         assertFalse(ViewSpec(ViewSpec.INBOX, projects = setOf("h")).filtered)
         assertEquals("/inbox", ViewSpec(ViewSpec.INBOX).path)
     }
+
+    @Test
+    fun quickAddJoinsNeighbouringStretchesOfOneKind() {
+        // The parser on the phone reports a date and its time apart.
+        val line = "Sample tomorrow 3pm p1 then 5pm"
+        val p = Parsed.from(line, JSONObject("""{"title":"Sample then","fields":{},
+            "chips":[{"kind":"priority","start":20,"end":22},{"kind":"due","start":16,"end":19},{"kind":"due","start":7,"end":15},{"kind":"due","start":28,"end":31}]}"""))
+        assertEquals(listOf("due" to "tomorrow 3pm", "priority" to "p1", "due" to "5pm"), p.tokens.map { it.kind to line.substring(it.start, it.end) })
+        assertEquals(2, p.tokens("due").size)
+        val q = QuickText.parsed("Ask tom friday", listOf(4), JSONObject("""{"title":"Ask tmr","fields":{},"chips":[{"kind":"due","start":8,"end":14}]}"""))
+        assertEquals("Ask tom", q.title)
+    }
 }

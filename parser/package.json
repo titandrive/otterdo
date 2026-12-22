@@ -1,0 +1,8 @@
+{
+  "name": "opentodo-widget-parser",
+  "private": true,
+  "description": "Bundles OpenTodo's quick-add parser into one script for the widget app.",
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

@@ -16,6 +16,7 @@ import android.text.TextUtils
 import android.text.TextWatcher
 import android.text.format.DateFormat
 import android.util.AttributeSet
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
@@ -23,6 +24,8 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -39,12 +42,14 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
+import java.util.Calendar
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 
 /** One thing the server's parser recognised in the line: what it sets and where its words are. */
 class Token(val kind: String, val start: Int, val end: Int)
@@ -52,6 +57,9 @@ class Token(val kind: String, val start: Int, val end: Int)
 /** What OpenTodo's own quick-add parser made of a line (`POST /api/v1/quick-add/parse`). */
 class Parsed(val line: String, val title: String, val fields: JSONObject, val tokens: List<Token>) {
     fun token(kind: String): Token? = tokens.firstOrNull { it.kind == kind }
+
+    /** Every stretch of the line [kind] was read from: a date and its time may stand apart. */
+    fun tokens(kind: String): List<Token> = tokens.filter { it.kind == kind }
 
     companion object {
         fun from(line: String, o: JSONObject): Parsed {
@@ -64,7 +72,14 @@ class Parsed(val line: String, val title: String, val fields: JSONObject, val to
                 // Offsets count UTF-16 units, as a Kotlin string does. "unmatched" is a #name that names nothing.
                 if (start in 0 until end && end <= line.length && c.optString("kind") != "unmatched") tokens.add(Token(c.optString("kind"), start, end))
             }
-            return Parsed(line, o.str("title") ?: line, o.optJSONObject("fields") ?: JSONObject(), tokens)
+            // Neighbours of one kind with only space between them ("tomorrow" "3pm") are one stretch, and one tile.
+            val joined = ArrayList<Token>()
+            for (t in tokens.sortedBy { it.start }) {
+                val last = joined.lastOrNull()
+                if (last != null && last.kind == t.kind && t.start >= last.end && line.substring(last.end, t.start).isBlank()) joined[joined.size - 1] = Token(t.kind, last.start, t.end)
+                else joined.add(t)
+            }
+            return Parsed(line, o.str("title") ?: line, o.optJSONObject("fields") ?: JSONObject(), joined)
         }
     }
 }
@@ -182,15 +197,75 @@ object QuickText {
         return t
     }
 
-    /** Has the server read [line], with this app's shorthands. */
+    /** A parser's [answer] about [line], which it was sent with the shorthands at [swapped] swapped. */
+    fun parsed(line: String, swapped: List<Int>, answer: JSONObject): Parsed {
+        val p = Parsed.from(line, answer)
+        return if (swapped.isEmpty()) p else Parsed(line, unswap(p.title, line, swapped, p.tokens), p.fields, p.tokens)
+    }
+
+    /** Has the server read [line], with this app's shorthands: the way when the parser on the phone cannot run. */
     fun read(api: Api, line: String, today: String, now: String): Parsed {
         val (sent, swapped) = shorthand(line)
-        val p = Parsed.from(line, api.post("/quick-add/parse", JSONObject().put("line", sent).put("today", today).put("now", now)))
-        return if (swapped.isEmpty()) p else Parsed(line, unswap(p.title, line, swapped, p.tokens), p.fields, p.tokens)
+        return parsed(line, swapped, api.post("/quick-add/parse", JSONObject().put("line", sent).put("today", today).put("now", now)))
     }
 
     /** A name as `#name` and `@name` compare it: case, spaces and punctuation aside. */
     fun norm(s: String): String = s.lowercase().filter { it.isLetterOrDigit() }
+}
+
+/**
+ * OpenTodo's own quick-add parser, on the phone: the script `assets/quickadd.js` is OpenTodo's web
+ * parser bundled as it stands (see `parser/build.mjs`), run in a web view that shows nothing and may
+ * load nothing, so a line is read at once and without a network. It answers in the shape of the
+ * server's `POST /api/v1/quick-add/parse`. Made and used on the main thread.
+ */
+class LocalParser(context: Context) {
+    private val web = WebView(context.applicationContext)
+    private var ready = false
+    private val waiting = ArrayList<() -> Unit>()
+
+    init {
+        web.settings.javaScriptEnabled = true
+        web.settings.blockNetworkLoads = true
+        web.settings.allowFileAccess = false
+        web.settings.allowContentAccess = false
+        val script = context.assets.open("quickadd.js").bufferedReader().use { it.readText() }
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String?) {
+                if (ready) return
+                web.evaluateJavascript(script) {
+                    ready = true
+                    waiting.forEach { it() }
+                    waiting.clear()
+                }
+                // In the log, for telling which parser a phone is using.
+                web.evaluateJavascript("typeof OpenTodoParser === 'object' && OpenTodoParser.read('x tomorrow p1', {today:'2026-01-01', now:'10:00', languages:['en'], projects:[]}).fields.priority === 1") {
+                    Log.i("OpenTodoWidget", "quick-add parser on the phone: " + if (it == "true") "ready" else "not working ($it)")
+                }
+            }
+        }
+        web.loadDataWithBaseURL(null, "<!doctype html><title></title>", "text/html", "utf-8", null)
+    }
+
+    /**
+     * Reads [line] in [context] (today, now, languages, projects, labels and the date habits, as
+     * `parser/entry.ts` takes them); [done] gets the answer, or null if the parser could not run.
+     */
+    fun read(line: String, context: JSONObject, done: (JSONObject?) -> Unit) {
+        val call = "JSON.stringify(OpenTodoParser.read(" + JSONObject.quote(line) + "," + context + "))"
+        val run = {
+            web.evaluateJavascript(call) { result ->
+                // The result is the script's string as a JSON string; "null" when the script threw.
+                done(runCatching { JSONObject(JSONTokener(result).nextValue() as String) }.getOrNull())
+            }
+        }
+        if (ready) run() else waiting.add(run)
+    }
+
+    fun close() {
+        waiting.clear()
+        web.destroy()
+    }
 }
 
 /**
@@ -261,15 +336,17 @@ class QuickLine(context: Context, attrs: AttributeSet) : EditText(context, attrs
     }
 
     private companion object {
-        val DATES = setOf("due", "deadline", "recurrence", "reminder", "evening", "daypart", "someday")
+        val DATES = setOf("due", "deadline", "start", "recurrence", "reminder", "evening", "daypart", "someday", "sector")
     }
 }
 
 /**
  * Quick add over the home screen, after Todoist's pane: the task name, a description, a row of
- * chips and send. The line is read as it is typed by OpenTodo's own quick-add parser, on your
- * server, so dates, `#project`, `@label`, `p1`, `deadline …` and `remind me …` mean what they mean in
- * OpenTodo (plus `tom` and `tod` for tomorrow and today, see [QuickText.shorthand]); what it recognised is tiled in the line and shown on the chips. The chips' menus write
+ * chips and send. The line is read as it is typed by OpenTodo's own quick-add parser, run on the
+ * phone ([LocalParser]; the server's copy of it is the fallback), so dates, `#project`, `@label`,
+ * `p1`, `deadline …` and `remind me …` mean what they mean in OpenTodo (plus `tom` and `tod` for
+ * tomorrow and today, see [QuickText.shorthand]) and are read without a network; what it
+ * recognised is tiled in the line and shown on the chips. The chips' menus write
  * into the line rather than keep a state of their own, as OpenTodo's phone sheet does, so the line
  * always says what will be saved. A line that names no date is due today, since the widget shows
  * Today. The pane stays open after a task is added, ready for the next.
@@ -305,6 +382,10 @@ class AddActivity : SheetActivity() {
     private var menu: List<View> = emptyList()
     private var suggestions: View? = null
     private val read = Runnable { readNow() }
+    /** The parser on the phone; null when this phone cannot run it, and the server reads the line instead. */
+    private var parser: LocalParser? = null
+    /** What the parser is told besides the line and the moment: the languages, projects, labels and date habits. */
+    private val setting = JSONObject()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -328,6 +409,19 @@ class AddActivity : SheetActivity() {
         Store.snapshot(this)?.let { s ->
             projects = s.projects.filterValues { !it.archived }
             labels = s.labels.values.sortedBy { it.name.lowercase() }
+        }
+
+        // The account's own date preferences are not in the API this app uses: the phone's stand in for them.
+        setting.put("languages", JSONArray((0 until resources.configuration.locales.size()).map { resources.configuration.locales[it].toLanguageTag() } + "en"))
+        setting.put("projects", JSONArray(projects.values.map { JSONObject().put("id", it.id).put("name", it.name) }))
+        setting.put("labels", JSONArray(labels.map { JSONObject().put("id", it.id).put("name", it.name) }))
+        setting.put("dayMonthOrder", DateFormat.getDateFormatOrder(this).let { order -> if (order.indexOf('d') < order.indexOf('M')) "DM" else "MD" })
+        setting.put("weekStart", Calendar.getInstance().firstDayOfWeek - 1)
+        parser = try {
+            LocalParser(this)
+        } catch (e: Exception) {
+            Log.w("OpenTodoWidget", "no web view for the quick-add parser; the server reads the line", e)
+            null
         }
 
         root.setOnClickListener { leave() }
@@ -360,6 +454,7 @@ class AddActivity : SheetActivity() {
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
+        parser?.close()
         io.shutdown()
         super.onDestroy()
     }
@@ -395,12 +490,44 @@ class AddActivity : SheetActivity() {
             return
         }
         if (parsed?.line == text) return
-        // A moment after the last key, and never more often than the server's limit allows.
+        if (parser != null) {
+            val n = ++asked
+            readLocal(text) { p ->
+                when {
+                    // The parser did not run: the server reads the line from here on.
+                    p == null -> if (parser != null) {
+                        Log.w("OpenTodoWidget", "quick-add parser on the phone gave no answer; the server reads the line")
+                        parser?.close()
+                        parser = null
+                        changed()
+                    }
+                    n == asked && !isFinishing && line.text.toString() == text -> show(p)
+                }
+            }
+            return
+        }
+        // By the server: a moment after the last key, and never more often than its limit allows.
         val now = SystemClock.elapsedRealtime()
         while (sent.isNotEmpty() && now - sent.first() > 60_000) sent.removeFirst()
         var wait = 300L
         if (sent.size >= 45) wait = maxOf(wait, sent.first() + 60_000 - now)
         main.postDelayed(read, maxOf(wait, holdUntil - now))
+    }
+
+    /** Has the parser on the phone read [text]; [done] gets null if it could not. */
+    private fun readLocal(text: String, done: (Parsed?) -> Unit) {
+        val p = parser ?: return done(null)
+        val (sent, swapped) = QuickText.shorthand(text)
+        p.read(sent, setting.put("today", LocalDate.now().toString()).put("now", clock())) { answer ->
+            done(answer?.let { QuickText.parsed(text, swapped, it) })
+        }
+    }
+
+    private fun show(p: Parsed) {
+        parsed = p
+        if (p.fields.optJSONObject("due") != null) noDate = false
+        line.show(p.tokens)
+        drawChips()
     }
 
     private fun readNow() {
@@ -414,12 +541,7 @@ class AddActivity : SheetActivity() {
             try {
                 val p = QuickText.read(api, text, today, now)
                 main.post {
-                    if (n == asked && !isFinishing && line.text.toString() == text) {
-                        parsed = p
-                        if (p.fields.optJSONObject("due") != null) noDate = false
-                        line.show(p.tokens)
-                        drawChips()
-                    }
+                    if (n == asked && !isFinishing && line.text.toString() == text) show(p)
                 }
             } catch (e: ApiException) {
                 // Asked too often: wait, then read what is there by then. Anything else: the line is read again when it is sent.
@@ -509,8 +631,12 @@ class AddActivity : SheetActivity() {
     /** Makes the line say [words] for the field [kind] sets, or stop setting it. */
     private fun write(kind: String, words: String?) {
         closeMenu()
-        val (from, to, text) = QuickText.edit(line.text, current()?.token(kind), words)
-        line.text.replace(from, to, text)
+        val tokens = current()?.tokens(kind).orEmpty()
+        val text = line.text
+        // A date and a time that stand apart are both the due date: the later stretches go, the first is rewritten.
+        for (t in tokens.drop(1).sortedByDescending { it.start }) QuickText.edit(text, t, null).let { (a, b, w) -> text.replace(a, b, w) }
+        val (from, to, with) = QuickText.edit(text, tokens.firstOrNull(), words)
+        text.replace(from, to, with)
         line.setSelection(line.length())
     }
 
@@ -757,6 +883,10 @@ class AddActivity : SheetActivity() {
         updateSend()
         status.visibility = View.GONE
         val known = current()
+        if (known == null && parser != null) readLocal(text) { send(api, text, it) } else send(api, text, known)
+    }
+
+    private fun send(api: Api, text: String, known: Parsed?) {
         val notes = description.text.toString().trim()
         val today = LocalDate.now().toString()
         val now = clock()
@@ -804,7 +934,7 @@ class AddActivity : SheetActivity() {
         }
         val fields = p.fields
         val body = JSONObject().put("title", p.title.ifBlank { text.trim() })
-        for (k in listOf("due", "deadline", "start", "evening", "day_part", "energy", "project_id", "priority", "estimate_minutes", "recurrence")) {
+        for (k in listOf("due", "deadline", "start", "evening", "day_part", "energy", "sector", "project_id", "priority", "estimate_minutes", "recurrence")) {
             if (fields.has(k) && !fields.isNull(k)) body.put(k, fields.get(k))
         }
         if (notes.isNotEmpty()) body.put("description", notes)
