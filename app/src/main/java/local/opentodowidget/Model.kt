@@ -140,6 +140,8 @@ data class Row(
     val labels: List<Named>,
     /** The task's live reminders, the number beside the alarm clock. */
     val reminders: Int,
+    /** Typed into quick add and not on the server yet ([Add]): shown, marked, and not to be ticked or opened. */
+    val waiting: Boolean = false,
 )
 
 /**
@@ -180,7 +182,11 @@ class Snapshot(val fetchedAt: Long, val tasks: List<Task>, val projects: Map<Str
         recurring = t.recurring, occurrence = t.due?.date, deadline = t.deadline,
         project = t.projectId?.let { projects[it] }, labels = t.labels.mapNotNull { labels[it] },
         reminders = reminderCounts[t.id] ?: 0,
+        waiting = t.id.startsWith(Add.ID),
     )
+
+    /** This snapshot with [extra] tasks among its own: the ones waiting to be sent, so the lists show them where they will be. */
+    fun with(extra: List<Task>): Snapshot = if (extra.isEmpty()) this else Snapshot(fetchedAt, tasks + extra, projects, labels, reminderCounts)
 
     /**
      * Upcoming as the OpenTodo app lists it (web/src/lib/views.ts inUpcoming, upcomingDate): open

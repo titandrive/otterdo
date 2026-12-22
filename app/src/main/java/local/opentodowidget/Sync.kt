@@ -12,8 +12,8 @@ import java.util.concurrent.Executors
 import org.json.JSONObject
 
 /**
- * One refresh: send the completions ticked on the widget, then fetch the tasks, projects and labels
- * and redraw. Serialised, so a tick is never sent twice by two refreshes that overlap.
+ * One refresh: send the completions ticked on the widget and the tasks typed while the server was
+ * out of reach, then fetch the tasks, projects and labels and redraw. Serialised, so a tick is never sent twice by two refreshes that overlap.
  */
 object Sync {
     private val lock = Any()
@@ -24,7 +24,7 @@ object Sync {
 
     /** Nothing waits to be sent and the last refresh is seconds old: a queued job has nothing left to do. */
     fun fresh(context: Context): Boolean =
-        Store.pending(context).isEmpty() && System.currentTimeMillis() - Prefs(context).lastSync in 0 until 30_000
+        Store.pending(context).isEmpty() && Store.adds(context).isEmpty() && System.currentTimeMillis() - Prefs(context).lastSync in 0 until 30_000
 
     /** When the newest refresh began, unix ms: one that began after a change was announced already has it. */
     @Volatile var lastStarted = 0L
@@ -35,8 +35,10 @@ object Sync {
         val app = context.applicationContext
         val prefs = Prefs(app)
         val api = prefs.api()
+        var refused: String? = null
         val error = if (api == null) "Open the app to connect to your OpenTodo server." else try {
             push(app, api)
+            refused = sendAdds(app, api)
             val me = api.get("/me")
             if (me.optJSONObject("encryption")?.optBoolean("enabled", false) == true) {
                 "This account is end-to-end encrypted; the widget cannot read its tasks."
@@ -61,7 +63,7 @@ object Sync {
         } catch (e: Exception) {
             "Refresh failed: ${e.message ?: e.javaClass.simpleName}"
         }
-        prefs.lastError = error
+        prefs.lastError = error ?: refused
         busy = false
         TodayWidget.redrawAll(app)
         error
@@ -116,6 +118,33 @@ object Sync {
                 if (e.status == 401 || e.status >= 500 || e.code == "insufficient_scope") throw e
             }
         }
+    }
+
+    /**
+     * Sends the tasks that were typed while the server was out of reach, oldest first. Each goes
+     * under the key it was first tried with, so one the server did get that time is not added twice.
+     * A task the server refuses as it was read is sent as its line alone, so it is not lost to a
+     * project or label that has gone since; refused even so, it is dropped and named in the answer.
+     * A network failure, a refused token or a server error leaves the rest waiting and ends the refresh.
+     */
+    private fun sendAdds(context: Context, api: Api): String? {
+        fun stops(e: ApiException) = e.status == 401 || e.status == 429 || e.status >= 500 || e.code == "insufficient_scope"
+        var refused: String? = null
+        for (add in Store.adds(context)) {
+            try {
+                add.send(api)
+            } catch (e: ApiException) {
+                if (stops(e)) throw e
+                try {
+                    add.plain().send(api)
+                } catch (again: ApiException) {
+                    if (stops(again)) throw again
+                    refused = "The server refused a task saved offline (${again.message ?: "HTTP ${again.status}"}): ${add.line.take(60)}"
+                }
+            }
+            Store.removeAdd(context, add.key)
+        }
+        return refused
     }
 
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")

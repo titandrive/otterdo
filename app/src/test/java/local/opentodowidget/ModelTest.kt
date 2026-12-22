@@ -251,4 +251,38 @@ class ModelTest {
         val q = QuickText.parsed("Ask tom friday", listOf(4), JSONObject("""{"title":"Ask tmr","fields":{},"chips":[{"kind":"due","start":8,"end":14}]}"""))
         assertEquals("Ask tom", q.title)
     }
+
+    @Test
+    fun aTaskWaitingToBeSentShowsWhereItWillBe() {
+        var typed = 10L
+        fun add(key: String, fields: String?, undated: Boolean = false) =
+            Add(key, "line $key", "", "2026-12-20", "12:00", undated, fields?.let { "title $key" }, fields?.let { JSONObject(it) }, typed++)
+        val s = snapshot(task("there", "due" to due("2026-12-20")), projects = JSONArray().put(JSONObject().put("id", "p").put("name", "P")))
+            .with(listOf(
+                add("plain", "{}"),
+                add("tomorrow", """{"due":{"date":"2026-12-21","time":"15:00"},"priority":1,"project_id":"p","labels":[{"id":"l1","name":"a"},{"name":"new"}]}"""),
+                add("undated", "{}", undated = true),
+                add("unread", null),
+                add("deadline", """{"deadline":"2026-12-30"}"""),
+            ).map { it.task() })
+        // No date named: due the day it was typed. Unread by the phone: its line is the title. In the order typed.
+        val today = s.rows(ViewSpec(), today, noon, zone, null)
+        assertEquals(listOf("there", "add:plain", "add:unread"), today.map { it.id })
+        assertEquals(listOf(false, true, true), today.map { it.waiting })
+        assertEquals("line unread", today.last().title)
+        val upcoming = s.rows(ViewSpec(ViewSpec.UPCOMING), today = this.today, now = noon, zone = zone, me = null)
+        assertEquals(listOf("add:tomorrow", "add:deadline"), upcoming.map { it.id })
+        assertEquals("title tomorrow", upcoming[0].title)
+        assertEquals(1, upcoming[0].priority)
+        assertEquals("P", upcoming[0].project?.name)
+        assertEquals(listOf("add:undated", "add:deadline"), rows(s, ViewSpec(ViewSpec.INBOX)))
+        assertEquals(listOf("add:tomorrow"), rows(s, ViewSpec(ViewSpec.UPCOMING, projects = setOf("p"))))
+
+        val kept = Add.parse(add("tomorrow", """{"due":{"date":"2026-12-21"}}""").toJson())!!
+        assertEquals("2026-12-21", kept.task().due?.date)
+        assertEquals("title tomorrow", kept.title)
+        assertNull(Add.parse(add("unread", null).toJson())!!.fields)
+        assertEquals("line plain", add("plain", """{"project_id":"gone"}""").plain().task().title)
+        assertNull(add("plain", """{"project_id":"gone"}""").plain().task().projectId)
+    }
 }

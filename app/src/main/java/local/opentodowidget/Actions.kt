@@ -61,6 +61,12 @@ class RowActionActivity : Activity() {
         super.onCreate(savedInstanceState)
         Live.apply(this)
         val id = RowAction.id(intent)
+        // A task still waiting to be sent has nothing on the server to open or tick.
+        if (id != null && id.startsWith(Add.ID)) {
+            Toast.makeText(this, R.string.row_waiting_tap, Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
         when (RowAction.kind(intent)) {
             RowAction.OPEN -> if (id != null) OpenTodo.open(this, OpenTodo.taskPath(id))
             RowAction.COMPLETE -> if (id != null) complete(id)

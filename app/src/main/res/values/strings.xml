@@ -46,6 +46,13 @@
     <string name="task_name">Task name</string>
     <string name="task_description">Description</string>
     <string name="task_added">Task added</string>
+    <string name="task_kept">Saved on the phone. It will be added when the server can be reached.</string>
+    <string name="row_waiting">not sent yet</string>
+    <string name="row_waiting_tap">This task is waiting to be sent to the server.</string>
+    <plurals name="status_waiting">
+        <item quantity="one">%d task waiting to be sent.</item>
+        <item quantity="other">%d tasks waiting to be sent.</item>
+    </plurals>
     <string name="add_more">More</string>
     <string name="discard_title">Discard changes?</string>
     <string name="discard_body">The changes you\'ve made will not be saved.</string>

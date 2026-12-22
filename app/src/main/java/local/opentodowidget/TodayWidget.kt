@@ -200,7 +200,8 @@ object RowViews {
         v.setViewVisibility(R.id.alarm_count, if (r.reminders > 0) View.VISIBLE else View.GONE)
         v.setTextViewText(R.id.alarm_count, r.reminders.toString())
 
-        v.setTextViewText(R.id.labels, r.labels.joinToString(" ") { "@" + it.name })
+        // A task that is not on the server yet says so where its labels would be.
+        v.setTextViewText(R.id.labels, if (r.waiting) context.getString(R.string.row_waiting) else r.labels.joinToString(" ") { "@" + it.name })
 
         if (r.project == null) {
             v.setTextViewText(R.id.project, context.getString(R.string.inbox))
@@ -229,7 +230,8 @@ object Lists {
     fun rows(context: Context, spec: ViewSpec): List<Row> {
         val snapshot = Store.snapshot(context) ?: return emptyList()
         val hidden = Store.pending(context).mapTo(HashSet()) { it.id }
-        return snapshot.rows(spec, LocalDate.now(), LocalTime.now(), ZoneId.systemDefault(), Prefs(context).userId, hidden).take(MOST)
+        return snapshot.with(Store.adds(context).map { it.task() })
+            .rows(spec, LocalDate.now(), LocalTime.now(), ZoneId.systemDefault(), Prefs(context).userId, hidden).take(MOST)
     }
 
     fun name(context: Context, kind: String): String = context.getString(

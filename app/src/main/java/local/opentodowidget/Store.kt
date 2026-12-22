@@ -21,6 +21,7 @@ object Store {
 
     private fun snapshotFile(context: Context) = File(context.filesDir, "snapshot.json")
     private fun pendingFile(context: Context) = File(context.filesDir, "pending.json")
+    private fun addsFile(context: Context) = File(context.filesDir, "adds.json")
 
     fun snapshot(context: Context): Snapshot? = synchronized(lock) {
         val f = snapshotFile(context)
@@ -67,9 +68,37 @@ object Store {
         writePending(context, pending(context).filter { it.id != id })
     }
 
+    /** The tasks typed into quick add that the server has not got yet, oldest first. */
+    fun adds(context: Context): List<Add> = synchronized(lock) {
+        val f = addsFile(context)
+        if (!f.exists()) return emptyList()
+        try {
+            val a = org.json.JSONArray(f.readText())
+            (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { Add.parse(it) } }.sortedBy { it.at }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun writeAdds(context: Context, list: List<Add>) {
+        val f = addsFile(context)
+        val tmp = File(f.path + ".tmp")
+        tmp.writeText(org.json.JSONArray(list.map { it.toJson() }).toString())
+        tmp.renameTo(f)
+    }
+
+    fun addAdd(context: Context, add: Add) = synchronized(lock) {
+        writeAdds(context, adds(context).filter { it.key != add.key } + add)
+    }
+
+    fun removeAdd(context: Context, key: String) = synchronized(lock) {
+        writeAdds(context, adds(context).filter { it.key != key })
+    }
+
     fun clear(context: Context) = synchronized(lock) {
         snapshotFile(context).delete()
         pendingFile(context).delete()
+        addsFile(context).delete()
         cached = null
     }
 }

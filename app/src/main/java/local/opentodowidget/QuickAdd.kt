@@ -2,6 +2,7 @@ package local.opentodowidget
 
 import android.app.DatePickerDialog
 import android.content.Context
+import android.net.ConnectivityManager
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -349,7 +350,8 @@ class QuickLine(context: Context, attrs: AttributeSet) : EditText(context, attrs
  * recognised is tiled in the line and shown on the chips. The chips' menus write
  * into the line rather than keep a state of their own, as OpenTodo's phone sheet does, so the line
  * always says what will be saved. A line that names no date is due today, since the widget shows
- * Today. The pane stays open after a task is added, ready for the next.
+ * Today. The pane stays open after a task is added, ready for the next. A task typed while the
+ * server cannot be reached is kept ([Add], [Store.addAdd]) and sent by the next refresh.
  */
 class AddActivity : SheetActivity() {
     private class Item(val icon: Int, val tint: Int, val text: String, val inset: Float = 0f, val pick: () -> Unit)
@@ -887,97 +889,59 @@ class AddActivity : SheetActivity() {
     }
 
     private fun send(api: Api, text: String, known: Parsed?) {
-        val notes = description.text.toString().trim()
-        val today = LocalDate.now().toString()
-        val now = clock()
-        val undated = noDate
+        val add = Add(key, text, description.text.toString().trim(), LocalDate.now().toString(), clock(), noDate, known?.title, known?.fields, System.currentTimeMillis())
+        // Without a network there is nothing to wait for: the task is kept and sent by the next refresh.
+        if (getSystemService(ConnectivityManager::class.java)?.activeNetwork == null) return keep(add)
         io.execute {
             var warning: String? = null
+            var unreached = false
             val error = try {
-                warning = create(api, text, known, notes, today, now, undated)
+                warning = add.send(api)
                 null
             } catch (e: ApiException) {
                 e.message ?: "HTTP ${e.status}"
             } catch (e: IOException) {
-                "Can't reach the server. Nothing was added."
+                unreached = true
+                null
             }
             runOnUiThread {
-                sending = false
-                if (error == null) {
-                    // Ready for the next task, as the reference's pane is.
-                    key = UUID.randomUUID().toString()
-                    parsed = null
-                    noDate = false
-                    line.setText("")
-                    description.setText("")
-                    line.requestFocus()
-                    Toast.makeText(this, warning ?: getString(R.string.task_added), if (warning == null) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
-                    Sync.runAsync(this)
-                    SyncJob.soon(this)
-                } else {
-                    status.text = error
-                    status.visibility = View.VISIBLE
+                when {
+                    unreached -> keep(add)
+                    error == null -> {
+                        sending = false
+                        next(warning ?: getString(R.string.task_added), warning != null)
+                        Sync.runAsync(this)
+                        SyncJob.soon(this)
+                    }
+                    else -> {
+                        sending = false
+                        status.text = error
+                        status.visibility = View.VISIBLE
+                    }
                 }
                 updateSend()
             }
         }
     }
 
-    /** Adds the task the line describes; returns what could not be saved with it, if anything. */
-    private fun create(api: Api, text: String, known: Parsed?, notes: String, today: String, now: String, undated: Boolean): String? {
-        val p = known ?: try {
-            QuickText.read(api, text, today, now)
-        } catch (e: ApiException) {
-            // A server without the parser, or a line it refuses: the line is the title. A token problem is reported.
-            if (e.status == 401 || e.status == 403) throw e
-            Parsed(text, text.trim(), JSONObject(), emptyList())
-        }
-        val fields = p.fields
-        val body = JSONObject().put("title", p.title.ifBlank { text.trim() })
-        for (k in listOf("due", "deadline", "start", "evening", "day_part", "energy", "sector", "project_id", "priority", "estimate_minutes", "recurrence")) {
-            if (fields.has(k) && !fields.isNull(k)) body.put(k, fields.get(k))
-        }
-        if (notes.isNotEmpty()) body.put("description", notes)
-        fields.optJSONArray("labels")?.let { labels ->
-            val ids = JSONArray()
-            for (i in 0 until labels.length()) {
-                val l = labels.optJSONObject(i) ?: continue
-                // A label the line names that does not exist yet is created first, as the app does.
-                val id = l.str("id") ?: l.str("name")?.let { api.post("/labels", JSONObject().put("name", it), "$key-label-$i").str("id") }
-                if (id != null) ids.put(id)
-            }
-            if (ids.length() > 0) body.put("labels", ids)
-        }
-        if (!undated && !body.has("due") && !body.has("start") && !body.has("deadline")) body.put("due", JSONObject().put("date", today))
+    /** The server was not reached: the task waits on the phone, shows on the widget, and goes with the next refresh. */
+    private fun keep(add: Add) {
+        Store.addAdd(this, add)
+        sending = false
+        next(getString(R.string.task_kept), true)
+        updateSend()
+        TodayWidget.redrawAll(this)
+        SyncJob.soon(this)
+    }
 
-        // Reminders the line asks for are saved after the task; without any, the account's default one applies.
-        val reminders = fields.optJSONArray("reminders")?.takeIf { it.length() > 0 }
-        val task = api.post("/tasks?default_reminder=${reminders == null}", body, key)
-        val id = task.str("id") ?: task.optJSONObject("task")?.str("id")
-        val links = fields.optJSONArray("links")
-        var missed = 0
-        if (id != null) {
-            for (i in 0 until (reminders?.length() ?: 0)) {
-                val r = reminders!!.optJSONObject(i) ?: continue
-                val b = JSONObject().put("task_id", id)
-                if (r.optString("kind") == "relative") {
-                    b.put("kind", "relative").put("offset_minutes", r.optInt("offset_minutes"))
-                } else {
-                    val at = runCatching {
-                        LocalDate.parse(r.optString("date")).atTime(r.str("time")?.let { LocalTime.parse(it) } ?: LocalTime.of(9, 0)).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    }.getOrNull()
-                    if (at == null) { missed++; continue }
-                    b.put("kind", "absolute").put("fire_at", at)
-                }
-                try { api.post("/reminders", b, "$key-reminder-$i") } catch (e: IOException) { missed++ }
-            }
-            for (i in 0 until (links?.length() ?: 0)) {
-                val url = links!!.optString(i).takeIf { it.isNotEmpty() } ?: continue
-                try { api.post("/tasks/$id/attachments", JSONObject().put("url", url), "$key-link-$i") } catch (e: IOException) { missed++ }
-            }
-        } else if (reminders != null || (links?.length() ?: 0) > 0) {
-            missed = (reminders?.length() ?: 0) + (links?.length() ?: 0)
-        }
-        return if (missed > 0) "Task added, but $missed of its reminders or links could not be saved." else null
+    /** Ready for the next task, as the reference's pane is. */
+    private fun next(message: String, long: Boolean) {
+        key = UUID.randomUUID().toString()
+        parsed = null
+        noDate = false
+        line.setText("")
+        description.setText("")
+        line.requestFocus()
+        Toast.makeText(this, message, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
     }
 }

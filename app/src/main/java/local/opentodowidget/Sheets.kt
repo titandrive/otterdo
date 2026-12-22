@@ -218,6 +218,7 @@ object Status {
             val d = Date(at)
             "Last refreshed " + DateFormat.getMediumDateFormat(context).format(d) + " " + DateFormat.getTimeFormat(context).format(d) + "."
         }
-        return prefs.lastError?.let { "$fetched $it" } ?: fetched
+        val waiting = Store.adds(context).size.let { if (it == 0) "" else context.resources.getQuantityString(R.plurals.status_waiting, it, it) + " " }
+        return waiting + (prefs.lastError?.let { "$fetched $it" } ?: fetched)
     }
 }
