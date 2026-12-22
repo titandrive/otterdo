@@ -45,6 +45,8 @@ class LiveStarter : BroadcastReceiver() {
         Live.apply(context)
         // After an update the launcher still holds the old build's layout: draw the new one over it.
         TodayWidget.redrawAll(context)
+        // Alarms do not survive a reboot.
+        Reminders.arm(context)
     }
 }
 

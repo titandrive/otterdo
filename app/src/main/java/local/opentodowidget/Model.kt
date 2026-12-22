@@ -125,6 +125,52 @@ data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptyS
     }
 }
 
+/** A reminder of the task [taskId] that fires at [fireAt] (unix ms), with the task's name for its notification. */
+data class Alarm(val id: String, val taskId: String, val fireAt: Long, val title: String)
+
+/**
+ * Which reminders to show now and when to wake next. A reminder is shown once per firing time
+ * ([key]): a moved one (the task was rescheduled, a repeating task went on) fires again at its
+ * new time.
+ */
+object ReminderPlan {
+    class Plan(val show: List<Alarm>, val next: Long?, val live: Set<String>)
+
+    fun key(a: Alarm): String = a.id + "@" + a.fireAt
+
+    /**
+     * [hidden] are tasks ticked here that the server has not confirmed; [shown] the keys already
+     * shown; [since] when notifications were turned on. One whose time passed while the phone was
+     * off is still shown, up to [grace] late.
+     */
+    fun plan(alarms: List<Alarm>, hidden: Set<String>, shown: Set<String>, since: Long, now: Long, grace: Long): Plan {
+        val live = alarms.filter { it.taskId !in hidden && it.fireAt > 0 }
+        val from = maxOf(since, now - grace)
+        return Plan(
+            live.filter { it.fireAt in from..now && key(it) !in shown },
+            live.filter { it.fireAt > now && key(it) !in shown }.minOfOrNull { it.fireAt },
+            live.mapTo(HashSet()) { key(it) },
+        )
+    }
+
+    /** A reminder put off on this phone: [alarm] fires at the later time, for the reminder as it was when it fired at [of]. */
+    class Snoozed(val alarm: Alarm, val of: Long)
+
+    /**
+     * The snoozed reminders that still stand: the reminder is live and has not moved since (the
+     * task was not rescheduled, ticked or its reminder removed), and its later time is not more
+     * than [grace] gone.
+     */
+    fun standing(snoozed: List<Snoozed>, alarms: List<Alarm>, now: Long, grace: Long): List<Snoozed> {
+        val at = alarms.associate { it.id to it.fireAt }
+        return snoozed.filter { at[it.alarm.id] == it.of && it.alarm.fireAt > now - grace }
+    }
+
+    /** [shown] without the keys of firing times more than three days gone. */
+    fun pruned(shown: Set<String>, now: Long): Set<String> =
+        shown.filterTo(HashSet()) { (it.substringAfterLast('@').toLongOrNull() ?: 0) > now - 3 * 86_400_000L }
+}
+
 /** One line of the widget. */
 data class Row(
     val id: String,
@@ -160,6 +206,8 @@ class Snapshot(
     private val reminderCounts: Map<String, Int>,
     /** Every open sub-task, dated or not, for the pane of its parent. */
     val subs: List<Sub> = emptyList(),
+    /** The live reminders of open tasks that have a time to fire at, for this app's own notifications. */
+    val alarms: List<Alarm> = emptyList(),
 ) {
 
     /**
@@ -197,16 +245,18 @@ class Snapshot(
     )
 
     /** This snapshot with [extra] tasks among its own: the ones waiting to be sent, so the lists show them where they will be. */
-    fun with(extra: List<Task>): Snapshot = if (extra.isEmpty()) this else Snapshot(fetchedAt, tasks + extra, projects, labels, reminderCounts, subs)
+    fun with(extra: List<Task>): Snapshot = if (extra.isEmpty()) this else Snapshot(fetchedAt, tasks + extra, projects, labels, reminderCounts, subs, alarms)
 
     /** This snapshot with [task] as it was just changed here, ahead of the server's word on it. */
     fun replace(task: Task): Snapshot = Snapshot(
         fetchedAt, if (tasks.any { it.id == task.id }) tasks.map { if (it.id == task.id) task else it } else tasks + task, projects, labels, reminderCounts,
         subs.map { if (it.id == task.id) it.copy(title = task.title, priority = task.priority) else it },
+        alarms.map { if (it.taskId == task.id) it.copy(title = task.title) else it },
     )
 
     /** This snapshot without the task [id], deleted here. */
-    fun without(id: String): Snapshot = Snapshot(fetchedAt, tasks.filter { it.id != id }, projects, labels, reminderCounts, subs.filter { it.id != id && it.parentId != id })
+    fun without(id: String): Snapshot =
+        Snapshot(fetchedAt, tasks.filter { it.id != id }, projects, labels, reminderCounts, subs.filter { it.id != id && it.parentId != id }, alarms.filter { it.taskId != id })
 
     /** The open sub-tasks of [parent], in the server's order. */
     fun children(parent: String, hidden: Set<String> = emptySet()): List<Sub> = subs.filter { it.parentId == parent && it.id !in hidden }
@@ -266,6 +316,7 @@ class Snapshot(
         .put("labels", JSONArray(labels.values.map { named(it) }))
         .put("reminders", JSONObject(reminderCounts))
         .put("subs", JSONArray(subs.map { JSONObject().put("id", it.id).put("parent", it.parentId).put("title", it.title).put("priority", it.priority) }))
+        .put("alarms", JSONArray(alarms.map { JSONObject().put("id", it.id).put("task", it.taskId).put("at", it.fireAt).put("title", it.title) }))
 
     companion object {
         private fun named(n: Named) = JSONObject().put("id", n.id).put("name", n.name).put("color", n.color ?: JSONObject.NULL).put("archived", n.archived)
@@ -308,15 +359,24 @@ class Snapshot(
                 .filter { it.inbox || it.due != null || it.deadline != null || (it.start != null && it.start != "someday") }
             val ids = dated.mapTo(HashSet()) { it.id }
             val counts = HashMap<String, Int>()
+            val open = all.mapNotNull { o -> Task.parseOpen(o) }.associateBy { it.id }
+            val alarms = ArrayList<Alarm>()
             for (i in 0 until reminders.length()) {
                 val r = reminders.optJSONObject(i) ?: continue
                 val task = r.str("task_id") ?: continue
-                if (task in ids && r.isNull("deleted_at") && r.isNull("dismissed_at")) counts.merge(task, 1, Int::plus)
+                // A dismissal from before the firing time was of an earlier firing (a snooze, a task that moved).
+                if (!r.isNull("deleted_at") || (!r.isNull("dismissed_at") && r.optLong("dismissed_at", 0) >= r.optLong("fire_at", 0))) continue
+                if (task in ids) counts.merge(task, 1, Int::plus)
+                // One whose time is days gone is of no use to a notification.
+                val at = r.optLong("fire_at", 0)
+                val id = r.str("id")
+                val of = open[task]
+                if (id != null && of != null && at > now - 2 * 86_400_000L) alarms.add(Alarm(id, task, at, of.title))
             }
             val subs = all.mapNotNull { o -> Task.parseOpen(o)?.takeIf { it.parentId != null } }
                 .sortedWith(compareBy({ it.position }, { it.id }))
                 .map { Sub(it.id, it.parentId!!, it.title, it.priority) }
-            return Snapshot(now, dated, names(projects), names(labels), counts, subs)
+            return Snapshot(now, dated, names(projects), names(labels), counts, subs, alarms.sortedWith(compareBy({ it.fireAt }, { it.id })))
         }
 
         /** From the cache; null when there is none or it does not parse. */
@@ -336,6 +396,12 @@ class Snapshot(
                         (0 until s.length()).mapNotNull { i ->
                             val x = s.optJSONObject(i) ?: return@mapNotNull null
                             Sub(x.str("id") ?: return@mapNotNull null, x.str("parent") ?: return@mapNotNull null, x.optString("title"), x.optInt("priority", 4))
+                        }
+                    }.orEmpty(),
+                    o.optJSONArray("alarms")?.let { s ->
+                        (0 until s.length()).mapNotNull { i ->
+                            val x = s.optJSONObject(i) ?: return@mapNotNull null
+                            Alarm(x.str("id") ?: return@mapNotNull null, x.str("task") ?: return@mapNotNull null, x.optLong("at", 0), x.optString("title"))
                         }
                     }.orEmpty(),
                 )

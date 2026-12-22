@@ -1,8 +1,11 @@
 package local.opentodowidget
 
+import android.Manifest
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
@@ -18,6 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +42,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -70,10 +76,44 @@ class SettingsActivity : ComponentActivity() {
     private lateinit var prefs: Prefs
     /** The widget the preview stands for: the one being configured, else the first on the home screen. */
     private var shown = AppWidgetManager.INVALID_APPWIDGET_ID
+    private val weekStart = mutableIntStateOf(1)
+    private val weekend = mutableIntStateOf(6)
+    /** Reminder notifications are on; a field, since the answer to the permission question sets it too. */
+    private val notify = mutableStateOf(false)
+
+    private fun allowed() = getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
+
+    /** Allowed or refused in Android's own settings while this screen was behind them. */
+    override fun onResume() {
+        super.onResume()
+        notify.value = prefs.notify && allowed()
+        Reminders.arm(this)
+    }
+
+    /** Turns reminder notifications on or off; on asks for the notification permission first when it is missing. */
+    private fun setNotify(on: Boolean) {
+        if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
+            return
+        }
+        // Reminders from before this moment are not this app's to show.
+        prefs.notify = on
+        notify.value = on
+        Reminders.arm(this)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 7 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) setNotify(true)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        notify.value = prefs.notify && allowed()
+        weekStart.intValue = prefs.weekStart
+        weekend.intValue = prefs.weekend
         // Opened by the launcher for one widget: nothing here has to be filled in, so the widget
         // stays however this screen is left.
         val widget = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
@@ -249,6 +289,34 @@ class SettingsActivity : ComponentActivity() {
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    SectionCard("Reminders", R.drawable.ic_alarm) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                SettingLabel(
+                                    "Reminder notifications",
+                                    "Shows your reminders, with Complete, Schedule and Snooze. Turn off Notifications through the app in OpenTodo so each shows once",
+                                )
+                            }
+                            Switch(checked = notify.value, onCheckedChange = { setNotify(it) })
+                        }
+                    }
+
+                    SectionCard("Dates", R.drawable.ic_cal) {
+                        val days = listOf(1, 2, 3, 4, 5, 6, 7)
+                        val name = { d: Int -> java.time.DayOfWeek.of(d).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).take(2) }
+                        SettingLabel("Week starts on", "The calendar's first column, and the day Next week means")
+                        PillSegmented(days, weekStart.intValue, name) {
+                            weekStart.intValue = it
+                            prefs.weekStart = it
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        SettingLabel("Weekend", "The day This weekend and Next weekend mean")
+                        PillSegmented(days, weekend.intValue, name) {
+                            weekend.intValue = it
+                            prefs.weekend = it
                         }
                     }
 

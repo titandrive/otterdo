@@ -10,6 +10,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Reminders fire on the minute. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
 
     <!-- A tap on a task opens it in the official OpenTodo app. -->
     <queries>
@@ -70,6 +75,21 @@
             android:taskAffinity=""
             android:theme="@style/Theme.OpenTodoWidget.Sheet"
             android:windowSoftInputMode="adjustResize|stateHidden" />
+        <!-- A task's date: opened by Schedule on a reminder and by the date line of a task's pane. -->
+        <activity
+            android:name=".ScheduleActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.OpenTodoWidget.Sheet"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+        <!-- The alarm for the next reminder, and Complete on a reminder's notification. -->
+        <receiver
+            android:name=".ReminderReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".ReminderActionReceiver"
+            android:exported="false" />
         <activity
             android:name=".MenuActivity"
             android:excludeFromRecents="true"

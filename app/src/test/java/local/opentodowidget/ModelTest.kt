@@ -346,4 +346,71 @@ class ModelTest {
         assertEquals(listOf("due" to "tom 2130", "priority" to "p1"), p.tokens.map { it.kind to line.substring(it.start, it.end) })
         assertEquals("call mom and 0930", p.title)
     }
+
+    @Test
+    fun remindersToShowAndTheNextToWakeFor() {
+        val hour = 3_600_000L
+        val now = 1_000 * hour
+        fun reminder(id: String, task: String, at: Long?, vararg more: Pair<String, Any>) =
+            JSONObject().put("id", id).put("task_id", task).put("fire_at", at ?: JSONObject.NULL).apply { more.forEach { put(it.first, it.second) } }
+        val s = Snapshot.fromServer(
+            now,
+            JSONArray().put(task("a", "due" to due("2026-12-20"))).put(task("undated")).put(task("done", "completed_at" to 5)),
+            JSONArray(), JSONArray(),
+            JSONArray()
+                .put(reminder("r-late", "a", now - hour))
+                .put(reminder("r-soon", "a", now + hour))
+                .put(reminder("r-later", "undated", now + 2 * hour))
+                .put(reminder("r-old", "a", now - 80 * hour))
+                .put(reminder("r-done", "done", now + hour))
+                .put(reminder("r-dismissed", "a", now + hour, "dismissed_at" to now + hour))
+                .put(reminder("r-deleted", "a", now + hour, "deleted_at" to 9))
+                .put(reminder("r-untimed", "a", null)),
+        )
+        // Live reminders of open tasks, dated or not, soonest first; the cache keeps them.
+        assertEquals(listOf("r-late", "r-soon", "r-later"), s.alarms.map { it.id })
+        assertEquals("undated", s.alarms.last().title)
+        val again = Snapshot.parse(s.toJson().toString())!!
+        assertEquals(s.alarms, again.alarms)
+        assertEquals("renamed", again.replace(again.task("a")!!.copy(title = "renamed")).alarms.first().title)
+        assertEquals(listOf("r-later"), again.without("a").alarms.map { it.id })
+
+        // One an hour late is still shown; the next alarm is for the soonest ahead.
+        val grace = 12 * hour
+        val p = ReminderPlan.plan(s.alarms, emptySet(), emptySet(), 0, now, grace)
+        assertEquals(listOf("r-late"), p.show.map { it.id })
+        assertEquals(now + hour, p.next)
+        assertEquals(3, p.live.size)
+        // Not twice, not from before notifications were turned on, not past the grace, not for a task ticked here.
+        val shown = setOf(ReminderPlan.key(s.alarms[0]))
+        assertTrue(ReminderPlan.plan(s.alarms, emptySet(), shown, 0, now, grace).show.isEmpty())
+        assertTrue(ReminderPlan.plan(s.alarms, emptySet(), emptySet(), now - 60_000, now, grace).show.isEmpty())
+        assertTrue(ReminderPlan.plan(s.alarms, emptySet(), emptySet(), 0, now + 13 * hour, grace).show.none { it.id == "r-late" })
+        val ticked = ReminderPlan.plan(s.alarms, setOf("a"), emptySet(), 0, now, grace)
+        assertTrue(ticked.show.isEmpty())
+        assertEquals(now + 2 * hour, ticked.next)
+        assertEquals(setOf(ReminderPlan.key(s.alarms[2])), ticked.live)
+        // A reminder that moved fires again at its new time.
+        val moved = s.alarms.map { if (it.id == "r-late") it.copy(fireAt = now + 30 * 60_000) else it }
+        assertEquals(now + 30 * 60_000, ReminderPlan.plan(moved, emptySet(), shown, 0, now, grace).next)
+        assertEquals(setOf("x@" + (now - hour)), ReminderPlan.pruned(setOf("x@" + (now - hour), "y@" + (now - 100 * hour)), now))
+
+        // A dismissal from before the firing time was of an earlier firing.
+        val earlier = Snapshot.fromServer(now, JSONArray().put(task("a", "due" to due("2026-12-20"))), JSONArray(), JSONArray(), JSONArray().put(reminder("r", "a", now + hour, "dismissed_at" to now - hour)))
+        assertEquals(listOf("r"), earlier.alarms.map { it.id })
+
+        // Snoozed here: fires again later, until the reminder moves or goes, or the later time is long past.
+        val late = s.alarms[0]
+        val z = ReminderPlan.Snoozed(late.copy(fireAt = now + 10 * 60_000), late.fireAt)
+        assertEquals(1, ReminderPlan.standing(listOf(z), s.alarms, now, grace).size)
+        assertTrue(ReminderPlan.standing(listOf(z), moved, now, grace).isEmpty())
+        assertTrue(ReminderPlan.standing(listOf(z), s.alarms.drop(1), now, grace).isEmpty())
+        assertTrue(ReminderPlan.standing(listOf(z), s.alarms, now + 13 * hour, grace).isEmpty())
+        assertEquals(now + 10 * 60_000, ReminderPlan.plan(s.alarms + z.alarm, emptySet(), shown, 0, now, grace).next)
+
+        // A due date given to a task asks for the account's default reminder; other changes do not.
+        assertEquals("/tasks/a%2Fb?default_reminder=true", Edits.path("a/b", JSONObject().put("due", JSONObject().put("date", "2026-12-25"))))
+        assertEquals("/tasks/a", Edits.path("a", JSONObject().put("due", JSONObject.NULL)))
+        assertEquals("/tasks/a", Edits.path("a", JSONObject().put("priority", 1)))
+    }
 }

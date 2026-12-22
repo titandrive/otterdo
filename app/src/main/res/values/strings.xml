@@ -55,6 +55,13 @@
     <string name="edit_kept">Saved on the phone. It will be sent when the server can be reached.</string>
     <string name="unreachable">Can\u2019t reach the server.</string>
     <string name="no_date">No date</string>
+    <string name="reminders_channel">Reminders</string>
+    <string name="notif_complete">Complete</string>
+    <string name="notif_schedule">Schedule</string>
+    <string name="notif_snooze">Snooze</string>
+    <string name="notif_due_now">Your task is due now</string>
+    <string name="date_title">Date</string>
+    <string name="date_hint">Type a date</string>
     <string name="task_kept">Saved on the phone. It will be added when the server can be reached.</string>
     <string name="row_waiting">not sent yet</string>
     <string name="row_waiting_tap">This task is waiting to be sent to the server.</string>

@@ -1,0 +1,267 @@
+package local.opentodowidget
+
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.text.format.DateFormat
+import android.util.Log
+import android.widget.Toast
+import java.io.IOException
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.util.concurrent.Executors
+import org.json.JSONObject
+
+/**
+ * The account's reminders as this app's own notifications, for a phone where the OpenTodo app is
+ * not told of a change in time: the widget already holds every live reminder (the refresh brings
+ * them, the live connection within a second of a change), so it sets the phone's alarm for the
+ * next one itself. Nothing is pushed from anywhere.
+ *
+ * A notification names the task and when it is due, and has Complete and Schedule; a tap opens
+ * the task's pane. It goes away when its task is ticked or its reminder moves or is removed,
+ * here or on another device.
+ */
+object Reminders {
+    private const val TAG = "OpenTodoWidget"
+    private const val CHANNEL = "reminders"
+    /** Notification tags of this kind; the rest of the tag is the reminder's [ReminderPlan.key]. */
+    private const val PREFIX = "r:"
+    /** A reminder whose time passed while the phone was off still shows, up to this late. */
+    private const val GRACE_MS = 12 * 3_600_000L
+    /** How long Snooze puts a reminder off. */
+    private const val SNOOZE_MS = 10 * 60_000L
+    const val EXTRA_TASK = "task"
+    const val EXTRA_TAG = "tag"
+    const val EXTRA_NID = "nid"
+    const val EXTRA_ID = "reminder"
+    const val EXTRA_AT = "at"
+    const val EXTRA_TITLE = "title"
+    const val EXTRA_SNOOZE = "snooze"
+
+    private fun snoozed(prefs: Prefs): List<ReminderPlan.Snoozed> = try {
+        val a = org.json.JSONArray(prefs.snoozed)
+        (0 until a.length()).mapNotNull { i ->
+            val o = a.optJSONObject(i) ?: return@mapNotNull null
+            ReminderPlan.Snoozed(Alarm(o.str("id") ?: return@mapNotNull null, o.str("task") ?: return@mapNotNull null, o.optLong("at", 0), o.optString("title")), o.optLong("of", 0))
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private fun keep(prefs: Prefs, list: List<ReminderPlan.Snoozed>) {
+        prefs.snoozed = org.json.JSONArray(list.map { JSONObject().put("id", it.alarm.id).put("task", it.alarm.taskId).put("at", it.alarm.fireAt).put("title", it.alarm.title).put("of", it.of) }).toString()
+    }
+
+    /**
+     * Snooze on a reminder's notification: it goes, and comes back in ten minutes. On this phone
+     * only: the API this app uses cannot move a reminder that counts from the due time.
+     */
+    fun snooze(context: Context, intent: Intent) {
+        val app = context.applicationContext
+        val id = intent.getStringExtra(EXTRA_ID) ?: return
+        val task = intent.getStringExtra(EXTRA_TASK) ?: return
+        val prefs = Prefs(app)
+        // The reminder as the server holds it now names the firing this snooze belongs to.
+        val of = Store.snapshot(app)?.alarms?.firstOrNull { it.id == id }?.fireAt ?: intent.getLongExtra(EXTRA_AT, 0)
+        synchronized(this) {
+            keep(prefs, snoozed(prefs).filter { it.alarm.id != id } + ReminderPlan.Snoozed(Alarm(id, task, System.currentTimeMillis() + SNOOZE_MS, intent.getStringExtra(EXTRA_TITLE).orEmpty()), of))
+        }
+        cancel(app, intent)
+        arm(app)
+    }
+
+    private fun wake(app: Context): PendingIntent =
+        PendingIntent.getBroadcast(app, 30, Intent(app, ReminderReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    /**
+     * Shows the reminders whose time has come, takes away the notifications whose reminder is no
+     * longer there, and sets the alarm for the next one. Run after every refresh, when an alarm
+     * fires, after a reboot, and when a task is ticked here.
+     */
+    fun arm(context: Context): Unit = synchronized(this) {
+        val app = context.applicationContext
+        val prefs = Prefs(app)
+        val alarms = app.getSystemService(AlarmManager::class.java)
+        val manager = app.getSystemService(NotificationManager::class.java)
+        val ours = try { manager.activeNotifications.filter { it.tag?.startsWith(PREFIX) == true } } catch (e: Exception) { emptyList() }
+        // On unless switched off in Settings, and only once Android lets this app notify.
+        if (!prefs.notify || !manager.areNotificationsEnabled()) {
+            alarms.cancel(wake(app))
+            ours.forEach { manager.cancel(it.tag, it.id) }
+            Log.i(TAG, "reminders: off (" + (if (!prefs.notify) "switched off in Settings" else "Android does not allow notifications") + ")")
+            return
+        }
+        val snapshot = Store.snapshot(app) ?: return
+        val now = System.currentTimeMillis()
+        // Reminders from before this app first could notify are not its to show.
+        if (prefs.notifySince == 0L) prefs.notifySince = now
+        val shown = prefs.shown
+        val all = snoozed(prefs)
+        val later = ReminderPlan.standing(all, snapshot.alarms, now, GRACE_MS)
+        if (later.size != all.size) keep(prefs, later)
+        val plan = ReminderPlan.plan(snapshot.alarms + later.map { it.alarm }, Store.pending(app).mapTo(HashSet()) { it.id }, shown, prefs.notifySince, now, GRACE_MS)
+        for (n in ours) if (n.tag.removePrefix(PREFIX) !in plan.live) manager.cancel(n.tag, n.id)
+        if (plan.show.isNotEmpty()) {
+            channel(app, manager)
+            for (a in plan.show) {
+                try { manager.notify(PREFIX + ReminderPlan.key(a), a.id.hashCode(), notification(app, snapshot, a)) } catch (e: Exception) { Log.w(TAG, "reminder: not shown (${e.javaClass.simpleName})") }
+            }
+            prefs.shown = ReminderPlan.pruned(shown + plan.show.map { ReminderPlan.key(it) }, now)
+            Log.i(TAG, "reminder: showed ${plan.show.size}")
+        }
+        val next = plan.next
+        Log.i(TAG, "reminders: ${snapshot.alarms.size} known, ${plan.show.size} shown now, next " + (next?.let { "in ${(it - now) / 1000}s" } ?: "none"))
+        if (next == null) {
+            alarms.cancel(wake(app))
+        } else try {
+            // On the minute where the phone allows it; otherwise when Android gets to it.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, wake(app))
+            else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, wake(app))
+        } catch (e: SecurityException) {
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, wake(app))
+        }
+    }
+
+    /** Takes a reminder's notification away: its button was used. */
+    fun cancel(context: Context, intent: Intent?) {
+        val tag = intent?.getStringExtra(EXTRA_TAG) ?: return
+        context.getSystemService(NotificationManager::class.java).cancel(tag, intent.getIntExtra(EXTRA_NID, 0))
+    }
+
+    private fun channel(app: Context, manager: NotificationManager) {
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL, app.getString(R.string.reminders_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+                enableVibration(true)
+                setShowBadge(true)
+            },
+        )
+    }
+
+    private fun notification(app: Context, snapshot: Snapshot, a: Alarm): Notification {
+        val tag = PREFIX + ReminderPlan.key(a)
+        val nid = a.id.hashCode()
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        fun to(target: Class<*>, kind: String) = Intent(app, target)
+            // The data keeps one task's intents apart from another's.
+            .setData(Uri.parse("$kind:" + Uri.encode(a.taskId)))
+            .putExtra(EXTRA_TASK, a.taskId).putExtra(TaskActivity.ID, a.taskId).putExtra(EXTRA_TAG, tag).putExtra(EXTRA_NID, nid)
+            .putExtra(EXTRA_ID, a.id).putExtra(EXTRA_AT, a.fireAt).putExtra(EXTRA_TITLE, a.title)
+        val open = PendingIntent.getActivity(app, nid, to(TaskActivity::class.java, "open").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
+        val complete = PendingIntent.getBroadcast(app, nid, to(ReminderActionReceiver::class.java, "complete"), flags)
+        val schedule = PendingIntent.getActivity(app, nid, to(ScheduleActivity::class.java, "schedule").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
+        val snooze = PendingIntent.getBroadcast(app, nid, to(ReminderActionReceiver::class.java, "snooze").putExtra(EXTRA_SNOOZE, true), flags)
+
+        val task = snapshot.task(a.taskId)
+        val today = LocalDate.now()
+        val due = task?.due?.local(ZoneId.systemDefault())
+        val day = due?.let { runCatching { LocalDate.parse(it.date) }.getOrNull() }
+        val time = due?.time?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+        val where = if (task == null) null else task.projectId?.let { snapshot.projects[it]?.name } ?: app.getString(R.string.inbox)
+        // At the due time itself the words are Todoist's; a reminder ahead of it says when the task is due.
+        val dueAt = if (day != null && time != null) java.time.LocalDateTime.of(day, time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() else null
+        val text = when {
+            day == null -> null
+            dueAt != null && dueAt <= a.fireAt + 60_000 -> app.getString(R.string.notif_due_now)
+            else -> QuickText.dueLabel(day, time, today, DateFormat.is24HourFormat(app))
+        }
+        return Notification.Builder(app, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setColor(app.getColor(R.color.mauve))
+            .setContentTitle(a.title)
+            .setContentText(text)
+            .setSubText(where)
+            .setWhen(a.fireAt)
+            .setShowWhen(true)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, app.getString(R.string.notif_complete), complete).build())
+            .addAction(Notification.Action.Builder(null, app.getString(R.string.notif_schedule), schedule).build())
+            .addAction(Notification.Action.Builder(null, app.getString(R.string.notif_snooze), snooze).build())
+            .build()
+    }
+}
+
+/** The alarm for the next reminder went off. */
+class ReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = Reminders.arm(context)
+}
+
+/** Complete on a reminder's notification: the task is ticked as a tap on its ring ticks it. Snooze: see [Reminders.snooze]. */
+class ReminderActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.getBooleanExtra(Reminders.EXTRA_SNOOZE, false)) return Reminders.snooze(context, intent)
+        val id = intent.getStringExtra(Reminders.EXTRA_TASK) ?: return
+        Reminders.cancel(context, intent)
+        // Held until the tick is sent, or kept for the job when it cannot be.
+        val held = goAsync()
+        Tick.task(context.applicationContext, id, unlisted = true) { held.finish() }
+    }
+}
+
+/**
+ * A change to a task made here: shown at once in the cache and on the widgets, then sent; kept
+ * ([Edit]) for the next refresh when the server cannot be reached.
+ */
+object Edits {
+    private val io = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+
+    /** A due date given to a task brings the account's default reminder with it, as in the app. */
+    fun path(id: String, patch: JSONObject): String =
+        "/tasks/" + java.net.URLEncoder.encode(id, "UTF-8") + if (patch.has("due") && !patch.isNull("due")) "?default_reminder=true" else ""
+
+    fun dueJson(d: Due?): Any = if (d == null) JSONObject.NULL else JSONObject().put("date", d.date).apply {
+        if (d.time != null) put("time", d.time)
+        if (d.time != null && d.tz != null) put("tz", d.tz)
+    }
+
+    /** The task as it is after [local], or null when no list here holds it (the change is sent all the same). */
+    fun change(context: Context, id: String, patch: JSONObject, local: (Task) -> Task): Task? {
+        val app = context.applicationContext
+        val now = Store.snapshot(app)?.task(id)?.let(local)?.let { it.copy(inbox = it.projectId == null && it.due == null && it.start == null && it.parentId == null) }
+        if (now != null) {
+            Store.replaceTask(app, now)
+            TodayWidget.redrawAll(app)
+        }
+        send(app, id, patch)
+        return now
+    }
+
+    private fun say(app: Context, words: CharSequence) = main.post { Toast.makeText(app, words, Toast.LENGTH_LONG).show() }
+
+    private fun send(app: Context, id: String, patch: JSONObject) {
+        val api = Prefs(app).api() ?: return
+        val edit = Edit(id, patch, System.currentTimeMillis())
+        val keep = {
+            Store.addEdit(app, edit)
+            say(app, app.getString(R.string.edit_kept))
+            SyncJob.soon(app)
+        }
+        if (app.getSystemService(ConnectivityManager::class.java)?.activeNetwork == null) return keep()
+        io.execute {
+            try {
+                api.patch(path(id, patch), patch)
+                Sync.runAsync(app)
+            } catch (e: IOException) {
+                keep()
+            } catch (e: ApiException) {
+                // Refused: say why, and let a refresh put back what the server has.
+                say(app, e.message ?: "HTTP ${e.status}")
+                Sync.runAsync(app)
+            }
+        }
+    }
+}

@@ -78,14 +78,20 @@ class RowActionActivity : Activity() {
 /** Completing from the widget or a task's pane. */
 object Tick {
     /** Hides the task at once, remembers the tick, and sends it: now if this process lives, else by the job. */
-    fun task(context: Context, id: String) {
-        val snapshot = Store.snapshot(context) ?: return
-        val task = snapshot.task(id)
+    /** [unlisted]: tick it even if no list or pane here holds it (a reminder's task without a date). [done] runs when it was sent or given up for now. */
+    fun task(context: Context, id: String, unlisted: Boolean = false, done: (() -> Unit)? = null) {
+        val snapshot = Store.snapshot(context)
+        val task = snapshot?.task(id)
         // A sub-task without a date is not among the listed tasks: it is ticked by its id alone.
-        if (task == null && snapshot.subs.none { it.id == id }) return
+        if (snapshot == null || (task == null && !unlisted && snapshot.subs.none { it.id == id })) {
+            done?.invoke()
+            return
+        }
         Store.addPending(context, Pending(id, task?.due?.date, task?.recurring == true, System.currentTimeMillis()))
         TodayWidget.redrawAll(context)
-        Sync.runAsync(context)
+        // Its reminder, if one is showing, goes with it.
+        Reminders.arm(context)
+        Sync.runAsync(context, done)
         SyncJob.soon(context)
     }
 }

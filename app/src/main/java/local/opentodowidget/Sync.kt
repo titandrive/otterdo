@@ -67,6 +67,7 @@ object Sync {
         prefs.lastError = error ?: refused
         busy = false
         TodayWidget.redrawAll(app)
+        Reminders.arm(app)
         error
     }
 
@@ -129,7 +130,7 @@ object Sync {
     private fun sendEdits(context: Context, api: Api) {
         for (e in Store.edits(context)) {
             try {
-                api.patch("/tasks/${enc(e.id)}", e.patch)
+                api.patch(Edits.path(e.id, e.patch), e.patch)
             } catch (x: ApiException) {
                 if (x.status == 401 || x.status == 429 || x.status >= 500 || x.code == "insufficient_scope") throw x
             }

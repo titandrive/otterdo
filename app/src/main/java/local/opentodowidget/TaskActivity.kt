@@ -205,50 +205,11 @@ class TaskActivity : SheetActivity() {
         }
     }
 
-    /**
-     * Changes the task: shows it at once, here and on the widget, then sends [patch]; kept for the
-     * next refresh when the server cannot be reached.
-     */
+    /** Changes the task: shown at once, here and on the widget, then sent ([Edits]). */
     private fun change(patch: JSONObject, local: (Task) -> Task) {
-        val now = local(task ?: return).let { it.copy(inbox = it.projectId == null && it.due == null && it.start == null && it.parentId == null) }
-        task = now
-        Store.replaceTask(this, now)
-        TodayWidget.redrawAll(this)
+        if (task == null) return
+        Edits.change(this, id, patch, local)?.let { task = it }
         render()
-        send(patch)
-    }
-
-    private fun send(patch: JSONObject) {
-        val api = Prefs(this).api() ?: return
-        val edit = Edit(id, patch, System.currentTimeMillis())
-        val keep = {
-            Store.addEdit(this, edit)
-            toast(getString(R.string.edit_kept))
-            SyncJob.soon(this)
-        }
-        if (!online()) return keep()
-        io.execute {
-            try {
-                api.patch("/tasks/${enc(id)}", patch)
-                Sync.runAsync(this)
-            } catch (e: IOException) {
-                runOnUiThread { keep() }
-            } catch (e: ApiException) {
-                // Refused: say why, and let a refresh put back what the server has.
-                runOnUiThread { toast(e.message ?: "HTTP ${e.status}") }
-                Sync.runAsync(this)
-            }
-        }
-    }
-
-    private fun dueJson(d: Due?): Any = if (d == null) JSONObject.NULL else JSONObject().put("date", d.date).apply {
-        if (d.time != null) put("time", d.time)
-        if (d.time != null && d.tz != null) put("tz", d.tz)
-    }
-
-    private fun setDue(d: Due?) {
-        closeSheet()
-        change(JSONObject().put("due", dueJson(d))) { it.copy(due = d) }
     }
 
     private fun complete() {
@@ -485,34 +446,8 @@ class TaskActivity : SheetActivity() {
         body.addView(tiles)
     }
 
-    private fun dateSheet() {
-        val t = task ?: return
-        val today = LocalDate.now()
-        fun weekday(d: LocalDate) = d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
-        // A new day keeps the time the task has.
-        fun on(d: LocalDate) = setDue(Due(d.toString(), t.due?.time, t.due?.tz))
-        openSheet("Date") { body ->
-            item(body, R.drawable.ic_cal, R.color.green, "Today · ${weekday(today)}") { on(today) }
-            item(body, R.drawable.ic_cal, R.color.peach, "Tomorrow · ${weekday(today.plusDays(1))}") { on(today.plusDays(1)) }
-            val monday = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
-            item(body, R.drawable.ic_upcoming, R.color.mauve, "Next week · " + DateTimeFormatter.ofPattern("EEE MMM d", Locale.ENGLISH).format(monday)) { on(monday) }
-            item(body, R.drawable.ic_cal, R.color.subtext1, "Pick a date…") {
-                closeSheet()
-                val from = t.due?.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: today
-                DatePickerDialog(this, { _, y, m, d -> on(LocalDate.of(y, m + 1, d)) }, from.year, from.monthValue - 1, from.dayOfMonth).show()
-            }
-            if (t.due != null) {
-                item(body, R.drawable.ic_alarm, R.color.subtext1, if (t.due.time == null) "Add a time…" else "Change the time…", inset = 2f) {
-                    closeSheet()
-                    val from = t.due.local(ZoneId.systemDefault()).time?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: LocalTime.of(9, 0)
-                    // A picked time is on this phone's clock, as a date is.
-                    TimePickerDialog(this, { _, h, min -> setDue(Due(t.due.local(ZoneId.systemDefault()).date, "%02d:%02d".format(h, min), null)) }, from.hour, from.minute, DateFormat.is24HourFormat(this)).show()
-                }
-                if (t.due.time != null) item(body, R.drawable.ic_none, R.color.muted, "Remove the time") { setDue(Due(t.due.local(ZoneId.systemDefault()).date, null, null)) }
-                item(body, R.drawable.ic_none, R.color.muted, "No date") { setDue(null) }
-            }
-        }
-    }
+    /** The date has a pane of its own, the one a reminder's Schedule opens. */
+    private fun dateSheet() = startActivity(Intent(this, ScheduleActivity::class.java).putExtra(ID, id))
 
     private fun projectSheet() {
         val t = task ?: return

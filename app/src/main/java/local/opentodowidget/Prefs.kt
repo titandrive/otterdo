@@ -62,6 +62,36 @@ class Prefs(context: Context) {
         get() = p.getBoolean("live", false)
         set(v) = p.edit().putBoolean("live", v).apply()
 
+    /** Show the account's reminders as this app's own notifications (off unless turned on). */
+    var notify: Boolean
+        get() = p.getBoolean("notify", true)
+        set(v) = p.edit().putBoolean("notify", v).apply()
+
+    /** When [notify] was turned on, unix ms: reminders from before it are not this app's to show. */
+    var notifySince: Long
+        get() = p.getLong("notifySince", 0)
+        set(v) = p.edit().putLong("notifySince", v).apply()
+
+    /** The reminders already shown, as [ReminderPlan.key]s. */
+    var shown: Set<String>
+        get() = p.getStringSet("shown", null)?.toSet().orEmpty()
+        set(v) = p.edit().putStringSet("shown", v).apply()
+
+    /** Reminders snoozed on this phone, as JSON: `[{id, of, task, title, at}]` (see [Reminders.snooze]). */
+    var snoozed: String
+        get() = p.getString("snoozed", null) ?: "[]"
+        set(v) = p.edit().putString("snoozed", v).apply()
+
+    /** The day weeks begin with and "Next week" means, 1 (Monday) to 7 (Sunday); the phone's own until chosen. */
+    var weekStart: Int
+        get() = p.getInt("weekStart", java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek.value)
+        set(v) = p.edit().putInt("weekStart", v.coerceIn(1, 7)).apply()
+
+    /** The day "This weekend" means, 1 (Monday) to 7 (Sunday); Saturday until chosen. */
+    var weekend: Int
+        get() = p.getInt("weekend", 6)
+        set(v) = p.edit().putInt("weekend", v.coerceIn(1, 7)).apply()
+
     /** What the widget [id] lists; Today, unnarrowed, until its menu says otherwise. */
     fun view(id: Int): ViewSpec = ViewSpec.parse(p.getString("view.$id", null))
 
