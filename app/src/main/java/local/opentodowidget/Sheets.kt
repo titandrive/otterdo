@@ -1,5 +1,6 @@
 package local.opentodowidget
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Intent
@@ -11,7 +12,9 @@ import android.text.TextUtils
 import android.text.format.DateFormat
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
@@ -20,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import java.util.Date
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** A card at the bottom of the screen over the dimmed home screen; a tap outside it closes. */
@@ -40,6 +44,84 @@ abstract class SheetActivity : Activity() {
             insets
         }
     }
+
+    /**
+     * Makes [grip] (the pill and the strip around it) drag [sheet]: the sheet follows the finger
+     * down, and let go a quarter of the way or with a flick it slides off and [down] runs; let go
+     * short of that it settles back. A drag up runs [up], a touch without a drag runs [tap].
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    protected fun drag(grip: View, sheet: View, down: () -> Unit, up: (() -> Unit)? = null, tap: (() -> Unit)? = null) {
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var from = 0f
+        var dragging = false
+        var lastY = 0f
+        var lastAt = 0L
+        var speed = 0f
+        grip.setOnTouchListener { _, e ->
+            // Screen coordinates: the grip moves with the sheet it drags.
+            val y = e.rawY
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    sheet.animate().cancel()
+                    from = y - sheet.translationY
+                    dragging = false
+                    lastY = y
+                    lastAt = e.eventTime
+                    speed = 0f
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (abs(y - from) > slop) dragging = true
+                    if (dragging) sheet.translationY = maxOf(0f, y - from)
+                    if (e.eventTime > lastAt) {
+                        speed = (y - lastY) / (e.eventTime - lastAt)
+                        lastY = y
+                        lastAt = e.eventTime
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val moved = y - from
+                    val settle = { sheet.animate().translationY(0f).setDuration(160).start() }
+                    when {
+                        e.actionMasked == MotionEvent.ACTION_CANCEL -> settle()
+                        !dragging -> tap?.invoke()
+                        // Pixels a millisecond: a flick down, or a quarter of the sheet.
+                        moved > sheet.height * 0.25f || (moved > 0 && speed > 0.9f * resources.displayMetrics.density) ->
+                            sheet.animate().translationY(sheet.height.toFloat() + px(16f)).setDuration(140).withEndAction { down() }.start()
+                        moved < -px(20f) && up != null -> {
+                            settle()
+                            up()
+                        }
+                        else -> settle()
+                    }
+                }
+            }
+            true
+        }
+    }
+
+    protected val mono: Typeface by lazy { resources.getFont(R.font.jetbrains_mono) }
+
+    protected fun px(dp: Float): Int = (dp * resources.displayMetrics.density).roundToInt()
+
+    protected fun text(text: CharSequence, color: Int, sp: Float, lines: Int = 1): TextView = TextView(this).apply {
+        this.text = text
+        setTextColor(getColor(color))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+        typeface = mono
+        includeFontPadding = false
+        maxLines = lines
+        ellipsize = TextUtils.TruncateAt.END
+    }
+
+    /** An icon in the colour [tint], drawn [inset] dp inside its box. */
+    protected fun glyph(icon: Int, tint: Int, inset: Float = 0f): ImageView = ImageView(this).apply {
+        setImageResource(icon)
+        imageTintList = ColorStateList.valueOf(getColor(tint))
+        px(inset).let { setPadding(it, it, it, it) }
+    }
+
+    protected fun ripple(): Int = TypedValue().also { theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true) }.resourceId
 }
 
 /**

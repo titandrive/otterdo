@@ -19,18 +19,25 @@
         android:clickable="true"
         android:orientation="vertical">
 
+        <!-- The pill and the strip around it: dragged down, the pane leaves. -->
         <FrameLayout
-            android:layout_width="24dp"
-            android:layout_height="4dp"
-            android:layout_gravity="center_horizontal"
-            android:layout_marginTop="10dp"
-            android:background="@drawable/handle_bg" />
+            android:id="@+id/handle"
+            android:layout_width="match_parent"
+            android:layout_height="22.7dp">
+
+            <View
+                android:layout_width="24dp"
+                android:layout_height="4dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/handle_bg" />
+        </FrameLayout>
 
         <local.opentodowidget.QuickLine
             android:id="@+id/line"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8.7dp"
+            android:layout_marginTop="0dp"
             android:background="@null"
             android:fontFamily="@font/jetbrains_mono"
             android:hint="@string/task_name"

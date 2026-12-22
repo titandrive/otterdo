@@ -87,6 +87,9 @@ data class Task(
 
 data class Named(val id: String, val name: String, val color: String?, val archived: Boolean = false)
 
+/** An open sub-task, as much as its parent's pane shows of it. */
+data class Sub(val id: String, val parentId: String, val title: String, val priority: Int)
+
 /**
  * What one widget lists: Today, Upcoming or the Inbox, narrowed to the ticked projects and labels.
  * Nothing ticked is no narrowing. [NO_PROJECT] among the projects stands for tasks without one.
@@ -149,7 +152,15 @@ data class Row(
  * Inbox, with the projects and labels to name them. The lists are computed from it when drawn, so a widget turns
  * over at midnight without the network.
  */
-class Snapshot(val fetchedAt: Long, val tasks: List<Task>, val projects: Map<String, Named>, val labels: Map<String, Named>, private val reminderCounts: Map<String, Int>) {
+class Snapshot(
+    val fetchedAt: Long,
+    val tasks: List<Task>,
+    val projects: Map<String, Named>,
+    val labels: Map<String, Named>,
+    private val reminderCounts: Map<String, Int>,
+    /** Every open sub-task, dated or not, for the pane of its parent. */
+    val subs: List<Sub> = emptyList(),
+) {
 
     /**
      * Today as the OpenTodo app lists it (web/src/lib/views.ts inToday, dayLists.ts todayList): open
@@ -186,7 +197,22 @@ class Snapshot(val fetchedAt: Long, val tasks: List<Task>, val projects: Map<Str
     )
 
     /** This snapshot with [extra] tasks among its own: the ones waiting to be sent, so the lists show them where they will be. */
-    fun with(extra: List<Task>): Snapshot = if (extra.isEmpty()) this else Snapshot(fetchedAt, tasks + extra, projects, labels, reminderCounts)
+    fun with(extra: List<Task>): Snapshot = if (extra.isEmpty()) this else Snapshot(fetchedAt, tasks + extra, projects, labels, reminderCounts, subs)
+
+    /** This snapshot with [task] as it was just changed here, ahead of the server's word on it. */
+    fun replace(task: Task): Snapshot = Snapshot(
+        fetchedAt, if (tasks.any { it.id == task.id }) tasks.map { if (it.id == task.id) task else it } else tasks + task, projects, labels, reminderCounts,
+        subs.map { if (it.id == task.id) it.copy(title = task.title, priority = task.priority) else it },
+    )
+
+    /** This snapshot without the task [id], deleted here. */
+    fun without(id: String): Snapshot = Snapshot(fetchedAt, tasks.filter { it.id != id }, projects, labels, reminderCounts, subs.filter { it.id != id && it.parentId != id })
+
+    /** The open sub-tasks of [parent], in the server's order. */
+    fun children(parent: String, hidden: Set<String> = emptySet()): List<Sub> = subs.filter { it.parentId == parent && it.id !in hidden }
+
+    /** How many live reminders the task [id] has. */
+    fun reminders(id: String): Int = reminderCounts[id] ?: 0
 
     /**
      * Upcoming as the OpenTodo app lists it (web/src/lib/views.ts inUpcoming, upcomingDate): open
@@ -239,6 +265,7 @@ class Snapshot(val fetchedAt: Long, val tasks: List<Task>, val projects: Map<Str
         .put("projects", JSONArray(projects.values.map { named(it) }))
         .put("labels", JSONArray(labels.values.map { named(it) }))
         .put("reminders", JSONObject(reminderCounts))
+        .put("subs", JSONArray(subs.map { JSONObject().put("id", it.id).put("parent", it.parentId).put("title", it.title).put("priority", it.priority) }))
 
     companion object {
         private fun named(n: Named) = JSONObject().put("id", n.id).put("name", n.name).put("color", n.color ?: JSONObject.NULL).put("archived", n.archived)
@@ -286,7 +313,10 @@ class Snapshot(val fetchedAt: Long, val tasks: List<Task>, val projects: Map<Str
                 val task = r.str("task_id") ?: continue
                 if (task in ids && r.isNull("deleted_at") && r.isNull("dismissed_at")) counts.merge(task, 1, Int::plus)
             }
-            return Snapshot(now, dated, names(projects), names(labels), counts)
+            val subs = all.mapNotNull { o -> Task.parseOpen(o)?.takeIf { it.parentId != null } }
+                .sortedWith(compareBy({ it.position }, { it.id }))
+                .map { Sub(it.id, it.parentId!!, it.title, it.priority) }
+            return Snapshot(now, dated, names(projects), names(labels), counts, subs)
         }
 
         /** From the cache; null when there is none or it does not parse. */
@@ -302,6 +332,12 @@ class Snapshot(val fetchedAt: Long, val tasks: List<Task>, val projects: Map<Str
                     names(o.optJSONArray("projects")),
                     names(o.optJSONArray("labels")),
                     c?.keys()?.asSequence()?.associateWith { c.optInt(it, 0) }.orEmpty(),
+                    o.optJSONArray("subs")?.let { s ->
+                        (0 until s.length()).mapNotNull { i ->
+                            val x = s.optJSONObject(i) ?: return@mapNotNull null
+                            Sub(x.str("id") ?: return@mapNotNull null, x.str("parent") ?: return@mapNotNull null, x.optString("title"), x.optInt("priority", 4))
+                        }
+                    }.orEmpty(),
                 )
             } catch (e: Exception) {
                 null

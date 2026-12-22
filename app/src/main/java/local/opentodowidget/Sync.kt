@@ -24,7 +24,7 @@ object Sync {
 
     /** Nothing waits to be sent and the last refresh is seconds old: a queued job has nothing left to do. */
     fun fresh(context: Context): Boolean =
-        Store.pending(context).isEmpty() && Store.adds(context).isEmpty() && System.currentTimeMillis() - Prefs(context).lastSync in 0 until 30_000
+        Store.pending(context).isEmpty() && Store.adds(context).isEmpty() && Store.edits(context).isEmpty() && System.currentTimeMillis() - Prefs(context).lastSync in 0 until 30_000
 
     /** When the newest refresh began, unix ms: one that began after a change was announced already has it. */
     @Volatile var lastStarted = 0L
@@ -38,6 +38,7 @@ object Sync {
         var refused: String? = null
         val error = if (api == null) "Open the app to connect to your OpenTodo server." else try {
             push(app, api)
+            sendEdits(app, api)
             refused = sendAdds(app, api)
             val me = api.get("/me")
             if (me.optJSONObject("encryption")?.optBoolean("enabled", false) == true) {
@@ -117,6 +118,22 @@ object Sync {
                 if (e.status in 400..499 && e.status != 401) Store.removePending(context, p.id)
                 if (e.status == 401 || e.status >= 500 || e.code == "insufficient_scope") throw e
             }
+        }
+    }
+
+    /**
+     * Sends the changes made in a task's pane while the server was out of reach, oldest first. One
+     * the server refuses (the task is gone, a label is) is dropped, and the fetch that follows shows
+     * the task as the server has it.
+     */
+    private fun sendEdits(context: Context, api: Api) {
+        for (e in Store.edits(context)) {
+            try {
+                api.patch("/tasks/${enc(e.id)}", e.patch)
+            } catch (x: ApiException) {
+                if (x.status == 401 || x.status == 429 || x.status >= 500 || x.code == "insufficient_scope") throw x
+            }
+            Store.removeEdit(context, e)
         }
     }
 

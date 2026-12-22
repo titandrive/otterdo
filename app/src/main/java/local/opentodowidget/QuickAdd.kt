@@ -376,6 +376,8 @@ class AddActivity : SheetActivity() {
     private var parsed: Parsed? = null
     /** "No date" was picked: the line names no date and none is to be assumed. */
     private var noDate = false
+    /** Opened from a task's pane to add a sub-task to it: no date is assumed for one. */
+    private val sub: Boolean get() = intent.getStringExtra(PARENT) != null
     private var sending = false
     private var asked = 0
     /** When the last readings were asked for: the server allows 60 a minute. */
@@ -427,11 +429,20 @@ class AddActivity : SheetActivity() {
         }
 
         root.setOnClickListener { leave() }
+        // The pill dragged down leaves as Back does: with text typed it asks first, and the pane comes back up for the answer.
+        drag(findViewById(R.id.handle), sheet, down = {
+            leave()
+            if (isFinishing) @Suppress("DEPRECATION") overridePendingTransition(0, 0) else sheet.animate().translationY(0f).setDuration(160).start()
+        })
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { leave() }
         }
 
         // One line of text that wraps, with Send on the keyboard rather than a new line.
+        if (sub) {
+            noDate = true
+            line.setHint(R.string.subtask_name)
+        }
         line.setHorizontallyScrolling(false)
         line.maxLines = 5
         line.requestFocus()
@@ -889,7 +900,10 @@ class AddActivity : SheetActivity() {
     }
 
     private fun send(api: Api, text: String, known: Parsed?) {
-        val add = Add(key, text, description.text.toString().trim(), LocalDate.now().toString(), clock(), noDate, known?.title, known?.fields, System.currentTimeMillis())
+        val add = Add(
+            key, text, description.text.toString().trim(), LocalDate.now().toString(), clock(), noDate, known?.title, known?.fields, System.currentTimeMillis(),
+            intent.getStringExtra(PARENT), intent.getStringExtra(PARENT_PROJECT),
+        )
         // Without a network there is nothing to wait for: the task is kept and sent by the next refresh.
         if (getSystemService(ConnectivityManager::class.java)?.activeNetwork == null) return keep(add)
         io.execute {
@@ -938,10 +952,16 @@ class AddActivity : SheetActivity() {
     private fun next(message: String, long: Boolean) {
         key = UUID.randomUUID().toString()
         parsed = null
-        noDate = false
+        noDate = sub
         line.setText("")
         description.setText("")
         line.requestFocus()
         Toast.makeText(this, message, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+    }
+
+    companion object {
+        /** Intent extras: the id of the task to add a sub-task to, and that task's project. */
+        const val PARENT = "parent"
+        const val PARENT_PROJECT = "parent_project"
     }
 }

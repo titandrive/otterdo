@@ -46,6 +46,15 @@
     <string name="task_name">Task name</string>
     <string name="task_description">Description</string>
     <string name="task_added">Task added</string>
+    <string name="subtask_name">Sub-task name</string>
+    <string name="comment_hint">Add a comment</string>
+    <string name="comment_send">Send comment</string>
+    <string name="add_subtask">+ Add sub-task</string>
+    <string name="edit_task">Edit task</string>
+    <string name="save">Save</string>
+    <string name="edit_kept">Saved on the phone. It will be sent when the server can be reached.</string>
+    <string name="unreachable">Can\u2019t reach the server.</string>
+    <string name="no_date">No date</string>
     <string name="task_kept">Saved on the phone. It will be added when the server can be reached.</string>
     <string name="row_waiting">not sent yet</string>
     <string name="row_waiting_tap">This task is waiting to be sent to the server.</string>

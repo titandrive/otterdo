@@ -20,6 +20,7 @@ class Api(server: String, private val token: String) {
     /** [idempotencyKey]: the server creates once per key, so a retry after a lost answer makes no duplicate. */
     fun post(path: String, body: JSONObject?, idempotencyKey: String? = null): JSONObject = call("POST", path, body, idempotencyKey)
     fun patch(path: String, body: JSONObject): JSONObject = call("PATCH", path, body)
+    fun delete(path: String): JSONObject = call("DELETE", path, null)
 
     /** A collection's items: `GET /tasks` answers `{tasks:[…]}`, and so on for projects and labels. */
     fun list(collection: String): JSONArray = get("/$collection").optJSONArray(collection) ?: JSONArray()

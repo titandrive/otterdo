@@ -62,6 +62,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <!-- A task's pane, opened by a tap on its row. -->
+        <activity
+            android:name=".TaskActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.OpenTodoWidget.Sheet"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
         <activity
             android:name=".MenuActivity"
             android:excludeFromRecents="true"

@@ -34,7 +34,7 @@ object OpenTodo {
     }
 }
 
-/** What a tap on a row asks for: the ring completes the task, the rest opens it. */
+/** What a tap on a row asks for: the ring completes the task, the rest opens its pane. */
 object RowAction {
     private const val KIND = "kind"
     private const val ID = "id"
@@ -68,18 +68,24 @@ class RowActionActivity : Activity() {
             return
         }
         when (RowAction.kind(intent)) {
-            RowAction.OPEN -> if (id != null) OpenTodo.open(this, OpenTodo.taskPath(id))
-            RowAction.COMPLETE -> if (id != null) complete(id)
+            RowAction.OPEN -> if (id != null) startActivity(Intent(this, TaskActivity::class.java).putExtra(TaskActivity.ID, id))
+            RowAction.COMPLETE -> if (id != null) Tick.task(this, id)
         }
         finish()
     }
+}
 
-    /** Hides the row at once, remembers the tick, and sends it: now if this process lives, else by the job. */
-    private fun complete(id: String) {
-        val task = Store.snapshot(this)?.task(id) ?: return
-        Store.addPending(this, Pending(id, task.due?.date, task.recurring, System.currentTimeMillis()))
-        TodayWidget.redrawAll(this)
-        Sync.runAsync(this)
-        SyncJob.soon(this)
+/** Completing from the widget or a task's pane. */
+object Tick {
+    /** Hides the task at once, remembers the tick, and sends it: now if this process lives, else by the job. */
+    fun task(context: Context, id: String) {
+        val snapshot = Store.snapshot(context) ?: return
+        val task = snapshot.task(id)
+        // A sub-task without a date is not among the listed tasks: it is ticked by its id alone.
+        if (task == null && snapshot.subs.none { it.id == id }) return
+        Store.addPending(context, Pending(id, task?.due?.date, task?.recurring == true, System.currentTimeMillis()))
+        TodayWidget.redrawAll(context)
+        Sync.runAsync(context)
+        SyncJob.soon(context)
     }
 }

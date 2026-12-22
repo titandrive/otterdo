@@ -285,4 +285,39 @@ class ModelTest {
         assertEquals("line plain", add("plain", """{"project_id":"gone"}""").plain().task().title)
         assertNull(add("plain", """{"project_id":"gone"}""").plain().task().projectId)
     }
+
+    @Test
+    fun subTasksAndChangesMadeInThePane() {
+        val s = snapshot(
+            task("parent", "due" to due("2026-12-20"), "project_id" to "p"),
+            task("kid-b", "parent_id" to "parent", "project_id" to "p", "position" to 2.0),
+            task("kid-a", "parent_id" to "parent", "project_id" to "p", "position" to 1.0, "priority" to 1),
+            task("kid-done", "parent_id" to "parent", "project_id" to "p", "completed_at" to 5),
+            task("other", "due" to due("2026-12-20")),
+            projects = JSONArray().put(JSONObject().put("id", "p").put("name", "P")),
+        )
+        // Sub-tasks without a date are in no list, but their parent's pane has them, and the cache keeps them.
+        assertEquals(listOf("other", "parent"), rows(s, ViewSpec()))
+        assertEquals(listOf("kid-a", "kid-b"), s.children("parent").map { it.id })
+        assertEquals(listOf("kid-b"), s.children("parent", setOf("kid-a")).map { it.id })
+        val again = Snapshot.parse(s.toJson().toString())!!
+        assertEquals(listOf(Sub("kid-a", "parent", "kid-a", 1), Sub("kid-b", "parent", "kid-b", 4)), again.children("parent"))
+
+        // A change shows before the server confirms it; a deleted task takes its sub-tasks along.
+        val moved = again.replace(again.task("parent")!!.copy(title = "renamed", due = Due("2026-12-25", null, null), priority = 2))
+        assertEquals(listOf("other"), rows(moved, ViewSpec()))
+        assertEquals("renamed", moved.rows(ViewSpec(ViewSpec.UPCOMING), today, noon, zone, null).single().title)
+        assertEquals(2, moved.children("parent").size)
+        val gone = moved.without("parent")
+        assertNull(gone.task("parent"))
+        assertTrue(gone.children("parent").isEmpty())
+
+        // A sub-task typed offline: under its parent, in its project, and not due today by default.
+        val sub = Add("k", "buy screws", "", "2026-12-20", "12:00", false, "buy screws", JSONObject(), 1, "parent", "p")
+        assertEquals("parent", sub.task().parentId)
+        assertEquals("p", sub.task().projectId)
+        assertNull(sub.task().due)
+        assertFalse(sub.task().inbox)
+        assertEquals("parent", Add.parse(sub.toJson())!!.plain().parent)
+    }
 }

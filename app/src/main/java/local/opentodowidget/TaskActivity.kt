@@ -1,0 +1,747 @@
+package local.opentodowidget
+
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.os.Build
+import android.os.Bundle
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.text.format.DateFormat
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowInsets
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import android.window.OnBackInvokedDispatcher
+import java.io.IOException
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.Executors
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * A task's pane over the home screen, after Todoist's: where the task is, its ring and name, its
+ * date, a row of chips for the rest, its sub-tasks and comments, and a comment field. A tap on a
+ * part changes it there, in a sheet over the pane; the name and description are edited on a page
+ * of their own.
+ *
+ * A change shows at once, here and on the widget, and is sent to the server behind that; one that
+ * cannot be sent is kept ([Edit]) and goes with the next refresh. The description, the comments
+ * and deleting need the server.
+ */
+class TaskActivity : SheetActivity() {
+    private val io = Executors.newSingleThreadExecutor()
+    private lateinit var root: FrameLayout
+    private lateinit var sheet: LinearLayout
+    private lateinit var content: LinearLayout
+    private lateinit var comment: EditText
+    private lateinit var id: String
+
+    private var task: Task? = null
+    /** From the server, once it answered: the description is not among the cached fields. */
+    private var loaded = false
+    private var description = ""
+    private var created = 0L
+    private var comments: List<JSONObject> = emptyList()
+
+    private var expanded = false
+    private var top = 0
+    private var bottom = 0
+    private var over: List<View> = emptyList()
+    private var editor: View? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        sheet(R.layout.activity_task)
+        val wanted = intent.getStringExtra(ID)
+        val found = wanted?.let { Store.snapshot(this)?.task(it) }
+        if (wanted == null || found == null) {
+            finish()
+            return
+        }
+        id = wanted
+        task = found
+        root = findViewById(R.id.scrim)
+        sheet = findViewById(R.id.sheet)
+        content = findViewById(R.id.content)
+        comment = findViewById(R.id.comment)
+        comment.typeface = mono
+
+        root.setOnClickListener { leave() }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { leave() }
+        }
+        // The pane runs to the bottom edge, behind the navigation bar; only the keyboard lifts it.
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            var keyboard = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom
+                val bars = insets.getInsets(WindowInsets.Type.systemBars())
+                top = bars.top
+                bottom = bars.bottom
+            } else {
+                @Suppress("DEPRECATION") run { top = insets.systemWindowInsetTop; bottom = insets.systemWindowInsetBottom }
+            }
+            v.setPadding(0, 0, 0, keyboard)
+            sheet.setPadding(0, 0, 0, if (keyboard > 0) 0 else bottom)
+            insets
+        }
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> size() }
+        // The pill: down closes the pane, up opens it to the whole screen, a tap switches between the two heights.
+        drag(findViewById(R.id.handle), sheet, down = { close() }, up = { expanded = true; size() }, tap = { expanded = !expanded; size() })
+
+        val send = findViewById<View>(R.id.comment_send)
+        comment.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable) { send.visibility = if (s.isBlank()) View.GONE else View.VISIBLE }
+        })
+        send.setOnClickListener { sendComment() }
+
+        render()
+        load()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Store.onChange = { runOnUiThread { reload() } }
+        if (task != null) reload()
+    }
+
+    override fun onStop() {
+        Store.onChange = null
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        io.shutdown()
+        super.onDestroy()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() = leave()
+
+    /** Away without the window's own slide: the pane has already slid off under the finger. */
+    private fun close() {
+        finish()
+        @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+    }
+
+    /** Back, or a tap outside: closes what is open on top first. */
+    private fun leave() {
+        when {
+            over.isNotEmpty() -> closeSheet()
+            editor != null -> closeEditor()
+            else -> finish()
+        }
+    }
+
+    /** About three fifths of the screen, as the reference; the whole of it after a tap on the handle, and never more than the keyboard leaves. */
+    private fun size() {
+        val room = root.height - root.paddingBottom - top - px(8f)
+        if (room <= 0) return
+        val want = if (expanded) room else minOf(room, (resources.displayMetrics.heightPixels * 0.62f).toInt())
+        if (sheet.layoutParams.height != want) {
+            sheet.layoutParams.height = want
+            sheet.requestLayout()
+        }
+    }
+
+    private fun toast(message: CharSequence) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+
+    private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+
+    private fun online() = getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
+
+    // ---- The task ---------------------------------------------------------------------------
+
+    /** The cached task again, after a refresh or a change. */
+    private fun reload() {
+        if (isFinishing || isDestroyed) return
+        Store.snapshot(this)?.task(id)?.let { task = it }
+        render()
+    }
+
+    /** What the cache does not hold: the description, when it was added, the comments. */
+    private fun load() {
+        val api = Prefs(this).api() ?: return
+        io.execute {
+            try {
+                val o = api.get("/tasks/${enc(id)}")
+                val list = api.get("/tasks/${enc(id)}/comments").optJSONArray("comments") ?: JSONArray()
+                runOnUiThread {
+                    loaded = true
+                    description = o.str("description").orEmpty()
+                    created = o.optLong("created_at", 0)
+                    comments = (0 until list.length()).mapNotNull { list.optJSONObject(it) }.filter { it.isNull("deleted_at") }
+                    if (!isFinishing && !isDestroyed) render()
+                }
+            } catch (e: Exception) {
+                // Without the server the pane shows what the cache holds.
+            }
+        }
+    }
+
+    /**
+     * Changes the task: shows it at once, here and on the widget, then sends [patch]; kept for the
+     * next refresh when the server cannot be reached.
+     */
+    private fun change(patch: JSONObject, local: (Task) -> Task) {
+        val now = local(task ?: return).let { it.copy(inbox = it.projectId == null && it.due == null && it.start == null && it.parentId == null) }
+        task = now
+        Store.replaceTask(this, now)
+        TodayWidget.redrawAll(this)
+        render()
+        send(patch)
+    }
+
+    private fun send(patch: JSONObject) {
+        val api = Prefs(this).api() ?: return
+        val edit = Edit(id, patch, System.currentTimeMillis())
+        val keep = {
+            Store.addEdit(this, edit)
+            toast(getString(R.string.edit_kept))
+            SyncJob.soon(this)
+        }
+        if (!online()) return keep()
+        io.execute {
+            try {
+                api.patch("/tasks/${enc(id)}", patch)
+                Sync.runAsync(this)
+            } catch (e: IOException) {
+                runOnUiThread { keep() }
+            } catch (e: ApiException) {
+                // Refused: say why, and let a refresh put back what the server has.
+                runOnUiThread { toast(e.message ?: "HTTP ${e.status}") }
+                Sync.runAsync(this)
+            }
+        }
+    }
+
+    private fun dueJson(d: Due?): Any = if (d == null) JSONObject.NULL else JSONObject().put("date", d.date).apply {
+        if (d.time != null) put("time", d.time)
+        if (d.time != null && d.tz != null) put("tz", d.tz)
+    }
+
+    private fun setDue(d: Due?) {
+        closeSheet()
+        change(JSONObject().put("due", dueJson(d))) { it.copy(due = d) }
+    }
+
+    private fun complete() {
+        Tick.task(this, id)
+        finish()
+    }
+
+    // ---- The pane ---------------------------------------------------------------------------
+
+    private fun render() {
+        val t = task ?: return
+        val snapshot = Store.snapshot(this)
+        val today = LocalDate.now()
+        content.removeAllViews()
+
+        // Where it is, and the menu.
+        val project = t.projectId?.let { snapshot?.projects?.get(it) }
+        val head = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(12f), 0, px(8f), 0)
+        }
+        val where = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setOnClickListener { projectSheet() }
+        }
+        where.addView(
+            if (project == null) glyph(R.drawable.ic_inbox, R.color.mauve, 5f) else glyph(R.drawable.ic_hash, Palette.nearest(project.color), 5.5f),
+            LinearLayout.LayoutParams(px(24f), px(24f)),
+        )
+        where.addView(text(project?.name ?: getString(R.string.inbox), R.color.subtext1, 16f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(5f) })
+        where.addView(glyph(R.drawable.ic_chevron_right, R.color.subtext1), LinearLayout.LayoutParams(px(22f), px(22f)))
+        head.addView(where, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
+        head.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
+        head.addView(glyph(R.drawable.ic_more, R.color.subtext1, 8f).apply { setOnClickListener { moreSheet() } }, LinearLayout.LayoutParams(px(40f), px(40f)))
+        // The pill's strip is thin: the line under it drags the pane too, where it is not a button.
+        drag(head, sheet, down = { close() }, up = { expanded = true; size() })
+        content.addView(head, LinearLayout.LayoutParams(MATCH_PARENT, px(48f)))
+
+        // The ring and the name.
+        val name = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = px(56f)
+            setPadding(px(16f), px(8f), px(24f), px(8f))
+        }
+        name.addView(
+            glyph(if (t.priority == 4) R.drawable.ic_ring else R.drawable.ic_ring_priority, Palette.priority(t.priority), 9f).apply { setOnClickListener { complete() } },
+            LinearLayout.LayoutParams(px(40f), px(40f)),
+        )
+        name.addView(text(t.title, R.color.text, 20f, 6).apply { setOnClickListener { edit(false) } }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(9.5f) })
+        content.addView(name, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(0.5f) })
+
+        if (description.isNotBlank()) {
+            content.addView(
+                text(description.trim(), R.color.subtext1, 15f, 5).apply {
+                    setPadding(px(65.5f), 0, px(24f), px(8f))
+                    setOnClickListener { edit(true) }
+                },
+            )
+        }
+
+        // The date.
+        val due = t.due?.local(ZoneId.systemDefault())
+        val date = due?.let { runCatching { LocalDate.parse(it.date) }.getOrNull() }
+        val time = due?.time?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+        val day = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(24f), 0, px(24f), 0)
+            setBackgroundResource(ripple())
+            setOnClickListener { dateSheet() }
+        }
+        day.addView(glyph(R.drawable.ic_cal, if (date == null) R.color.muted else QuickText.dueTone(date, today)), LinearLayout.LayoutParams(px(24f), px(24f)))
+        day.addView(
+            text(if (date == null) getString(R.string.no_date) else QuickText.dueLabel(date, time, today, DateFormat.is24HourFormat(this)), if (date == null) R.color.muted else R.color.text, 16f),
+            LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(17.5f) },
+        )
+        if (t.recurring) day.addView(glyph(R.drawable.ic_repeat, R.color.muted, 2f), LinearLayout.LayoutParams(px(22f), px(22f)).apply { marginStart = px(6f) })
+        content.addView(day, LinearLayout.LayoutParams(MATCH_PARENT, px(56f)))
+
+        // The chips.
+        val chips = LinearLayout(this)
+        fun chip(icon: Int, tint: Int, label: String, color: Int = R.color.text, inset: Float = 0f, tap: () -> Unit) {
+            val c = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.task_chip_bg)
+                setPadding(px(11f), 0, px(11f), 0)
+                setOnClickListener { tap() }
+            }
+            c.addView(glyph(icon, tint, inset), LinearLayout.LayoutParams(px(20f), px(20f)))
+            c.addView(text(label, color, 16f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(7f) })
+            chips.addView(c, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT).apply { if (chips.childCount > 0) marginStart = px(8f) })
+        }
+        if (description.isBlank()) chip(R.drawable.ic_lines, R.color.subtext1, "Description") { edit(true) }
+        if (t.priority == 4) chip(R.drawable.ic_flag_outline, R.color.subtext1, "Priority") { prioritySheet() }
+        else chip(R.drawable.ic_flag, Palette.priority(t.priority), "P${t.priority}", Palette.priority(t.priority)) { prioritySheet() }
+        val alarms = snapshot?.reminders(id) ?: 0
+        chip(R.drawable.ic_alarm, R.color.subtext1, when (alarms) { 0 -> "Reminders"; 1 -> "1 reminder"; else -> "$alarms reminders" }, inset = 1.5f) { reminderSheet() }
+        val names = t.labels.mapNotNull { snapshot?.labels?.get(it)?.name }
+        chip(R.drawable.ic_tag, R.color.subtext1, when (names.size) { 0 -> "Labels"; 1, 2 -> names.joinToString(", "); else -> "${names.size} labels" }) { labelSheet() }
+        val deadline = t.deadline?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        if (deadline == null) chip(R.drawable.ic_hourglass, R.color.subtext1, "Deadline") { pickDeadline() }
+        else chip(R.drawable.ic_hourglass, if (deadline < today) R.color.red else R.color.subtext1, QuickText.dueLabel(deadline, null, today, true)) { deadlineSheet() }
+        chip(R.drawable.ic_hash, R.color.subtext1, "Move to…", inset = 3f) { projectSheet() }
+        val row = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = false
+            setPadding(px(24f), 0, px(24f), 0)
+            addView(chips, FrameLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
+        }
+        content.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, px(36f)).apply { topMargin = px(12f) })
+
+        // Its sub-tasks, and one more.
+        val hidden = Store.pending(this).mapTo(HashSet()) { it.id }
+        val subs = snapshot?.children(id, hidden).orEmpty()
+        val waiting = Store.adds(this).filter { it.parent == id }
+        if (subs.isNotEmpty() || waiting.isNotEmpty()) content.addView(View(this), LinearLayout.LayoutParams(MATCH_PARENT, px(12f)))
+        fun sub(title: String, priority: Int, tick: (() -> Unit)?) {
+            val s = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(16f), 0, px(24f), 0)
+            }
+            s.addView(
+                glyph(if (priority == 4) R.drawable.ic_ring else R.drawable.ic_ring_priority, Palette.priority(priority), 11f).apply {
+                    if (tick != null) setOnClickListener { tick() } else alpha = 0.4f
+                },
+                LinearLayout.LayoutParams(px(40f), px(40f)),
+            )
+            s.addView(text(title, if (tick != null) R.color.text else R.color.muted, 16f, 2), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(9.5f) })
+            content.addView(s, LinearLayout.LayoutParams(MATCH_PARENT, px(44f)))
+        }
+        for (s in subs) sub(s.title, s.priority) {
+            Tick.task(this, s.id)
+            render()
+        }
+        for (a in waiting) sub((a.title?.takeIf { it.isNotBlank() } ?: a.line.trim()) + " · " + getString(R.string.row_waiting), 4, null)
+        content.addView(
+            text(getString(R.string.add_subtask), R.color.mauve, 16f).apply {
+                gravity = Gravity.CENTER
+                setOnClickListener {
+                    startActivity(Intent(this@TaskActivity, AddActivity::class.java).putExtra(AddActivity.PARENT, id).putExtra(AddActivity.PARENT_PROJECT, t.projectId))
+                }
+            },
+            LinearLayout.LayoutParams(MATCH_PARENT, px(48f)).apply { topMargin = px(if (subs.isEmpty() && waiting.isEmpty()) 20f else 4f) },
+        )
+
+        // The comments, oldest first.
+        if (comments.isNotEmpty()) {
+            content.addView(View(this).apply { setBackgroundColor(getColor(R.color.surface0)) }, LinearLayout.LayoutParams(MATCH_PARENT, px(1f)).apply {
+                topMargin = px(8f)
+                bottomMargin = px(8f)
+            })
+            val stamp = DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(this)) "MMM d HH:mm" else "MMM d h:mm a", Locale.ENGLISH)
+            for (c in comments) {
+                val at = c.optLong("created_at", 0).takeIf { it > 0 }?.let { stamp.format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())) }
+                if (at != null) content.addView(text(at, R.color.muted, 12f).apply { setPadding(px(24f), px(6f), px(24f), 0) })
+                content.addView(text(c.optString("body"), R.color.text, 15f, 40).apply { setPadding(px(24f), px(3f), px(24f), px(8f)) })
+            }
+        }
+    }
+
+    // ---- Sheets over the pane ---------------------------------------------------------------
+
+    private fun closeSheet() {
+        over.forEach { root.removeView(it) }
+        over = emptyList()
+    }
+
+    /** A sheet from the bottom over the dimmed pane, with [title] and what [build] puts in it; a tap beside it closes it. */
+    private fun openSheet(title: String?, build: (LinearLayout) -> Unit) {
+        closeSheet()
+        val dim = View(this).apply {
+            setBackgroundColor(0x73000000)
+            setOnClickListener { closeSheet() }
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.task_bg)
+            isClickable = true
+            elevation = px(12f).toFloat()
+            setPadding(0, 0, 0, bottom + px(8f))
+        }
+        card.addView(
+            View(this).apply { setBackgroundResource(R.drawable.handle_light_bg) },
+            LinearLayout.LayoutParams(px(24f), px(4f)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = px(7f)
+                bottomMargin = px(8f)
+            },
+        )
+        if (title != null) card.addView(text(title, R.color.text, 18f).apply { setPadding(px(16f), px(6f), px(16f), px(12f)) })
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        build(body)
+        card.addView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(body)
+        })
+        root.addView(dim, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        root.addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply { topMargin = top + px(48f) })
+        over = listOf(dim, card)
+    }
+
+    /** One line of a sheet: an icon, words, and a tick when it is the one chosen. */
+    private fun item(into: LinearLayout, icon: Int, tint: Int, label: String, inset: Float = 0f, ticked: Boolean = false, color: Int = R.color.text, tap: () -> Unit) {
+        val r = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(16f), 0, px(16f), 0)
+            setBackgroundResource(ripple())
+            setOnClickListener { tap() }
+        }
+        r.addView(glyph(icon, tint, inset), LinearLayout.LayoutParams(px(24f), px(24f)))
+        r.addView(text(label, color, 16f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(16f) })
+        if (ticked) r.addView(glyph(R.drawable.ic_check, R.color.mauve), LinearLayout.LayoutParams(px(24f), px(24f)))
+        into.addView(r, LinearLayout.LayoutParams(MATCH_PARENT, px(52f)))
+    }
+
+    private fun prioritySheet() = openSheet("Priority") { body ->
+        val tiles = LinearLayout(this).apply { setPadding(px(10f), 0, px(10f), px(8f)) }
+        for (p in 1..4) {
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setBackgroundResource(if (task?.priority == p) R.drawable.tile_selected_bg else R.drawable.tile_bg)
+                setOnClickListener {
+                    closeSheet()
+                    if (task?.priority != p) change(JSONObject().put("priority", p)) { it.copy(priority = p) }
+                }
+            }
+            tile.addView(glyph(if (p == 4) R.drawable.ic_flag_outline else R.drawable.ic_flag, Palette.priority(p)), LinearLayout.LayoutParams(px(24f), px(24f)))
+            tile.addView(text("P$p", R.color.text, 16f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = px(4f) })
+            tiles.addView(tile, LinearLayout.LayoutParams(0, px(76f), 1f).apply {
+                marginStart = px(5f)
+                marginEnd = px(5f)
+            })
+        }
+        body.addView(tiles)
+    }
+
+    private fun dateSheet() {
+        val t = task ?: return
+        val today = LocalDate.now()
+        fun weekday(d: LocalDate) = d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
+        // A new day keeps the time the task has.
+        fun on(d: LocalDate) = setDue(Due(d.toString(), t.due?.time, t.due?.tz))
+        openSheet("Date") { body ->
+            item(body, R.drawable.ic_cal, R.color.green, "Today · ${weekday(today)}") { on(today) }
+            item(body, R.drawable.ic_cal, R.color.peach, "Tomorrow · ${weekday(today.plusDays(1))}") { on(today.plusDays(1)) }
+            val monday = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
+            item(body, R.drawable.ic_upcoming, R.color.mauve, "Next week · " + DateTimeFormatter.ofPattern("EEE MMM d", Locale.ENGLISH).format(monday)) { on(monday) }
+            item(body, R.drawable.ic_cal, R.color.subtext1, "Pick a date…") {
+                closeSheet()
+                val from = t.due?.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: today
+                DatePickerDialog(this, { _, y, m, d -> on(LocalDate.of(y, m + 1, d)) }, from.year, from.monthValue - 1, from.dayOfMonth).show()
+            }
+            if (t.due != null) {
+                item(body, R.drawable.ic_alarm, R.color.subtext1, if (t.due.time == null) "Add a time…" else "Change the time…", inset = 2f) {
+                    closeSheet()
+                    val from = t.due.local(ZoneId.systemDefault()).time?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: LocalTime.of(9, 0)
+                    // A picked time is on this phone's clock, as a date is.
+                    TimePickerDialog(this, { _, h, min -> setDue(Due(t.due.local(ZoneId.systemDefault()).date, "%02d:%02d".format(h, min), null)) }, from.hour, from.minute, DateFormat.is24HourFormat(this)).show()
+                }
+                if (t.due.time != null) item(body, R.drawable.ic_none, R.color.muted, "Remove the time") { setDue(Due(t.due.local(ZoneId.systemDefault()).date, null, null)) }
+                item(body, R.drawable.ic_none, R.color.muted, "No date") { setDue(null) }
+            }
+        }
+    }
+
+    private fun projectSheet() {
+        val t = task ?: return
+        val projects = Store.snapshot(this)?.projects?.values?.filter { !it.archived }?.sortedBy { it.name.lowercase() }.orEmpty()
+        fun move(to: String?) {
+            closeSheet()
+            if (to != t.projectId) change(JSONObject().put("project_id", to ?: JSONObject.NULL)) { it.copy(projectId = to) }
+        }
+        openSheet("Move to…") { body ->
+            item(body, R.drawable.ic_inbox, R.color.mauve, getString(R.string.inbox), inset = 2.5f, ticked = t.projectId == null) { move(null) }
+            for (p in projects) item(body, R.drawable.ic_hash, Palette.nearest(p.color), p.name, inset = 4.5f, ticked = p.id == t.projectId) { move(p.id) }
+        }
+    }
+
+    private fun labelSheet() {
+        val t = task ?: return
+        val labels = Store.snapshot(this)?.labels?.values?.sortedBy { it.name.lowercase() }.orEmpty()
+        openSheet("Labels") { body ->
+            if (labels.isEmpty()) body.addView(text("No labels yet. Type @name in quick add to make one.", R.color.muted, 15f, 3).apply { setPadding(px(16f), px(4f), px(16f), px(16f)) })
+            for (l in labels) item(body, R.drawable.ic_tag, Palette.nearest(l.color), l.name, ticked = l.id in t.labels) {
+                val next = if (l.id in t.labels) t.labels - l.id else t.labels + l.id
+                change(JSONObject().put("labels", JSONArray(next))) { it.copy(labels = next) }
+                // Open for the next one, redrawn with the tick moved.
+                labelSheet()
+            }
+        }
+    }
+
+    private fun reminderSheet() {
+        val t = task ?: return
+        if (t.due == null) return toast("Give the task a date first; a reminder counts from it.")
+        fun add(offset: Int) {
+            closeSheet()
+            val api = Prefs(this).api() ?: return
+            val key = UUID.randomUUID().toString()
+            io.execute {
+                try {
+                    api.post("/reminders", JSONObject().put("task_id", id).put("kind", "relative").put("offset_minutes", offset), key)
+                    runOnUiThread { toast("Reminder added") }
+                    Sync.runAsync(this)
+                } catch (e: IOException) {
+                    runOnUiThread { toast(getString(R.string.unreachable) + " The reminder was not added.") }
+                } catch (e: ApiException) {
+                    runOnUiThread { toast(e.message ?: "HTTP ${e.status}") }
+                }
+            }
+        }
+        openSheet("Add a reminder") { body ->
+            item(body, R.drawable.ic_alarm, R.color.subtext1, "At time of task", inset = 2f) { add(0) }
+            item(body, R.drawable.ic_alarm, R.color.subtext1, "10 minutes before", inset = 2f) { add(-10) }
+            item(body, R.drawable.ic_alarm, R.color.subtext1, "30 minutes before", inset = 2f) { add(-30) }
+            item(body, R.drawable.ic_alarm, R.color.subtext1, "1 hour before", inset = 2f) { add(-60) }
+            item(body, R.drawable.ic_alarm, R.color.subtext1, "1 day before", inset = 2f) { add(-1440) }
+        }
+    }
+
+    private fun setDeadline(d: LocalDate?) {
+        closeSheet()
+        change(JSONObject().put("deadline", d?.toString() ?: JSONObject.NULL)) { it.copy(deadline = d?.toString()) }
+    }
+
+    private fun pickDeadline() {
+        closeSheet()
+        val from = task?.deadline?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
+        DatePickerDialog(this, { _, y, m, d -> setDeadline(LocalDate.of(y, m + 1, d)) }, from.year, from.monthValue - 1, from.dayOfMonth).show()
+    }
+
+    private fun deadlineSheet() = openSheet("Deadline") { body ->
+        item(body, R.drawable.ic_hourglass, R.color.subtext1, "Pick another day…") { pickDeadline() }
+        item(body, R.drawable.ic_none, R.color.muted, "No deadline") { setDeadline(null) }
+    }
+
+    private fun moreSheet() = openSheet(null) { body ->
+        if (created > 0) {
+            val at = DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(this)) "MMM d HH:mm" else "MMM d h:mm a", Locale.ENGLISH).format(Instant.ofEpochMilli(created).atZone(ZoneId.systemDefault()))
+            body.addView(text("Added on $at", R.color.muted, 14f).apply { setPadding(px(16f), px(4f), px(16f), px(12f)) })
+            body.addView(View(this).apply { setBackgroundColor(getColor(R.color.surface0)) }, LinearLayout.LayoutParams(MATCH_PARENT, px(1f)))
+        }
+        item(body, R.drawable.ic_pencil, R.color.subtext1, getString(R.string.edit_task)) { edit(false) }
+        item(body, R.drawable.ic_external, R.color.subtext1, "Open in OpenTodo") {
+            OpenTodo.open(this, OpenTodo.taskPath(id))
+            finish()
+        }
+        item(body, R.drawable.ic_link, R.color.subtext1, "Copy link to task") {
+            closeSheet()
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("OpenTodo task", Prefs(this).server.trimEnd('/') + OpenTodo.taskPath(id)))
+        }
+        item(body, R.drawable.ic_trash, R.color.red, "Delete task", color = R.color.red) { confirmDelete() }
+    }
+
+    private fun confirmDelete() = openSheet("Delete this task?") { body ->
+        body.addView(text("It goes to the Trash in OpenTodo, where it can be restored.", R.color.subtext1, 15f, 3).apply { setPadding(px(16f), 0, px(16f), px(8f)) })
+        item(body, R.drawable.ic_trash, R.color.red, "Delete", color = R.color.red) {
+            closeSheet()
+            val api = Prefs(this).api() ?: return@item
+            io.execute {
+                try {
+                    api.delete("/tasks/${enc(id)}")
+                    Store.onChange = null
+                    Store.removeTask(this, id)
+                    TodayWidget.redrawAll(this)
+                    Sync.runAsync(this)
+                    runOnUiThread { finish() }
+                } catch (e: IOException) {
+                    runOnUiThread { toast(getString(R.string.unreachable) + " The task was not deleted.") }
+                } catch (e: ApiException) {
+                    runOnUiThread { toast(e.message ?: "HTTP ${e.status}") }
+                }
+            }
+        }
+        item(body, R.drawable.ic_none, R.color.muted, "Cancel") { closeSheet() }
+    }
+
+    // ---- The name and description, on a page of their own -------------------------------------
+
+    private fun field(value: String, hint: String, sp: Float) = EditText(this).apply {
+        setText(value)
+        this.hint = hint
+        background = null
+        typeface = mono
+        includeFontPadding = false
+        setTextColor(getColor(R.color.text))
+        setHintTextColor(getColor(R.color.overlay1))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        setPadding(0, px(6f), 0, px(6f))
+    }
+
+    private fun closeEditor() {
+        editor?.let {
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0)
+            root.removeView(it)
+        }
+        editor = null
+    }
+
+    private fun edit(notes: Boolean) {
+        val t = task ?: return
+        closeSheet()
+        closeEditor()
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(getColor(R.color.base))
+            isClickable = true
+            setPadding(0, top + px(22f), 0, 0)
+        }
+        val title = field(t.title, getString(R.string.task_name), 20f)
+        // Before the server has answered, the description is not known, and saving one would replace it unseen.
+        val body = field(description, if (loaded) getString(R.string.task_description) else "Description (needs the server)", 16f).apply { isEnabled = loaded }
+        val save = text(getString(R.string.save), R.color.muted, 18f).apply { setPadding(px(16f), px(12f), px(18f), px(12f)) }
+        fun changed() = title.text.toString().trim() != t.title || (loaded && body.text.toString().trim() != description.trim())
+        fun ready() = title.text.isNotBlank() && changed()
+
+        val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        bar.addView(glyph(R.drawable.ic_back, R.color.text, 12f).apply { setOnClickListener { closeEditor() } }, LinearLayout.LayoutParams(px(48f), px(48f)).apply { marginStart = px(4f) })
+        bar.addView(text(getString(R.string.edit_task), R.color.text, 18f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(9f) })
+        bar.addView(save)
+        page.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, px(56f)))
+
+        val name = LinearLayout(this).apply { setPadding(px(16f), 0, px(24f), 0) }
+        name.addView(glyph(if (t.priority == 4) R.drawable.ic_ring else R.drawable.ic_ring_priority, Palette.priority(t.priority), 9f).apply { alpha = 0.5f }, LinearLayout.LayoutParams(px(40f), px(40f)).apply { topMargin = px(1f) })
+        name.addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(9.5f) })
+        page.addView(name, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(6f) })
+
+        val more = LinearLayout(this).apply { setPadding(px(24f), 0, px(24f), 0) }
+        more.addView(glyph(R.drawable.ic_lines, R.color.subtext1), LinearLayout.LayoutParams(px(24f), px(24f)).apply { topMargin = px(5f) })
+        more.addView(body, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(17.5f) })
+        page.addView(more, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(14f) })
+
+        val watch = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable) = save.setTextColor(getColor(if (ready()) R.color.mauve else R.color.muted))
+        }
+        title.addTextChangedListener(watch)
+        body.addTextChangedListener(watch)
+        save.setOnClickListener {
+            if (!ready()) return@setOnClickListener
+            val patch = JSONObject()
+            val named = title.text.toString().trim()
+            if (named != t.title) patch.put("title", named)
+            if (loaded && body.text.toString().trim() != description.trim()) {
+                description = body.text.toString().trim()
+                patch.put("description", description)
+            }
+            closeEditor()
+            change(patch) { it.copy(title = named) }
+        }
+
+        root.addView(page, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        editor = page
+        val focus = if (notes && loaded) body else title
+        focus.requestFocus()
+        focus.setSelection(focus.length())
+        focus.post { getSystemService(InputMethodManager::class.java).showSoftInput(focus, 0) }
+    }
+
+    // ---- Comments ---------------------------------------------------------------------------
+
+    private fun sendComment() {
+        val words = comment.text.toString().trim()
+        val api = Prefs(this).api()
+        if (words.isEmpty() || api == null) return
+        val key = UUID.randomUUID().toString()
+        comment.isEnabled = false
+        io.execute {
+            val result = try {
+                api.post("/tasks/${enc(id)}/comments", JSONObject().put("body", words), key)
+            } catch (e: IOException) {
+                getString(R.string.unreachable) + " The comment was not saved."
+            } catch (e: ApiException) {
+                e.message ?: "HTTP ${e.status}"
+            }
+            runOnUiThread {
+                comment.isEnabled = true
+                if (result is JSONObject) {
+                    comments = comments + result
+                    comment.setText("")
+                    render()
+                    findViewById<ScrollView>(R.id.scroll).post { findViewById<ScrollView>(R.id.scroll).fullScroll(View.FOCUS_DOWN) }
+                } else {
+                    toast(result.toString())
+                }
+            }
+        }
+    }
+
+    companion object {
+        /** Intent extra: the id of the task to show. */
+        const val ID = "id"
+    }
+}

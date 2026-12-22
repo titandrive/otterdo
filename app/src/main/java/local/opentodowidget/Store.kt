@@ -14,7 +14,10 @@ data class Pending(
     val at: Long,
 )
 
-/** The cached snapshot and the completions waiting to be sent. Files in the app's private storage. */
+/** A change made to a task in its pane that the server has not got yet: the fields to PATCH. */
+class Edit(val id: String, val patch: JSONObject, val at: Long)
+
+/** The cached snapshot and what waits to be sent: completions, new tasks, changes. Files in the app's private storage. */
 object Store {
     private val lock = Any()
     private var cached: Pair<Long, Snapshot?>? = null
@@ -22,6 +25,10 @@ object Store {
     private fun snapshotFile(context: Context) = File(context.filesDir, "snapshot.json")
     private fun pendingFile(context: Context) = File(context.filesDir, "pending.json")
     private fun addsFile(context: Context) = File(context.filesDir, "adds.json")
+    private fun editsFile(context: Context) = File(context.filesDir, "edits.json")
+
+    /** Told, on whatever thread saved it, that the snapshot changed: an open pane redraws from it. */
+    @Volatile var onChange: (() -> Unit)? = null
 
     fun snapshot(context: Context): Snapshot? = synchronized(lock) {
         val f = snapshotFile(context)
@@ -38,6 +45,40 @@ object Store {
         tmp.writeText(snapshot.toJson().toString())
         tmp.renameTo(f)
         cached = f.lastModified() to snapshot
+        onChange?.invoke()
+    }
+
+    /** Shows a change made here at once, ahead of the refresh that brings the server's word. */
+    fun replaceTask(context: Context, task: Task) = synchronized(lock) { snapshot(context)?.let { save(context, it.replace(task)) } }
+
+    fun removeTask(context: Context, id: String) = synchronized(lock) { snapshot(context)?.let { save(context, it.without(id)) } }
+
+    /** The changes waiting to be sent, oldest first. */
+    fun edits(context: Context): List<Edit> = synchronized(lock) {
+        val f = editsFile(context)
+        if (!f.exists()) return emptyList()
+        try {
+            val a = org.json.JSONArray(f.readText())
+            (0 until a.length()).mapNotNull { i ->
+                val o = a.optJSONObject(i) ?: return@mapNotNull null
+                Edit(o.str("id") ?: return@mapNotNull null, o.optJSONObject("patch") ?: return@mapNotNull null, o.optLong("at", 0))
+            }.sortedBy { it.at }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun writeEdits(context: Context, list: List<Edit>) {
+        val f = editsFile(context)
+        val tmp = File(f.path + ".tmp")
+        tmp.writeText(org.json.JSONArray(list.map { JSONObject().put("id", it.id).put("patch", it.patch).put("at", it.at) }).toString())
+        tmp.renameTo(f)
+    }
+
+    fun addEdit(context: Context, edit: Edit) = synchronized(lock) { writeEdits(context, edits(context) + edit) }
+
+    fun removeEdit(context: Context, edit: Edit) = synchronized(lock) {
+        writeEdits(context, edits(context).filterNot { it.id == edit.id && it.at == edit.at })
     }
 
     fun pending(context: Context): List<Pending> = synchronized(lock) {
@@ -99,6 +140,7 @@ object Store {
         snapshotFile(context).delete()
         pendingFile(context).delete()
         addsFile(context).delete()
+        editsFile(context).delete()
         cached = null
     }
 }

@@ -27,16 +27,20 @@ class Add(
     val fields: JSONObject?,
     /** When it was typed, unix ms: the order the waiting ones are sent in. */
     val at: Long,
+    /** The task this is a sub-task of, and that task's project, which a sub-task shares. */
+    val parent: String? = null,
+    val parentProject: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("key", key).put("line", line).put("notes", notes).put("today", today).put("now", now).put("undated", undated)
         .put("title", title ?: JSONObject.NULL).put("fields", fields ?: JSONObject.NULL).put("at", at)
+        .put("parent", parent ?: JSONObject.NULL).put("parent_project", parentProject ?: JSONObject.NULL)
 
     /** The line alone as the title: what is sent when the server refuses the task as it was read. */
-    fun plain(): Add = Add("$key-plain", line, notes, today, now, undated, line.trim(), JSONObject(), at)
+    fun plain(): Add = Add("$key-plain", line, notes, today, now, undated, line.trim(), JSONObject(), at, parent, parentProject)
 
-    /** A line that names no date is due the day it was typed, since the widget shows Today. */
-    private fun dueByDefault(f: JSONObject): Boolean = !undated && listOf("due", "start", "deadline").none { f.has(it) && !f.isNull(it) }
+    /** A line that names no date is due the day it was typed, since the widget shows Today; a sub-task is not. */
+    private fun dueByDefault(f: JSONObject): Boolean = !undated && parent == null && listOf("due", "start", "deadline").none { f.has(it) && !f.isNull(it) }
 
     /**
      * How the task will stand once sent, for the widget's lists while it waits: the fields the
@@ -45,13 +49,13 @@ class Add(
     fun task(): Task {
         val f = fields ?: JSONObject()
         val due = f.optJSONObject("due")?.let { d -> d.str("date")?.let { Due(it, d.str("time"), null) } } ?: if (dueByDefault(f)) Due(today, null, null) else null
-        val project = f.str("project_id")
+        val project = f.str("project_id") ?: parentProject
         val start = f.str("start")
         return Task(
             id = ID + key,
             title = title?.takeIf { it.isNotBlank() } ?: line.trim(),
             projectId = project,
-            parentId = null,
+            parentId = parent,
             priority = f.optInt("priority", 4).coerceIn(1, 4),
             due = due,
             deadline = f.str("deadline"),
@@ -62,7 +66,7 @@ class Add(
             assigneeId = null,
             // A new task's place in a list is the moment it was made, as the server has it.
             position = at.toDouble(),
-            inbox = project == null && due == null && start == null && f.str("sector") == null,
+            inbox = parent == null && project == null && due == null && start == null && f.str("sector") == null,
         )
     }
 
@@ -84,6 +88,10 @@ class Add(
             if (f.has(k) && !f.isNull(k)) body.put(k, f.get(k))
         }
         if (notes.isNotEmpty()) body.put("description", notes)
+        if (parent != null) {
+            body.put("parent_id", parent)
+            if (!body.has("project_id") && parentProject != null) body.put("project_id", parentProject)
+        }
         f.optJSONArray("labels")?.let { labels ->
             val ids = JSONArray()
             for (i in 0 until labels.length()) {
@@ -136,7 +144,7 @@ class Add(
             val line = o.str("line") ?: return null
             return Add(
                 key, line, o.optString("notes"), o.str("today") ?: return null, o.str("now") ?: "09:00", o.optBoolean("undated", false),
-                o.str("title"), o.optJSONObject("fields"), o.optLong("at", 0),
+                o.str("title"), o.optJSONObject("fields"), o.optLong("at", 0), o.str("parent"), o.str("parent_project"),
             )
         }
     }
