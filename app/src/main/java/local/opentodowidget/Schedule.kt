@@ -1,7 +1,6 @@
 package local.opentodowidget
 
 import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.app.TimePickerDialog
 import android.content.Context
 import android.graphics.Canvas
@@ -77,14 +76,29 @@ class ScheduleActivity : SheetActivity() {
     private var parser: LocalParser? = null
     private var asked = 0
 
+    /** What lies over the pane: the dimmer and the card of the repeat choices. */
+    private var over: List<View> = emptyList()
+    private var leaving = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The pane slides itself up and down; the window's own animation would run on top of that.
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else {
+            @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+        }
         sheet(R.layout.activity_schedule)
         val wanted = intent.getStringExtra(TaskActivity.ID)
         if (wanted == null) {
             finish()
             return
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { leave() }
+        }
+        findViewById<View>(R.id.scrim).setOnClickListener { leave() }
         id = wanted
         val snapshot = Store.snapshot(this)
         task = snapshot?.task(id)
@@ -116,16 +130,41 @@ class ScheduleActivity : SheetActivity() {
         }
         build()
         show()
+        // Up from the bottom edge, as Todoist's.
+        if (savedInstanceState == null) {
+            sheet.translationY = resources.displayMetrics.heightPixels.toFloat()
+            sheet.post { sheet.animate().translationY(0f).setDuration(320).setInterpolator(android.view.animation.DecelerateInterpolator(2.2f)).start() }
+        }
     }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() = leave()
 
     override fun onDestroy() {
         parser?.close()
         super.onDestroy()
     }
 
-    private fun leave() {
+    /** Away at once: the pane is already off the screen. */
+    private fun gone() {
         finish()
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+    }
+
+    /** Back, Save, a quick choice: what lies over the pane closes first, else the pane slides down and away. */
+    private fun leave(all: Boolean = false) {
+        if (closeOver() && !all) return
+        if (leaving) return
+        leaving = true
+        sheet.animate().translationY(sheet.height.toFloat()).setDuration(220).setInterpolator(android.view.animation.AccelerateInterpolator(1.4f)).withEndAction { gone() }.start()
+    }
+
+    private fun closeOver(): Boolean {
+        if (over.isEmpty()) return false
+        val root = findViewById<FrameLayout>(R.id.scrim)
+        over.forEach { root.removeView(it) }
+        over = emptyList()
+        return true
     }
 
     private fun clock(t: LocalTime): String = DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm a", Locale.ENGLISH).format(t)
@@ -142,8 +181,8 @@ class ScheduleActivity : SheetActivity() {
             setPadding(px(17f), 0, px(17f), 0)
         }
         sheet.addView(title, LinearLayout.LayoutParams(MATCH_PARENT, px(30f)))
-        drag(grip, sheet, down = { leave() })
-        drag(title, sheet, down = { leave() })
+        drag(grip, sheet, down = { gone() })
+        drag(title, sheet, down = { gone() })
 
         // The date in words, to type over.
         val field = LinearLayout(this).apply {
@@ -336,7 +375,9 @@ class ScheduleActivity : SheetActivity() {
 
     private fun pickTime() {
         val from = time ?: LocalTime.now().plusHours(1).withMinute(0)
-        TimePickerDialog(this, { _, h, m ->
+        // The system's own clock, dark when the phone is.
+        val night = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        TimePickerDialog(this, if (night) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert, { _, h, m ->
             time = LocalTime.of(h, m)
             // A time is a time on a day.
             if (date == null) date = today
@@ -346,13 +387,53 @@ class ScheduleActivity : SheetActivity() {
 
     private fun pickRepeat() {
         val rules = listOf("every day", "every weekday", "every week", "every 2 weeks", "every month", "every year", "")
-        val names = rules.map { if (it.isEmpty()) "No repeat" else it.replaceFirstChar { c -> c.uppercase() } }.toTypedArray()
-        AlertDialog.Builder(this).setItems(names) { _, which ->
-            repeat = rules[which]
-            // A task that repeats is due on a day.
-            if (rules[which].isNotEmpty() && date == null) date = today
-            show()
-        }.show()
+        closeOver()
+        val root = findViewById<FrameLayout>(R.id.scrim)
+        val dim = View(this).apply {
+            setBackgroundColor(0x73000000)
+            setOnClickListener { closeOver() }
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.task_bg)
+            isClickable = true
+            elevation = px(12f).toFloat()
+            setPadding(0, 0, 0, sheet.paddingBottom + px(8f))
+        }
+        card.addView(
+            View(this).apply { setBackgroundResource(R.drawable.handle_light_bg) },
+            LinearLayout.LayoutParams(px(24f), px(4f)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = px(7f)
+                bottomMargin = px(8f)
+            },
+        )
+        card.addView(text("Repeat", R.color.text, 18f).apply { setPadding(px(16f), px(6f), px(16f), px(12f)) })
+        for (rule in rules) {
+            val r = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(16f), 0, px(16f), 0)
+                setBackgroundResource(ripple())
+                setOnClickListener {
+                    closeOver()
+                    repeat = rule
+                    // A task that repeats is due on a day.
+                    if (rule.isNotEmpty() && date == null) date = today
+                    show()
+                }
+            }
+            r.addView(glyph(if (rule.isEmpty()) R.drawable.ic_none else R.drawable.ic_repeat, R.color.mauve), LinearLayout.LayoutParams(px(24f), px(24f)))
+            r.addView(text(if (rule.isEmpty()) "No repeat" else rule.replaceFirstChar { c -> c.uppercase() }, R.color.text, 16f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(16f) })
+            if (repeat == rule) r.addView(glyph(R.drawable.ic_check, R.color.mauve), LinearLayout.LayoutParams(px(24f), px(24f)))
+            card.addView(r, LinearLayout.LayoutParams(MATCH_PARENT, px(52f)))
+        }
+        root.addView(dim, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        root.addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        over = listOf(dim, card)
+        dim.alpha = 0f
+        dim.animate().alpha(1f).setDuration(180).start()
+        card.translationY = px(460f).toFloat()
+        card.animate().translationY(0f).setDuration(240).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
     }
 
     // ---- A date typed -----------------------------------------------------------------------
@@ -413,7 +494,7 @@ class ScheduleActivity : SheetActivity() {
             // Scheduled: the reminder that asked is answered.
             Reminders.cancel(this, intent)
         }
-        leave()
+        leave(all = true)
     }
 }
 

@@ -201,7 +201,8 @@ object QuickText {
 
     /**
      * A line as the parser is sent it: [text] is the typed line with the shorthands at [swapped]
-     * swapped and a colon put before the minutes at [colons] (positions in the typed line).
+     * swapped and a character put in at each of [colons] (positions in the typed line): a colon
+     * before the minutes, or the m of am and pm after a lone a or p.
      */
     class Sent(val text: String, val swapped: List<Int>, val colons: List<Int>) {
         /** Where a position in [text] is in the line as typed: each colon before it is one character too many. */
@@ -209,6 +210,8 @@ object QuickText {
     }
 
     private val TIME = Regex("(?<!\\S)(\\d{3,4})(?:( ?[aApP][mM])(?![\\p{L}\\p{N}])|(?=[\\s.,;!?)]|$))")
+    /** An hour, with or without minutes, and a lone a or p: `9p`, `9:30a`, `930p`. */
+    private val HALF = Regex("(?<!\\S)(\\d{1,2}(?::\\d{2})?|\\d{3,4})([aApP])(?![\\p{L}\\p{N}])")
     private val MONTHS = setOf(
         "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
         "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
@@ -223,6 +226,9 @@ object QuickText {
      * four digits that make a time of day, standing alone, since a bare number is as often a count;
      * and not a year: [year] and the one after it, or a later one that follows a date ("dec 25
      * 2030"), which the parser reads as that date's year. Inside double quotes nothing is a time.
+     *
+     * Also where am or pm is typed as a lone a or p on an hour of 1 to 12 (`9p`, `9:30a`, `930p`):
+     * the place after the letter, where the m goes.
      */
     fun times(line: String, year: Int): List<Int> {
         val quoted = BooleanArray(line.length)
@@ -240,7 +246,25 @@ object QuickText {
             val time = if (m.groupValues[2].isNotEmpty()) hours in 1..12 else digits.length == 4 && hours <= 23 && !isYear(line, start, digits.toInt(), year)
             if (time) at.add(start + digits.length - 2)
         }
-        return at
+        for (m in HALF.findAll(line)) {
+            val digits = m.groupValues[1]
+            val start = m.range.first
+            if (quoted[start]) continue
+            val bare = ':' !in digits && digits.length > 2
+            val hours = if (bare) digits.dropLast(2).toInt() else digits.substringBefore(':').toInt()
+            val minutes = if (bare) digits.takeLast(2).toInt() else digits.substringAfter(':', "0").toInt()
+            if (hours !in 1..12 || minutes > 59) continue
+            if (bare) at.add(start + digits.length - 2)
+            at.add(m.range.last + 1)
+        }
+        return at.sorted()
+    }
+
+    /** What goes in at [c], one of [times]: the m after a lone a or p, in its case, else the colon. */
+    private fun put(line: String, c: Int): Char = when (line.getOrNull(c - 1)) {
+        'a', 'p' -> 'm'
+        'A', 'P' -> 'M'
+        else -> ':'
     }
 
     private fun isYear(line: String, start: Int, n: Int, year: Int): Boolean {
@@ -255,7 +279,7 @@ object QuickText {
         val (text, swapped) = shorthand(line)
         val colons = times(text, year)
         val out = StringBuilder(text)
-        for (c in colons.asReversed()) out.insert(c, ':')
+        for (c in colons.asReversed()) out.insert(c, put(text, c))
         return Sent(out.toString(), swapped, colons)
     }
 
@@ -264,7 +288,17 @@ object QuickText {
         var t = title
         var from = 0
         for (c in colons) {
-            if (tokens.any { c >= it.start && c < it.end }) continue
+            if (tokens.any { c >= it.start && c < it.end } || tokens.any { c == it.end }) continue
+            val put = put(line, c)
+            if (put != ':') {
+                // "9p" was sent as "9pm": the digit and the letter find it, from where the last fix ended or just before.
+                val typed = line.substring(maxOf(0, c - 2), c)
+                val found = t.indexOf(typed + put, maxOf(0, from - 1))
+                if (found < 0) continue
+                t = t.replaceRange(found, found + typed.length + 1, typed)
+                from = found + typed.length
+                continue
+            }
             var start = c
             while (start > 0 && line[start - 1].isDigit()) start--
             val typed = line.substring(start, c + 2)

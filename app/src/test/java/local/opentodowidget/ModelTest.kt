@@ -328,6 +328,15 @@ class ModelTest {
         assertEquals("call mom 9:30pm", sent("call mom 930pm"))
         assertEquals("gym tmr 09:30, then 11:30 AM and 12:05 pm.", sent("gym tom 0930, then 1130 AM and 1205 pm."))
         assertEquals("fri 18:00", sent("fri 1800"))
+        // A lone a or p on an hour is am or pm.
+        assertEquals("call mom 9pm", sent("call mom 9p"))
+        assertEquals("gym 9am, lunch 12:30pm then 9:30PM and 11:05am.", sent("gym 9a, lunch 1230p then 9:30P and 1105a."))
+        for (line in listOf("gate 13a", "row 0p", "9:75p", "1375p", "9pa", "a9p", "\"9p\"", "#9a", "9 p")) assertEquals(line, sent(line))
+        val half = QuickText.sent("nap 930p or 9a", 2026)
+        assertEquals("nap 9:30pm or 9am", half.text)
+        assertEquals("nap 930p", QuickText.parsed("nap 930p or 9a", half, JSONObject("""{"title":"nap 9:30pm","fields":{},"chips":[{"kind":"due","start":14,"end":17}]}""")).title)
+        assertEquals("nap or 9a", QuickText.parsed("nap 930p or 9a", half, JSONObject("""{"title":"nap or 9am","fields":{},"chips":[{"kind":"due","start":4,"end":10}]}""")).title)
+
         // Not times: no such hour or minute, three bare digits, part of a word, quoted, a project, a year.
         for (line in listOf("buy 500 nails", "flight 2460", "room 2475 at 1330pm", "a2130 2130b 21300", "\"2130\" #2130 @0930", "taxes 2026", "plan 2027", "trip dec 25 2030", "trip 25th december, 2031", "9pm 21:30 9:30pm")) {
             assertEquals(line, sent(line))
