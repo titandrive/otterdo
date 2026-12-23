@@ -211,6 +211,8 @@ data class Row(
     val depth: Int = 0,
     /** A sub-task in its parent's project, which need not be named again. */
     val sameProject: Boolean = false,
+    /** A sub-task without a day of its own, shown for its parent: not one of the tasks the list counts. */
+    val along: Boolean = false,
 ) {
     companion object {
         const val OVERDUE = "overdue"
@@ -218,8 +220,8 @@ data class Row(
 }
 
 /**
- * What the last refresh fetched: every open task that carries a date of some kind or is in the
- * Inbox, with the projects and labels to name them. The lists are computed from it when drawn, so a widget turns
+ * What the last refresh fetched: every open task that carries a date of some kind, is in the
+ * Inbox or is a sub-task, with the projects and labels to name them. The lists are computed from it when drawn, so a widget turns
  * over at midnight without the network.
  */
 class Snapshot(
@@ -245,12 +247,16 @@ class Snapshot(
 
     /** The list [spec] names, narrowed to its projects and labels. */
     fun rows(spec: ViewSpec, today: LocalDate, now: LocalTime, zone: ZoneId, me: String?, hidden: Set<String> = emptySet()): List<Row> {
-        val mine = tasks.asSequence()
+        val open = tasks.asSequence()
             .filter { it.id !in hidden }
             .filter { me == null || it.assigneeId == null || it.assigneeId == me }
             .filter { it.projectId == null || projects[it.projectId]?.archived != true }
-            .filter { spec.keeps(it) }
-        return nested(when (spec.kind) {
+        val mine = open.filter { spec.keeps(it) }
+        // Steps without a day of their own go where their parent goes.
+        val steps = if (spec.kind == ViewSpec.INBOX) emptyList() else open
+            .filter { it.parentId != null && it.due == null && it.deadline == null && it.start == null && !(spec.hideHabits && it.habit) }
+            .sortedWith(compareBy({ it.position }, { it.id })).toList()
+        return nested(steps, when (spec.kind) {
             ViewSpec.UPCOMING -> agenda(mine.toList(), today, now, zone)
             ViewSpec.INBOX -> mine.filter { it.inbox }.sortedWith(compareBy({ it.position }, { it.id })).map { row(it, null, false) }.toList()
             else -> today(mine, today, now, zone)
@@ -258,10 +264,23 @@ class Snapshot(
     }
 
     /**
-     * [rows] with each sub-task right under its parent and set in, when the parent is in the list
+     * [listed], and the [steps] whose parent is in it, with each sub-task right under its parent and set in, when the parent is in the list
      * too and under the same heading; one listed without its parent stays where it is.
      */
-    private fun nested(rows: List<Row>): List<Row> {
+    private fun nested(steps: List<Task>, listed: List<Row>): List<Row> {
+        val rows = ArrayList(listed)
+        val groups = listed.associateTo(HashMap()) { it.id to it.group }
+        // Again while some were added: a step may have steps.
+        var left = steps.filter { it.id !in groups }
+        while (true) {
+            val (now, later) = left.partition { it.parentId in groups }
+            if (now.isEmpty()) break
+            for (t in now) {
+                rows.add(row(t, null, false).copy(group = groups[t.parentId], along = true))
+                groups[t.id] = groups[t.parentId]
+            }
+            left = later
+        }
         val parents = tasks.associate { it.id to it.parentId }
         val at = rows.associateBy { it.id }
         fun above(r: Row): Row? = parents[r.id]?.let { at[it] }?.takeIf { it.group == r.group && it.id != r.id }
@@ -421,7 +440,7 @@ class Snapshot(
                 return true
             }
             val dated = all.mapNotNull { o -> Task.parseOpen(o)?.let { if (inInbox(o)) it.copy(inbox = true) else it } }
-                .filter { it.inbox || it.due != null || it.deadline != null || (it.start != null && it.start != "someday") }
+                .filter { it.inbox || it.due != null || it.deadline != null || (it.start != null && it.start != "someday") || it.parentId != null }
             val ids = dated.mapTo(HashSet()) { it.id }
             val counts = HashMap<String, Int>()
             val open = all.mapNotNull { o -> Task.parseOpen(o) }.associateBy { it.id }

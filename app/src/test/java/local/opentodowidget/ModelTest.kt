@@ -350,8 +350,11 @@ class ModelTest {
             task("other", "due" to due("2026-12-20")),
             projects = JSONArray().put(JSONObject().put("id", "p").put("name", "P")),
         )
-        // Sub-tasks without a date are in no list, but their parent's pane has them, and the cache keeps them.
-        assertEquals(listOf("other", "parent"), rows(s, ViewSpec()))
+        // Sub-tasks without a date stand under their parent, uncounted; its pane has them, and the cache keeps them.
+        assertEquals(listOf("other", "parent", "kid-a", "kid-b"), rows(s, ViewSpec()))
+        assertEquals(listOf(false, false, true, true), s.rows(ViewSpec(), today, noon, zone, null).map { it.along })
+        assertEquals(listOf(0, 0, 1, 1), s.rows(ViewSpec(), today, noon, zone, null).map { it.depth })
+        assertEquals("kid-a", Snapshot.parse(s.toJson().toString())!!.task("kid-a")?.title)
         assertEquals(listOf("kid-a", "kid-b"), s.children("parent").map { it.id })
         assertEquals(listOf("kid-b"), s.children("parent", setOf("kid-a")).map { it.id })
         val again = Snapshot.parse(s.toJson().toString())!!
@@ -360,7 +363,11 @@ class ModelTest {
         // A change shows before the server confirms it; a deleted task takes its sub-tasks along.
         val moved = again.replace(again.task("parent")!!.copy(title = "renamed", due = Due("2026-12-25", null, null), priority = 2))
         assertEquals(listOf("other"), rows(moved, ViewSpec()))
-        assertEquals("renamed", moved.rows(ViewSpec(ViewSpec.UPCOMING), today, noon, zone, null).last().title)
+        moved.rows(ViewSpec(ViewSpec.UPCOMING), today, noon, zone, null).let { r ->
+            assertEquals(listOf("kid-a", "kid-b", "other", "renamed"), r.map { it.title }.sorted())
+            assertEquals(listOf("renamed", "kid-a", "kid-b"), r.takeLast(3).map { it.title })
+            assertEquals(setOf("2026-12-25"), r.takeLast(3).map { it.group }.toSet())
+        }
         assertEquals(2, moved.children("parent").size)
         val gone = moved.without("parent")
         assertNull(gone.task("parent"))
