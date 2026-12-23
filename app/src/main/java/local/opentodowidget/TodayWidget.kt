@@ -255,8 +255,6 @@ object RowViews {
         v.tint(context, R.id.alarm, R.color.subtext1)
         v.textColor(context, R.id.alarm_count, R.color.subtext1)
         v.textColor(context, R.id.labels, R.color.muted)
-        v.textColor(context, R.id.project, R.color.subtext1)
-        v.ink(context, R.id.divider, "setBackgroundColor", R.color.divider)
 
         // The ring: thin and muted without a priority, heavier and tinted with one.
         v.setContentDescription(R.id.check, context.getString(if (r.done) R.string.undo_complete else R.string.complete))
@@ -284,22 +282,22 @@ object RowViews {
         // A task that is not on the server yet says so where its labels would be.
         v.setTextViewText(R.id.labels, if (r.waiting) context.getString(R.string.row_waiting) else r.labels.joinToString(" ") { "@" + it.name })
 
-        // A sub-task is set in under its parent; with nothing to say but the title, it is one low line.
+        // A sub-task is set in under its parent. With nothing to say under the title, a row is one low line.
         val d = context.resources.displayMetrics.density
-        val bare = r.sameProject && label == null && r.reminders == 0 && r.labels.isEmpty() && !r.waiting
+        val low = label == null && r.reminders == 0 && r.labels.isEmpty() && !r.waiting
         v.setViewPadding(R.id.line, (minOf(r.depth, 3) * 28 * d).toInt(), 0, 0, 0)
-        v.setViewPadding(R.id.open, 0, ((if (bare) 9f else 5.3f) * d).toInt(), (13.2f * d).toInt(), ((if (bare) 9f else 4.1f) * d).toInt())
-        v.setViewVisibility(R.id.details, if (bare) View.GONE else View.VISIBLE)
-        v.setViewVisibility(R.id.project, if (r.sameProject) View.GONE else View.VISIBLE)
-        v.setViewVisibility(R.id.project_icon, if (r.sameProject) View.GONE else View.VISIBLE)
-        if (r.project == null) {
-            v.setTextViewText(R.id.project, context.getString(R.string.inbox))
-            v.setImageViewResource(R.id.project_icon, R.drawable.ic_inbox)
-            v.tint(context, R.id.project_icon, R.color.mauve)
-        } else {
-            v.setTextViewText(R.id.project, r.project.name)
-            v.setImageViewResource(R.id.project_icon, R.drawable.ic_hash)
-            v.tint(context, R.id.project_icon, Palette.nearest(r.project.color))
+        v.setViewPadding(R.id.open, 0, ((if (low) 6.5f else 3.5f) * d).toInt(), (13.2f * d).toInt(), ((if (low) 6.5f else 2.5f) * d).toInt())
+        v.setViewVisibility(R.id.details, if (low) View.GONE else View.VISIBLE)
+
+        // The project: beside the title of a low row, else at the end of the line under it; not for a sub-task in its parent's.
+        for ((name, icon, here) in listOf(Triple(R.id.project, R.id.project_icon, !low), Triple(R.id.project_beside, R.id.project_beside_icon, low))) {
+            val shown = if (here && !r.sameProject) View.VISIBLE else View.GONE
+            v.setViewVisibility(name, shown)
+            v.setViewVisibility(icon, shown)
+            v.textColor(context, name, R.color.subtext1)
+            v.setTextViewText(name, r.project?.name ?: context.getString(R.string.inbox))
+            v.setImageViewResource(icon, if (r.project == null) R.drawable.ic_inbox else R.drawable.ic_hash)
+            v.tint(context, icon, if (r.project == null) R.color.mauve else Palette.nearest(r.project.color))
         }
 
         v.setOnClickFillInIntent(R.id.check, RowAction.fillComplete(r.id))

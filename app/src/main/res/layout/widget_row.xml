@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     One task: a 48dp box holding the ring (tap: complete), then the title over a line with the due
-    date, repeat mark, reminders and labels on the left and the project on the right (tap: open),
-    and a hairline under it all.
+    date, repeat mark, reminders and labels on the left and the project on the right (tap: open).
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -37,20 +36,53 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:orientation="vertical"
-            android:paddingTop="5.3dp"
+            android:paddingTop="3.5dp"
             android:paddingEnd="13.2dp"
-            android:paddingBottom="4.1dp">
+            android:paddingBottom="2.5dp">
 
-            <TextView
-                android:id="@+id/title"
+            <!-- With nothing else to say under the title, the project stands beside it. -->
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:fontFamily="@font/jetbrains_mono"
-                android:includeFontPadding="false"
-                android:maxLines="2"
-                android:textColor="@color/text"
-                android:textSize="13.75sp" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/title"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="@font/jetbrains_mono"
+                    android:includeFontPadding="false"
+                    android:maxLines="2"
+                    android:textColor="@color/text"
+                    android:textSize="13.75sp" />
+
+                <TextView
+                    android:id="@+id/project_beside"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:ellipsize="end"
+                    android:fontFamily="@font/jetbrains_mono"
+                    android:includeFontPadding="false"
+                    android:maxWidth="130dp"
+                    android:singleLine="true"
+                    android:textColor="@color/subtext1"
+                    android:textSize="12.45sp"
+                    android:visibility="gone" />
+
+                <ImageView
+                    android:id="@+id/project_beside_icon"
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:layout_marginStart="2.2dp"
+                    android:importantForAccessibility="no"
+                    android:scaleType="center"
+                    android:src="@drawable/ic_hash"
+                    android:visibility="gone" />
+            </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/details"
@@ -142,10 +174,4 @@
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
-
-    <FrameLayout
-        android:id="@+id/divider"
-        android:layout_width="match_parent"
-        android:layout_height="1px"
-        android:background="@color/divider" />
 </LinearLayout>
