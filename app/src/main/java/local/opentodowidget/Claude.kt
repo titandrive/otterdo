@@ -11,7 +11,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Claude could not turn the words into tasks; [message] says why, for the pane. */
-class ClaudeException(message: String) : IOException(message)
+class ClaudeException(message: String, val status: Int = 0) : IOException(message)
 
 /** One task Claude made of what was said, written out as a quick-add line. */
 class Said(
@@ -23,6 +23,8 @@ class Said(
     val subs: List<String> = emptyList(),
     /** What stands after the title in [line], piece by piece. */
     val parts: List<String> = emptyList(),
+    /** What it was made of, in the fields Claude answers in: changes are made to this. */
+    val source: JSONObject = JSONObject().put("title", line).put("notes", notes).put("subtasks", JSONArray(subs)),
 ) {
     /** Where the [parts] stand in the line, to be tiled. */
     fun tiles(): List<Token> {
@@ -35,13 +37,21 @@ class Said(
 }
 
 /**
- * Anthropic's Messages API with the user's own key, for one thing: spoken words in, a list of tasks
- * out. It is sent the words, the date and the names of the projects and labels; no existing tasks.
+ * Anthropic's Messages API with the user's own key, for one thing: spoken words in, tasks out. It
+ * answers with changes to the list so far rather than with the list, so nothing on it is lost by
+ * being left out, and the answer is short. It is sent the words, this list, the date and the names
+ * of the projects and labels; no tasks from OpenTodo.
  */
 class Claude(private val key: String, private val model: String) {
-    fun tasks(words: String, today: LocalDate, now: String, projects: List<String>, labels: List<String>, list: List<Said> = emptyList()): List<Said> {
-        val answer = call("POST", "/messages", request(model, about(list, words), today, now, projects, labels))
-        return read(answer, today, projects, labels)
+    /** The [list] with what the [words] make of it; [before] is what was said ahead of them and is in it already. */
+    fun tasks(words: String, today: LocalDate, now: String, projects: List<String>, labels: List<String>, list: List<Said> = emptyList(), before: String = "", quick: Boolean = false): List<Said> {
+        val answer = call("POST", "/messages", request(model, about(list, before, words), today, now, projects, labels, quick))
+        return apply(list, changes(answer), today, projects, labels)
+    }
+
+    /** A question of no consequence, just like those that follow: the connection, the answer's shape and the instructions are then ready when the first words come. */
+    fun warm(today: LocalDate, now: String, projects: List<String>, labels: List<String>) {
+        call("POST", "/messages", request(model, about(emptyList(), "", "um"), today, now, projects, labels, true))
     }
 
     /** Asks for the model by name, which costs nothing: throws when the key or the model is no good. */
@@ -51,6 +61,7 @@ class Claude(private val key: String, private val model: String) {
 
     private fun call(method: String, path: String, body: JSONObject?): JSONObject {
         val c = URL(ROOT + path).openConnection() as HttpURLConnection
+        var kept = false
         try {
             c.requestMethod = method
             c.connectTimeout = 10_000
@@ -67,10 +78,12 @@ class Claude(private val key: String, private val model: String) {
             }
             val status = c.responseCode
             val text = (if (status < 400) c.inputStream else c.errorStream)?.use { it.bufferedReader().readText() }.orEmpty()
-            if (status != 200) throw ClaudeException(problem(status, runCatching { JSONObject(text).optJSONObject("error")?.str("message") }.getOrNull()))
+            if (status != 200) throw ClaudeException(problem(status, runCatching { JSONObject(text).optJSONObject("error")?.str("message") }.getOrNull()), status)
+            // Read to its end: the connection is left open for the next question, which then need not wait for one.
+            kept = true
             return try { JSONObject(text) } catch (e: Exception) { throw ClaudeException("Claude\u2019s answer could not be read.") }
         } finally {
-            c.disconnect()
+            if (!kept) c.disconnect()
         }
     }
 
@@ -88,64 +101,89 @@ class Claude(private val key: String, private val model: String) {
             else -> "Claude refused the request (HTTP $status)" + (message?.let { ": ${it.take(200)}" } ?: ".")
         }
 
-        private const val RULES = """You turn a spoken brain dump into tasks for a to-do list. The user message holds the words as a speech recogniser heard them: expect missing punctuation, filler words, false starts and misheard names.
+        private const val RULES = """You keep a to-do list for someone who is talking. Each message holds the list so far, one task to a line under its number, and the words said now, as a speech recogniser heard them: expect missing punctuation, filler words, false starts and misheard names. Answer only with the changes these words make to the list. The answer is waited for, so keep it as short as it can be.
 
-- Make one task for each separate thing to do. Things that are parts of one bigger thing are one task with subtasks. Never invent a task or a subtask that was not said.
-- The speaker sees the list while talking and changes it by voice: "make that friday", "actually at ten", "add eggs to the store one", "take the dentist off", "call it groceries instead", "that one's urgent", "split those up". Do what is asked to the task it is about ("that" and "it" mean the one last talked about) and give the list as it then stands. An instruction about the list is never a task. The last thing said wins; what was taken back is gone.
-- The message may open with the list so far, corrected by hand, where #name is a project, @name a label and p1 to p3 a priority. Give every task of it again just as it is, with its date, time and subtasks in their fields, except for what the words after it change or add.
-- Keep the tasks in the order they were first said.
-- when: first of all, copy the words that say when this task is to be done, exactly as spoken: "tomorrow", "friday at 5", "every monday", "by the end of the month". Look for them anywhere in what was said about the task, before or after its items. A day said for the whole belongs to the task, not to one of its parts. Empty only when nothing was said about when.
+A change has "task": the number of the task on the list it is about, or 0 for a new task.
+- New task (0): give its title and the fields that were said. One change for each separate thing to do. Things that are parts of one bigger thing are one task with subtasks. Never invent a task or a subtask that was not said.
+- Change to a task on the list: give only the fields that change. All others, its subtasks too, stay as they are without being named. To clear a field give "" (or 4 for priority, -1 for remind_minutes_before).
+- "remove": true takes the task off the list. Only when the speaker clearly takes that task back ("never mind the dentist", "scratch that").
+- A task the words do not touch is not mentioned.
+
+How to read the words:
+- They carry on from what was said before, often in the middle of a sentence. A few words alone belong to the task last talked about, usually the last one touched: "tomorrow" gives it that day, "at ten" that time, "and also bagels" adds a subtask to it, "actually make that friday" moves it. They are not a new task.
+- The speaker sees the list and changes it by voice: "add eggs to the store one", "call it groceries instead", "that one's urgent", "move the rent to thursday". An instruction about the list is never a task. The last thing said wins.
+- The words may stop in the middle of a sentence, as the speaker is still talking: take what is clear so far, and leave out an unfinished last word or thought rather than guess at it.
+- If they change nothing, answer with no changes.
+
+The fields:
+- when: first of all, copy the words that say when this task is to be done, exactly as spoken: "tomorrow", "friday at 5", "every monday", "by the end of the month". Look for them anywhere in what was said about the task, before or after its items. A day said for the whole belongs to the task, not to one of its parts.
 - title: short, starting with a verb where that is natural, in the speaker's language. Leave out what the other fields hold (dates, times, priority, project, subtasks).
-- subtasks: the parts of a task that has two or more of them, each a short title of its own; otherwise empty. The test: would ticking all of them off finish one bigger thing the speaker has in mind? Then that bigger thing is the task and they are its subtasks. It holds for anything: steps of a job, things to buy, pack or bring, rooms to clean, people to contact about one matter, topics for one meeting, parts of a project, things to do in one place or on one trip.
+- add_subtasks: the parts of a task that has two or more of them, each a short title of its own. The test: would ticking all of them off finish one bigger thing the speaker has in mind? Then that bigger thing is the task and they are its subtasks. It holds for anything: steps of a job, things to buy, pack or bring, rooms to clean, people to contact about one matter, topics for one meeting, parts of a project, things to do in one place or on one trip.
   - Signs of it: a goal followed by how ("get the car ready for winter, so change the oil, check the tires and get new wipers"); a list after a verb ("email Sam, Priya and Lee about the offsite"); words like "for that I need to", "which means", "first, then, after that", "and also while I'm there".
   - Name the task for the goal or the place as it was said. If only the parts were said and they plainly belong together, give the whole a short plain name, like "Clean the house" or "Buy groceries".
-  - An item added later in the talk goes under the task it belongs to.
+  - An item added later goes under the task it belongs to, with only the new item in add_subtasks.
   - Not subtasks: things that merely come one after another, share a day or a kind ("call the dentist and pay the rent" is two tasks), and a part with its own day or time, which is a task of its own. One thing alone is just a task: "buy milk".
   - "Go to the store tomorrow and buy milk, eggs and bread" is the task "Go to the store", when "tomorrow", with tomorrow's date and the subtasks "Milk", "Eggs" and "Bread". "Finish the garage this weekend, sweep it, hang the shelves and take the old paint to the dump" is the task "Finish the garage", when "this weekend", with the subtasks "Sweep", "Hang the shelves" and "Take the old paint to the dump".
-- notes: only details that do not fit the title; otherwise empty.
-- date: the day in "when", YYYY-MM-DD, looked up in the calendar below. Always fill it in when "when" names a day; empty when it does not. A time without a day means the next time that hour comes.
-- time: HH:MM on the 24-hour clock, or empty. Read a bare hour as the likely one: "at 5" for a call is 17:00.
-- repeat: for something repeating, in English as "every day", "every weekday", "every monday", "every 2 weeks", "every month"; otherwise empty.
-- deadline: YYYY-MM-DD, only when it was said to be due by, or no later than, a day; otherwise empty.
-- remind_minutes_before: only when a reminder was asked for, 0 for at the time itself; otherwise -1.
-- priority: 1 is urgent, 2 high, 3 medium; 4 unless importance was said.
-- project and labels: exact names from the lists below, only when the speaker named them or clearly meant them; otherwise empty.
+- remove_subtasks: subtasks of the task to take off, as they stand on the list.
+- notes: only details that do not fit the title.
+- date: the day in "when", YYYY-MM-DD, looked up in the calendar below. Always give it when "when" names a day. A time without a day means the next time that hour comes.
+- time: HH:MM on the 24-hour clock. Read a bare hour as the likely one: "at 5" for a call is 17:00.
+- repeat: for something repeating, in English as "every day", "every weekday", "every monday", "every 2 weeks", "every month".
+- deadline: YYYY-MM-DD, only when it was said to be due by, or no later than, a day.
+- remind_minutes_before: only when a reminder was asked for, 0 for at the time itself.
+- priority: 1 is urgent, 2 high, 3 medium. Only when importance was said.
+- project and labels: exact names from the lists below, only when the speaker named them or clearly meant them."""
 
-If the words hold nothing to do, return no tasks."""
+        /** The [words] as they are sent, after the [list] they change and the end of what was said [before] them. */
+        fun about(list: List<Said>, before: String, words: String): String {
+            val out = StringBuilder(if (list.isEmpty()) "The list is empty.\n" else "The list:\n")
+            list.forEachIndexed { i, s ->
+                val o = JSONObject()
+                for (k in s.source.keys()) {
+                    val v = s.source.get(k)
+                    if (v == JSONObject.NULL || v == "" || (v is JSONArray && v.length() == 0) || (k == "priority" && v == 4) || (k == "remind_minutes_before" && v == -1)) continue
+                    o.put(k, v)
+                }
+                out.append(i + 1).append(": ").append(o).append('\n')
+            }
+            if (before.isNotBlank()) out.append("\nSaid before, already on the list:\n").append(before.split(' ').takeLast(60).joinToString(" ")).append('\n')
+            return out.append("\nSaid now:\n").append(words).toString()
+        }
 
-        /** The [words] as they are sent: after the [list] they are about, when there is one. */
-        fun about(list: List<Said>, words: String): String = if (list.isEmpty()) words else
-            "The list so far, corrected by hand:\n" + list.joinToString("\n") { s ->
-                "- " + s.line + (if (s.notes.isEmpty()) "" else " (notes: ${s.notes})") + s.subs.joinToString("") { "\n  - $it" }
-            } + "\n\nSaid after that:\n" + words
-
-        fun request(model: String, words: String, today: LocalDate, now: String, projects: List<String>, labels: List<String>): JSONObject {
+        fun request(model: String, words: String, today: LocalDate, now: String, projects: List<String>, labels: List<String>, quick: Boolean = false): JSONObject {
             // Counting weekdays is where a date goes wrong, so they are written out.
             val calendar = (0L..20L).joinToString("\n") {
                 val d = today.plusDays(it)
                 "$d ${d.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}" + when (it) { 0L -> " (today)"; 1L -> " (tomorrow)"; else -> "" }
             }
-            val system = RULES + "\n\nIt is $now now.\n\nCalendar:\n$calendar\n\nProjects: ${JSONArray(projects)}\nLabels: ${JSONArray(labels)}"
+            // What stays the same from one question to the next comes first and is kept ready by the API; the clock does not.
+            val steady = RULES + "\n\nCalendar:\n$calendar\n\nProjects: ${JSONArray(projects)}\nLabels: ${JSONArray(labels)}"
             fun type(t: String) = JSONObject().put("type", t)
+            fun words() = type("array").put("items", type("string"))
+            val system = JSONArray()
+                .put(type("text").put("text", steady).put("cache_control", type("ephemeral")))
+                .put(type("text").put("text", "It is $now now."))
             val fields = JSONObject()
-                // First, so that the words are found before a date is made of them.
-                .put("when", type("string")).put("title", type("string")).put("notes", type("string")).put("subtasks", type("array").put("items", type("string"))).put("date", type("string")).put("time", type("string"))
-                .put("repeat", type("string")).put("deadline", type("string")).put("remind_minutes_before", type("integer"))
-                .put("priority", type("integer").put("enum", JSONArray(listOf(1, 2, 3, 4))))
-                .put("project", type("string")).put("labels", type("array").put("items", type("string")))
-            val task = type("object").put("properties", fields).put("required", JSONArray(fields.keys().asSequence().toList())).put("additionalProperties", false)
-            val schema = type("object").put("properties", JSONObject().put("tasks", type("array").put("items", task)))
-                .put("required", JSONArray(listOf("tasks"))).put("additionalProperties", false)
+                .put("task", type("integer")).put("remove", type("boolean"))
+                // Ahead of the date, so that the words are found before a date is made of them.
+                .put("when", type("string")).put("title", type("string")).put("add_subtasks", words()).put("remove_subtasks", words())
+                .put("date", type("string")).put("time", type("string")).put("repeat", type("string")).put("deadline", type("string"))
+                .put("remind_minutes_before", type("integer")).put("priority", type("integer").put("enum", JSONArray(listOf(1, 2, 3, 4))))
+                .put("project", type("string")).put("labels", words()).put("notes", type("string"))
+            val change = type("object").put("properties", fields).put("required", JSONArray(listOf("task"))).put("additionalProperties", false)
+            val schema = type("object").put("properties", JSONObject().put("changes", type("array").put("items", change)))
+                .put("required", JSONArray(listOf("changes"))).put("additionalProperties", false)
             return JSONObject()
                 .put("model", model)
                 .put("max_tokens", 16_000)
                 .put("system", system)
                 .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", words)))
-                .put("output_config", JSONObject().put("effort", "medium").put("format", JSONObject().put("type", "json_schema").put("schema", schema)))
+                .apply { if (quick) put("thinking", type("disabled")) }
+                .put("output_config", JSONObject().put("effort", if (quick) "low" else "medium").put("format", JSONObject().put("type", "json_schema").put("schema", schema)))
         }
 
-        /** The tasks in an [answer] of the Messages API. */
-        fun read(answer: JSONObject, today: LocalDate, projects: List<String>, labels: List<String>): List<Said> {
+        /** The changes in an [answer] of the Messages API. */
+        fun changes(answer: JSONObject): JSONArray {
             when (answer.str("stop_reason")) {
                 "end_turn" -> {}
                 "refusal" -> throw ClaudeException("Claude declined to read this.")
@@ -155,8 +193,41 @@ If the words hold nothing to do, return no tasks."""
             val content = answer.optJSONArray("content") ?: JSONArray()
             // Its thinking may come first, as blocks of another type.
             val text = (0 until content.length()).mapNotNull { content.optJSONObject(it) }.filter { it.str("type") == "text" }.joinToString("") { it.optString("text") }
-            val tasks = try { JSONObject(text).getJSONArray("tasks") } catch (e: Exception) { throw ClaudeException("Claude\u2019s answer could not be read.") }
-            return (0 until tasks.length()).mapNotNull { i -> tasks.optJSONObject(i)?.let { said(it, today, projects, labels) } }
+            return try { JSONObject(text).getJSONArray("changes") } catch (e: Exception) { throw ClaudeException("Claude\u2019s answer could not be read.") }
+        }
+
+        private fun texts(a: JSONArray?): List<String> = (0 until (a?.length() ?: 0)).map { a!!.optString(it).replace(Regex("\\s+"), " ").trim() }.filter { it.isNotEmpty() }
+
+        /** The [list] with the [changes] made: a task or sub-task goes only when a change says so. */
+        fun apply(list: List<Said>, changes: JSONArray, today: LocalDate, projects: List<String>, labels: List<String>): List<Said> {
+            val out: MutableList<Said?> = list.toMutableList()
+            for (i in 0 until changes.length()) {
+                val c = changes.optJSONObject(i) ?: continue
+                val at = c.optInt("task", 0) - 1
+                val old = if (at in list.indices) out[at] else null
+                // About a task that is not there.
+                if (old == null && at >= 0) continue
+                if (c.optBoolean("remove")) {
+                    if (old != null) out[at] = null
+                    continue
+                }
+                val o = JSONObject(old?.source?.toString() ?: "{}")
+                // Said anew when, without a day or time made of it: what stood before does not answer for it.
+                val spoken = c.str("when")?.trim().orEmpty()
+                if (spoken.isNotEmpty() && !spoken.equals(o.optString("when"), true) && listOf("date", "time", "repeat", "deadline").none { c.str(it) != null }) {
+                    for (k in listOf("date", "time", "repeat")) o.remove(k)
+                }
+                for (k in listOf("when", "title", "date", "time", "repeat", "deadline", "remind_minutes_before", "priority", "project", "labels", "notes")) {
+                    // A task keeps a name.
+                    if (c.has(k) && !c.isNull(k) && !(k == "title" && c.optString(k).isBlank())) o.put(k, c.get(k))
+                }
+                val gone = texts(c.optJSONArray("remove_subtasks")).map { it.lowercase() }
+                val subs = texts(o.optJSONArray("subtasks")).filter { it.lowercase() !in gone } + texts(c.optJSONArray("add_subtasks"))
+                o.put("subtasks", JSONArray(subs.distinctBy { it.lowercase() }))
+                val new = said(o, today, projects, labels) ?: continue
+                if (old != null) out[at] = new else out.add(new)
+            }
+            return out.filterNotNull()
         }
 
         private fun date(s: String?): LocalDate? = s?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
@@ -198,9 +269,7 @@ If the words hold nothing to do, return no tasks."""
             for (i in 0 until named.length()) labels.firstOrNull { it.equals(named.optString(i).trim(), true) }?.let { l -> if (tag(l).isNotEmpty()) words.add("@" + tag(l)) }
             val priority = o.optInt("priority", 4)
             if (priority in 1..3) words.add("p$priority")
-            val steps = o.optJSONArray("subtasks") ?: JSONArray()
-            val subs = (0 until steps.length()).map { steps.optString(it).replace(Regex("\\s+"), " ").trim() }.filter { it.isNotEmpty() }
-            return Said(title, (listOf(title) + words.distinct()).joinToString(" "), o.optString("notes").trim(), subs, words.distinct())
+            return Said(title, (listOf(title) + words.distinct()).joinToString(" "), o.optString("notes").trim(), texts(o.optJSONArray("subtasks")), words.distinct(), o)
         }
     }
 }

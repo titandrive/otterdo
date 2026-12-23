@@ -73,6 +73,30 @@
                 android:includeFontPadding="false"
                 android:textColor="@color/mauve"
                 android:textSize="17sp" />
+
+            <TextView
+                android:id="@+id/discard"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:background="?android:attr/selectableItemBackground"
+                android:fontFamily="@font/jetbrains_mono"
+                android:gravity="center"
+                android:paddingHorizontal="12dp"
+                android:text="@string/discard_confirm"
+                android:textColor="@color/red"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/close"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="-8dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/close"
+                android:padding="10dp"
+                android:src="@drawable/ic_x"
+                android:tint="@color/subtext1" />
         </LinearLayout>
 
         <ScrollView

@@ -13,25 +13,75 @@ import android.speech.SpeechRecognizer
 import android.util.Log
 import java.util.Locale
 
-/** What has been heard: phrases that are settled, and the one still being spoken. */
+/**
+ * What has been heard: phrases that are settled, and the one still being spoken. A recogniser that
+ * listens on through a pause may begin its text again after it, saying nothing: "go to the store",
+ * then "and", "and bagels". What stood before is then kept as a stretch of its own ([stretches]).
+ */
 class Heard {
-    private val settled = StringBuilder()
+    private val settled = ArrayList<String>()
+    /** Of the phrase being spoken: what the recogniser has let go of. */
+    private val stretches = ArrayList<String>()
     private var going = ""
+    private var last = 0L
 
-    fun partial(words: String) {
-        if (words.isNotBlank()) going = words.trim()
+    private fun split(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotEmpty() }
+
+    /** Whether [words] tell the whole phrase again, the [stretches] and all. */
+    private fun whole(words: String): Boolean {
+        if (stretches.isEmpty()) return false
+        val w = split(words)
+        val first = split(stretches[0])
+        if (w.size * 10 < stretches.sumOf { split(it).size } * 7) return false
+        val opening = w.take(first.size + 2).toSet()
+        return first.count { it in opening } * 10 >= first.size * 6
+    }
+
+    /** Whether [words] begin anew rather than carry on, or mend, what is [going]; [gap] ms after it. */
+    private fun anew(words: String, gap: Long): Boolean {
+        val a = split(going)
+        val b = split(words)
+        if (a.isEmpty() || b.isEmpty()) return false
+        // Mending changes a word or two; it does not take half of the phrase away.
+        if (a.size >= 3 && b.size * 2 <= a.size) return true
+        return gap > 700 && a[0] != b[0] && a.none { it in b }
+    }
+
+    /** The phrase so far, at [now] ms. True when it began anew. */
+    fun partial(words: String, now: Long): Boolean {
+        val w = words.trim()
+        if (w.isEmpty()) return false
+        val gap = now - last
+        last = now
+        if (whole(w)) stretches.clear()
+        else if (anew(w, gap)) {
+            stretches.add(going)
+            going = w
+            return true
+        }
+        going = w
+        return false
     }
 
     /** The phrase ended as [words]; without any, what was last heard of it stands, so nothing said is lost. */
     fun settle(words: String?) {
-        val w = words?.trim().orEmpty().ifEmpty { going }
+        val w = words?.trim().orEmpty()
+        if (w.isNotEmpty()) {
+            if (whole(w)) stretches.clear()
+            // Only its last words, told as if they were all.
+            else if (anew(w, 0)) stretches.add(going)
+            going = w
+        }
+        settled.addAll(stretches)
+        if (going.isNotEmpty()) settled.add(going)
+        stretches.clear()
         going = ""
-        if (w.isEmpty()) return
-        if (settled.isNotEmpty()) settled.append(' ')
-        settled.append(w)
     }
 
-    val text: String get() = if (going.isEmpty()) settled.toString() else if (settled.isEmpty()) going else "$settled $going"
+    /** What will not change any more: all but the stretch being spoken. */
+    val firm: String get() = (settled + stretches).joinToString(" ")
+
+    val text: String get() = (settled + stretches + going).filter { it.isNotEmpty() }.joinToString(" ")
 }
 
 /**
@@ -59,6 +109,9 @@ class Listener(
     private var failures = 0
     private val again = Runnable { listen() }
     private val giveUp = Runnable { done() }
+
+    /** [Heard.firm]. */
+    val firm: String get() = heard.firm
 
     fun start() {
         heard = Heard()
@@ -102,7 +155,7 @@ class Listener(
         main.removeCallbacks(again)
         if (!running) return done()
         recognizer?.stopListening()
-        main.postDelayed(giveUp, 1_500)
+        main.postDelayed(giveUp, 800)
     }
 
     private fun done() {
@@ -151,7 +204,8 @@ class Listener(
         val w = words(partialResults)?.takeIf { it.isNotBlank() } ?: return
         lastHeard = SystemClock.elapsedRealtime()
         failures = 0
-        heard.partial(w)
+        // Not what was said, only that it happened.
+        if (heard.partial(w, lastHeard)) Log.i(TAG, "ramble: the recogniser began anew; earlier words kept")
         onText(heard.text)
     }
 

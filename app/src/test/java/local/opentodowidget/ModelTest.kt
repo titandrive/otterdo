@@ -696,8 +696,24 @@ class ModelTest {
         assertEquals("Go to the store tomorrow", left.line)
         assertEquals("Tomorrow", said("""{"when":"tomorrow","title":"Tomorrow"}""")!!.title)
         assertEquals(listOf("tomorrow"), shop.tiles().map { shop.line.substring(it.start, it.end) })
-        assertEquals("words", Claude.about(emptyList(), "words"))
-        assertEquals("The list so far, corrected by hand:\n- Go to the store tomorrow\n  - Milk\n  - Eggs\n\nSaid after that:\nmake that friday", Claude.about(listOf(shop), "make that friday"))
+        assertEquals("The list is empty.\n\nSaid now:\nwords", Claude.about(emptyList(), "", "words"))
+        val told = Claude.about(listOf(shop), "go to the store", "make that friday")
+        assertTrue(told.contains("\n1: {") && told.contains("\"Milk\"") && told.contains("on the list:\ngo to the store\n") && told.endsWith("Said now:\nmake that friday"))
+
+        // Changes to the list: only what they name.
+        fun change(list: List<Said>, json: String) = Claude.apply(list, org.json.JSONArray(json), today, listOf("Home Lab"), emptyList())
+        var list = change(emptyList(), """[{"task":0,"title":"Go to the store","add_subtasks":["Milk","Eggs"]},{"task":0,"title":"Call mom","when":"friday","date":"2026-12-25"}]""")
+        list = change(list, """[{"task":1,"when":"tomorrow","date":"2026-12-23"}]""")
+        assertEquals(listOf("Go to the store tomorrow", "Call mom 25 Dec"), list.map { it.line })
+        assertEquals(listOf("Milk", "Eggs"), list[0].subs)
+        list = change(list, """[{"task":1,"add_subtasks":["Bagels","milk"],"remove_subtasks":["eggs"]},{"task":2,"time":"10:00"}]""")
+        assertEquals(listOf("Milk", "Bagels"), list[0].subs)
+        assertEquals("Call mom 25 Dec 10:00", list[1].line)
+        // Moved to a day nothing was made of: the old one does not stand.
+        assertEquals("Call mom next week", change(list, """[{"task":2,"when":"next week"}]""")[1].line)
+        // Nothing said, nothing of it there, and a task taken back.
+        assertEquals(list.map { it.line }, change(list, """[{"task":9,"title":"x"},{"task":1,"title":""}]""").map { it.line })
+        assertEquals(listOf("Call mom 25 Dec 10:00"), change(list, """[{"task":1,"remove":true}]""").map { it.line })
         // Waiting under a task that waits too, then under the one the server made of it.
         val milk = Add.parse(Add("s", "Milk", "", "2026-12-22", "12:00", "Milk", JSONObject(), 2, Add.ID + "k", "p").toJson())!!
         assertEquals("add:k", milk.task().parentId)
@@ -711,26 +727,41 @@ class ModelTest {
         fun answer(stop: String, text: String) = JSONObject().put("stop_reason", stop).put(
             "content", org.json.JSONArray().put(JSONObject().put("type", "thinking").put("thinking", "")).put(JSONObject().put("type", "text").put("text", text)),
         )
-        assertEquals(listOf("A", "B"), Claude.read(answer("end_turn", """{"tasks":[{"title":"A"},{"title":"B"}]}"""), today, emptyList(), emptyList()).map { it.title })
-        for (bad in listOf(answer("refusal", ""), answer("max_tokens", """{"tasks":["""), answer("end_turn", "hello"))) {
-            assertTrue(runCatching { Claude.read(bad, today, emptyList(), emptyList()) }.exceptionOrNull() is ClaudeException)
+        assertEquals(2, Claude.changes(answer("end_turn", """{"changes":[{"task":0},{"task":1}]}""")).length())
+        for (bad in listOf(answer("refusal", ""), answer("max_tokens", """{"changes":["""), answer("end_turn", "hello"))) {
+            assertTrue(runCatching { Claude.changes(bad) }.exceptionOrNull() is ClaudeException)
         }
 
-        val system = Claude.request("m", "words", today, "21:40", listOf("Home Lab"), emptyList()).getString("system")
+        val system = Claude.request("m", "words", today, "21:40", listOf("Home Lab"), emptyList()).getJSONArray("system").getJSONObject(0).getString("text")
         assertTrue(system.contains("2026-12-22 Tuesday (today)") && system.contains("2026-12-28 Monday") && system.contains("Home Lab"))
     }
 
     @Test
     fun nothingHeardIsLost() {
-        val h = Heard()
-        h.partial("call bob")
-        h.partial("call bob tomorrow")
+        fun heard(vararg said: Pair<String, Long>) = Heard().apply { said.forEach { partial(it.first, it.second) } }
+        val h = heard("call bob" to 0, "call bob tomorrow" to 200)
         assertEquals("call bob tomorrow", h.text)
         h.settle("Call Bob tomorrow")
-        h.partial("buy milk")
+        h.partial("buy milk", 5_000)
         // Cut off before it was settled.
         h.settle(null)
         h.settle(null)
         assertEquals("Call Bob tomorrow buy milk", h.text)
+
+        // The recogniser begins again after a pause, within one phrase.
+        val store = arrayOf("go to the store" to 0L, "go to the store and buy milk eggs and bread" to 900L)
+        val more = heard(*store, "and" to 3_000, "and also" to 3_200, "and also bagels" to 3_400)
+        assertEquals("go to the store and buy milk eggs and bread and also bagels", more.text)
+        // It ends with the last words alone, or with all of them: neither lost nor said twice.
+        more.settle("and also bagels")
+        assertEquals("go to the store and buy milk eggs and bread and also bagels", more.text)
+        val all = heard(*store, "and also bagels" to 3_400).apply { settle("Go to the store and buy milk, eggs and bread and also bagels") }
+        assertEquals("Go to the store and buy milk, eggs and bread and also bagels", all.text)
+        // The same start, but another errand.
+        assertEquals("go to the store and buy milk eggs and bread go to the bank", heard(*store, "go" to 3_000, "go to the bank" to 3_500).text)
+        assertEquals("bagels milk", heard("bagels" to 0, "milk" to 2_000).text)
+        // A word heard better is not said twice.
+        assertEquals("call mom on friday", heard("call mum" to 0, "call mom on friday" to 300).text)
+        assertEquals("by the way", heard("buy" to 0, "by the way" to 200).text)
     }
 }
