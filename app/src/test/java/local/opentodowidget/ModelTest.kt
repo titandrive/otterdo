@@ -784,6 +784,11 @@ class ModelTest {
         assertEquals("Call mom 25 Dec 10:00", list[1].line)
         // Moved to a day nothing was made of: the old one does not stand.
         assertEquals("Call mom next week", change(list, """[{"task":2,"when":"next week"}]""")[1].line)
+        // A sub-task that gets a time of its own becomes a task, and the one it was under keeps its time.
+        val gas = change(emptyList(), """[{"task":0,"title":"Go to the store","time":"09:00","add_subtasks":["Buy gas"]}]""")
+        val apart = change(gas, """[{"task":1,"remove_subtasks":["Buy gas"]},{"task":0,"title":"Buy gas","when":"at 11am","time":"11:00"}]""")
+        assertEquals(listOf("Go to the store 09:00", "Buy gas 11:00"), apart.map { it.line })
+        assertTrue(apart.all { it.subs.isEmpty() })
         // Nothing said, nothing of it there, and a task taken back.
         assertEquals(list.map { it.line }, change(list, """[{"task":9,"title":"x"},{"task":1,"title":""}]""").map { it.line })
         assertEquals(listOf("Call mom 25 Dec 10:00"), change(list, """[{"task":1,"remove":true}]""").map { it.line })
