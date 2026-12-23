@@ -674,4 +674,44 @@ class ModelTest {
         // One from a reminder, or from before ticks were held.
         assertFalse(Pending("a", null, false, 1_000).held(1_000))
     }
+
+    @Test
+    fun whatIsSaidBecomesQuickAddLines() {
+        val today = LocalDate.of(2026, 12, 22)
+        fun said(json: String) = Claude.said(JSONObject(json), today, listOf("Home Lab", "R&D / Misc"), listOf("errand"))
+        assertEquals(
+            "Call Bob tomorrow 17:00 remind me 30 min before #HomeLab @errand p2",
+            said("""{"title":" Call  Bob","notes":"","date":"2026-12-23","time":"17:00","repeat":"","deadline":"","remind_minutes_before":30,"priority":2,"project":"home lab","labels":["Errand","nope"]}""")!!.line,
+        )
+        assertEquals("Water plants every monday 09:00", said("""{"title":"Water plants","date":"","time":"09:00","repeat":"every Monday","remind_minutes_before":-1,"priority":4,"project":"","labels":[]}""")!!.line)
+        assertEquals("Taxes 5 Jan 2027 deadline 31 Dec #RDMisc", said("""{"title":"Taxes","date":"2027-01-05","deadline":"2026-12-31","project":"R&D / Misc"}""")!!.line)
+        // Not in the shape asked for: left out.
+        assertEquals("Buy milk", said("""{"title":"Buy milk","date":"soon","time":"5pm","repeat":"often","priority":9,"project":"Other"}""")!!.line)
+        assertNull(said("""{"title":"  "}"""))
+
+        fun answer(stop: String, text: String) = JSONObject().put("stop_reason", stop).put(
+            "content", org.json.JSONArray().put(JSONObject().put("type", "thinking").put("thinking", "")).put(JSONObject().put("type", "text").put("text", text)),
+        )
+        assertEquals(listOf("A", "B"), Claude.read(answer("end_turn", """{"tasks":[{"title":"A"},{"title":"B"}]}"""), today, emptyList(), emptyList()).map { it.title })
+        for (bad in listOf(answer("refusal", ""), answer("max_tokens", """{"tasks":["""), answer("end_turn", "hello"))) {
+            assertTrue(runCatching { Claude.read(bad, today, emptyList(), emptyList()) }.exceptionOrNull() is ClaudeException)
+        }
+
+        val system = Claude.request("m", "words", today, "21:40", listOf("Home Lab"), emptyList()).getString("system")
+        assertTrue(system.contains("2026-12-22 Tuesday (today)") && system.contains("2026-12-28 Monday") && system.contains("Home Lab"))
+    }
+
+    @Test
+    fun nothingHeardIsLost() {
+        val h = Heard()
+        h.partial("call bob")
+        h.partial("call bob tomorrow")
+        assertEquals("call bob tomorrow", h.text)
+        h.settle("Call Bob tomorrow")
+        h.partial("buy milk")
+        // Cut off before it was settled.
+        h.settle(null)
+        h.settle(null)
+        assertEquals("Call Bob tomorrow buy milk", h.text)
+    }
 }

@@ -99,6 +99,15 @@
             </FrameLayout>
 
             <ImageView
+                android:id="@+id/ramble"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:contentDescription="@string/ramble"
+                android:padding="12dp"
+                android:src="@drawable/ic_mic"
+                android:tint="@color/mauve" />
+
+            <ImageView
                 android:id="@+id/add"
                 android:layout_width="48dp"
                 android:layout_height="48dp"

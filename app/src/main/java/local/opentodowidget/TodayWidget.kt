@@ -108,6 +108,7 @@ class TodayWidget : AppWidgetProvider() {
                 v.paint(context, R.id.refresh_busy, "setIndeterminateTintList", R.color.mauve)
                 v.tint(context, R.id.open, R.color.mauve)
                 v.tint(context, R.id.add, R.color.mauve)
+                v.tint(context, R.id.ramble, R.color.mauve)
                 v.textColor(context, R.id.empty, R.color.subtext1)
 
                 // One adapter per widget: the data Uri makes the intents distinct.
@@ -144,6 +145,10 @@ class TodayWidget : AppWidgetProvider() {
                 v.setOnClickPendingIntent(
                     R.id.add,
                     if (prefs.configured) PendingIntent.getActivity(context, 3, Intent(context, AddActivity::class.java), immutable) else settings,
+                )
+                v.setOnClickPendingIntent(
+                    R.id.ramble,
+                    if (prefs.configured) PendingIntent.getActivity(context, 6, Intent(context, RambleActivity::class.java), immutable) else settings,
                 )
                 v.setOnClickPendingIntent(R.id.refresh, RowAction.refresh(context))
                 // Live updates refresh by themselves: no button for it.

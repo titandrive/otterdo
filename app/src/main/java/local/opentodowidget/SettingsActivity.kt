@@ -216,6 +216,19 @@ class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         Theme.apply(this)
         super.onCreate(savedInstanceState)
+        // The launcher opens this inside its own home task, where a password manager's pop-up over a
+        // text field brings down the whole of Android ("Can't change activity type once set", seen on
+        // Samsung's Android 17). So the page is shown from a task of its own, and the launcher gets its answer now.
+        if (intent.action == AppWidgetManager.ACTION_APPWIDGET_CONFIGURE) {
+            val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+            setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
+            startActivity(
+                Intent(this, SettingsActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            )
+            finish()
+            return
+        }
         prefs = Prefs(this)
         themeLight.value = Skin.parse(prefs.themeLight)
         themeDark.value = Skin.parse(prefs.themeDark)
@@ -455,6 +468,8 @@ class SettingsActivity : ComponentActivity() {
                         prefs.addTo = it
                     }
 
+                    RambleCard()
+
                     SectionCard("Dates", R.drawable.ic_cal) {
                         val days = listOf(1, 2, 3, 4, 5, 6, 7)
                         val name = { d: Int -> java.time.DayOfWeek.of(d).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).take(2) }
@@ -473,6 +488,74 @@ class SettingsActivity : ComponentActivity() {
 
                     Spacer(Modifier.height(8.dp))
                 }
+            }
+        }
+    }
+
+    /** Ramble's card: the Anthropic key, checked before it is kept, and the model. */
+    @Composable
+    private fun RambleCard() {
+        var saved by remember { mutableStateOf(prefs.claudeKey != null) }
+        var key by remember { mutableStateOf("") }
+        var checking by remember { mutableStateOf(false) }
+        var problem by remember { mutableStateOf<String?>(null) }
+        var model by remember { mutableStateOf(prefs.claudeModel) }
+        var picking by remember { mutableStateOf(false) }
+        val name = { m: String -> Claude.MODELS.first { it.first == m }.second }
+        SectionCard("Ramble", R.drawable.ic_mic) {
+            if (saved) {
+                SettingLabel("Claude is set up", "The microphone on the widget turns what you say into tasks. The words and your project and label names go to Anthropic")
+                NavRow(title = name(model), subtitle = "Model") { picking = true }
+                QuietButton("Remove API key") {
+                    prefs.claudeKey = null
+                    saved = false
+                }
+            } else {
+                Text(
+                    "Talk, and Claude turns it into tasks for you to check. Needs an API key from platform.claude.com, paid per use. It is stored encrypted on this phone and sent only to Anthropic.",
+                    style = MaterialTheme.typography.bodySmall, color = noteColor(),
+                )
+                Spacer(Modifier.height(4.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Field(key, { key = it }, "Anthropic API key", KeyboardType.Password, secret = true)
+                    problem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                    PrimaryButton("Save key", busy = checking) {
+                        val typed = key.trim()
+                        // Only what can go in a header.
+                        if (typed.isEmpty() || typed.any { it.code !in 33..126 }) problem = "Enter an API key."
+                        else {
+                            checking = true
+                            problem = null
+                            io.execute {
+                                val wrong = try {
+                                    Claude(typed, prefs.claudeModel).check()
+                                    null
+                                } catch (e: ClaudeException) {
+                                    e.message
+                                } catch (e: IOException) {
+                                    "Can\u2019t reach Anthropic to check the key."
+                                }
+                                if (wrong == null) prefs.claudeKey = typed
+                                runOnUiThread {
+                                    checking = false
+                                    problem = wrong
+                                    if (wrong == null) {
+                                        saved = true
+                                        key = ""
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (picking) PickerSheet(
+                title = "Model", options = Claude.MODELS.map { it.first }, selected = model, name = name,
+                detail = { if (it == Claude.DEFAULT) "Fastest and cheapest" else null }, onDismiss = { picking = false },
+            ) {
+                picking = false
+                model = it
+                prefs.claudeModel = it
             }
         }
     }
