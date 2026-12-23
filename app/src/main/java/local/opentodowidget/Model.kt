@@ -442,7 +442,9 @@ class Snapshot(
                 }
                 return true
             }
-            val dated = all.mapNotNull { o -> Task.parseOpen(o)?.let { if (inInbox(o)) it.copy(inbox = true) else it } }
+            // One day of a habit, open apart from it (ticked and taken back), is a task of its own that only names its series.
+            fun ofHabit(o: JSONObject) = o.str("series_id")?.let { byId[it] }?.optBoolean("habit", false) == true
+            val dated = all.mapNotNull { o -> Task.parseOpen(o)?.let { it.copy(inbox = inInbox(o), habit = it.habit || ofHabit(o)) } }
                 .filter { it.inbox || it.due != null || it.deadline != null || (it.start != null && it.start != "someday") || it.parentId != null }
             val ids = dated.mapTo(HashSet()) { it.id }
             val counts = HashMap<String, Int>()

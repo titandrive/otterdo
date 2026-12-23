@@ -288,10 +288,10 @@ class TaskActivity : SheetActivity() {
             setOnClickListener { projectSheet() }
         }
         where.addView(
-            if (project == null) glyph(R.drawable.ic_inbox, R.color.mauve, 5f) else glyph(R.drawable.ic_hash, Palette.nearest(project.color), 5.5f),
+            if (project == null) glyph(if (task?.habit == true) R.drawable.ic_habit else R.drawable.ic_inbox, R.color.mauve, 5f) else glyph(R.drawable.ic_hash, Palette.nearest(project.color), 5.5f),
             LinearLayout.LayoutParams(px(24f), px(24f)),
         )
-        where.addView(text(project?.name ?: getString(R.string.inbox), R.color.subtext1, 16f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(5f) })
+        where.addView(text(project?.name ?: getString(if (task?.habit == true) R.string.habit else R.string.inbox), R.color.subtext1, 16f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(5f) })
         where.addView(glyph(R.drawable.ic_chevron_right, R.color.subtext1), LinearLayout.LayoutParams(px(22f), px(22f)))
         head.addView(where, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
         head.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))

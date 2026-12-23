@@ -279,6 +279,16 @@ class ModelTest {
         assertEquals(spec, ViewSpec.parse(spec.toJson().toString()))
         assertEquals(ViewSpec(), ViewSpec.parse("nonsense"))
 
+        // A day of a habit that was ticked and taken back stands apart from it, and is a habit all the same.
+        val apart = snapshot(
+            task("read", "due" to due("2026-12-21"), "recurrence" to "every day", "habit" to true),
+            task("read-today", "due" to due("2026-12-20"), "series_id" to "read"),
+            task("bins", "due" to due("2026-12-21"), "recurrence" to "every day"),
+            task("bins-today", "due" to due("2026-12-20"), "series_id" to "bins"),
+        )
+        assertEquals(mapOf("read-today" to true, "bins-today" to false), apart.rows(ViewSpec(), today, noon, zone, null).associate { it.id to it.habit })
+        assertEquals(listOf("bins-today"), rows(apart, ViewSpec(hideHabits = true)))
+
         // Habits are left out where a widget hides them, also from the cache; the choice is kept.
         val h = snapshot(task("run", "due" to due("2026-12-20"), "recurrence" to "every day", "habit" to true), task("bins", "due" to due("2026-12-20"), "recurrence" to "every day"))
         val hiding = ViewSpec(hideHabits = true)
