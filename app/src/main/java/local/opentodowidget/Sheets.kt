@@ -282,7 +282,7 @@ class MenuActivity : SheetActivity() {
 
         rule()
         row(0, 0, getString(R.string.menu_open, Lists.name(this, spec.kind))) { OpenTodo.open(this, spec.path); finish() }
-        row(0, 0, getString(R.string.menu_refresh)) { TodayWidget.refresh(this); finish() }
+        if (!Prefs(this).live) row(0, 0, getString(R.string.menu_refresh)) { TodayWidget.refresh(this); finish() }
         row(0, 0, getString(R.string.menu_settings)) {
             startActivity(Intent(this, SettingsActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget))
             finish()

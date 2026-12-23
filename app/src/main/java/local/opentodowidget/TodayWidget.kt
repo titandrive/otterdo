@@ -147,6 +147,8 @@ class TodayWidget : AppWidgetProvider() {
                     R.id.refresh,
                     PendingIntent.getBroadcast(context, 4, Intent(context, TodayWidget::class.java).setAction(ACTION_REFRESH), immutable),
                 )
+                // Live updates refresh by themselves: no button for it.
+                v.setViewVisibility(R.id.refresh, if (prefs.live) View.GONE else View.VISIBLE)
                 v.setViewVisibility(R.id.refresh_icon, if (Sync.busy) View.GONE else View.VISIBLE)
                 v.setViewVisibility(R.id.refresh_busy, if (Sync.busy) View.VISIBLE else View.GONE)
                 // A refresh that failed turns the button red; the reason is in the app.

@@ -392,7 +392,7 @@ class SettingsActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.bodySmall, color = noteColor(),
                                 modifier = Modifier.padding(top = 8.dp),
                             )
-                            QuietButton(if (refreshing) "Refreshing…" else getString(R.string.refresh_now), enabled = !refreshing) {
+                            if (check != LIVE) QuietButton(if (refreshing) "Refreshing…" else getString(R.string.refresh_now), enabled = !refreshing) {
                                 refreshing = true
                                 io.execute {
                                     Sync.run(this@SettingsActivity)
