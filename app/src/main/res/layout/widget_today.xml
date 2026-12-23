@@ -118,10 +118,12 @@
                 android:tint="@color/mauve" />
         </LinearLayout>
 
+        <!-- Drawn up into the empty foot of the header, whose boxes are taller than what is in them. -->
         <ListView
             android:id="@+id/list"
             android:layout_width="match_parent"
             android:layout_height="0dp"
+            android:layout_marginTop="-6dp"
             android:layout_weight="1"
             android:divider="@null"
             android:dividerHeight="0dp"

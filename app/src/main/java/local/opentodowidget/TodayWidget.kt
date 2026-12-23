@@ -231,7 +231,7 @@ class RowsFactory(private val context: Context, private val widget: Int) : Remot
 
     override fun getViewAt(position: Int): RemoteViews = when (val r = rows.getOrNull(position)) {
         is Row -> RowViews.build(context, r, today)
-        is String -> RowViews.heading(context, r, today)
+        is String -> RowViews.heading(context, r, today, first = position == 0)
         else -> loadingView
     }
 }
@@ -239,8 +239,11 @@ class RowsFactory(private val context: Context, private val widget: Int) : Remot
 /** One task as a row of the list. */
 object RowViews {
     /** The heading of a [Row.group] in Upcoming: Overdue, or the day as "Dec 22 · Today · Tuesday". */
-    fun heading(context: Context, group: String, today: LocalDate): RemoteViews {
+    fun heading(context: Context, group: String, today: LocalDate, first: Boolean = false): RemoteViews {
         val v = RemoteViews(context.packageName, R.layout.widget_heading)
+        // The space over a heading sets it off from the day before; the first has the header over it.
+        val d = context.resources.displayMetrics.density
+        v.setViewPadding(R.id.heading_text, (16 * d).toInt(), if (first) 0 else (12 * d).toInt(), (13.2f * d).toInt(), (5 * d).toInt())
         v.setTextViewText(R.id.heading_text, if (group == Row.OVERDUE) context.getString(R.string.overdue) else Dates.heading(context, group, today))
         v.textColor(context, R.id.heading_text, if (group == Row.OVERDUE) R.color.red else R.color.subtext1)
         v.ink(context, R.id.divider, "setBackgroundColor", R.color.divider)
