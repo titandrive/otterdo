@@ -857,4 +857,20 @@ class ModelTest {
         assertEquals("call mom on friday", heard("call mum" to 0, "call mom on friday" to 300).text)
         assertEquals("by the way", heard("buy" to 0, "by the way" to 200).text)
     }
+
+    @Test fun aSubTaskKnowsTheTasksItIsUnderThoughTheyAreInNoList() {
+        val s = snapshot(
+            task("trip", "project_id" to "p"),
+            task("bag", "project_id" to "p", "parent_id" to "trip"),
+            task("socks", "project_id" to "p", "parent_id" to "bag", "due" to due("2026-12-20")),
+            task("alone", "project_id" to "p"),
+        )
+        assertEquals(listOf("trip", "bag"), s.above(s.task("socks")!!).map { it.id })
+        assertEquals(emptyList<String>(), s.above(s.task("trip")!!).map { it.id })
+        assertNull(s.task("alone"))
+        assertEquals(listOf("socks"), ids(s))
+        // Each other's parent: it ends.
+        val loop = snapshot(task("a", "parent_id" to "b"), task("b", "parent_id" to "a"))
+        assertEquals(listOf("b"), loop.above(loop.task("a")!!).map { it.id })
+    }
 }

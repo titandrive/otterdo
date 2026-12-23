@@ -207,7 +207,22 @@ class TaskActivity : SheetActivity() {
     private fun openSub(sub: String) {
         if (below || Store.snapshot(this)?.task(sub) == null) return
         below = true
-        startActivity(Intent(this, TaskActivity::class.java).putExtra(ID, sub).putExtra(NESTED, true))
+        @Suppress("DEPRECATION")
+        startActivityForResult(Intent(this, TaskActivity::class.java).putExtra(ID, sub).putExtra(NESTED, true), 0)
+    }
+
+    /** To the pane of [up], a task this one is under: the one below this if it is that, else in place of this. */
+    private fun goUp(up: String) {
+        val to = Intent().putExtra(ID, up)
+        if (intent.getBooleanExtra(NESTED, false)) setResult(RESULT_OK, to)
+        else startActivity(to.setClass(this, TaskActivity::class.java))
+        finish()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val up = data?.getStringExtra(ID)?.takeIf { resultCode == RESULT_OK } ?: return
+        if (task != null && up != id) goUp(up)
     }
 
     override fun onDestroy() {
@@ -324,9 +339,25 @@ class TaskActivity : SheetActivity() {
             if (project == null) glyph(if (task?.habit == true) R.drawable.ic_habit else R.drawable.ic_inbox, R.color.mauve, 5f) else glyph(R.drawable.ic_hash, Palette.nearest(project.color), 5.5f),
             LinearLayout.LayoutParams(px(24f), px(24f)),
         )
-        where.addView(text(project?.name ?: getString(if (task?.habit == true) R.string.habit else R.string.inbox), R.color.subtext1, 16f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(5f) })
+        val above = snapshot?.above(t).orEmpty()
+        where.addView(text(project?.name ?: getString(if (task?.habit == true) R.string.habit else R.string.inbox), R.color.subtext1, 16f).apply { if (above.isNotEmpty()) maxWidth = px(130f) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(5f) })
         where.addView(glyph(R.drawable.ic_chevron_right, R.color.subtext1), LinearLayout.LayoutParams(px(22f), px(22f)))
         head.addView(where, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
+        // The tasks it is under, each a way back to it; they share the room there is.
+        if (above.isNotEmpty()) {
+            where.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+            val room = resources.displayMetrics.widthPixels - where.measuredWidth - px(20f + 80f)
+            for (a in above) {
+                val crumb = LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    contentDescription = "Back to ${a.title}"
+                    setOnClickListener { goUp(a.id) }
+                }
+                crumb.addView(text(a.title, R.color.subtext1, 16f).apply { maxWidth = maxOf(px(24f), room / above.size - px(26f)) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(4f) })
+                crumb.addView(glyph(R.drawable.ic_chevron_right, R.color.subtext1), LinearLayout.LayoutParams(px(22f), px(22f)))
+                head.addView(crumb, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
+            }
+        }
         head.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
         head.addView(glyph(R.drawable.ic_external, R.color.subtext1, 8f).apply {
             contentDescription = getString(R.string.open_opentodo)

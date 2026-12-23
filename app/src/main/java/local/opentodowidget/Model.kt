@@ -329,6 +329,18 @@ class Snapshot(
     /** The open task [id], whatever list it is in. */
     fun task(id: String): Task? = tasks.firstOrNull { it.id == id }
 
+    /** The open tasks [task] is a sub-task of, the outermost first. */
+    fun above(task: Task): List<Task> {
+        val out = ArrayList<Task>()
+        var next = task.parentId?.let { task(it) }
+        // Not for ever with tasks that are each other's parent.
+        while (next != null && next.id != task.id && out.none { it.id == next?.id }) {
+            out.add(0, next)
+            next = next.parentId?.let { task(it) }
+        }
+        return out
+    }
+
     private fun row(t: Task, local: Due?, overdue: Boolean) = Row(
         id = t.id, title = t.title, priority = t.priority, date = local?.date, time = local?.time, overdue = overdue,
         recurring = t.recurring, occurrence = t.due?.date, deadline = t.deadline,
@@ -463,7 +475,7 @@ class Snapshot(
 
         /**
          * From the server's answers: keeps the open tasks that have a due date, a deadline or a start
-         * date, and those in the Inbox, and counts their reminders that are neither deleted nor dismissed.
+         * date, those in the Inbox, sub-tasks and their parents, and counts their reminders that are neither deleted nor dismissed.
          *
          * The Inbox is decided here, while every task is at hand (web/src/lib/inbox.ts): open, without
          * a project or a schedule (a due date, a start, Someday, a time sector), and no parent that has
@@ -486,8 +498,10 @@ class Snapshot(
             }
             // One day of a habit, open apart from it (ticked and taken back), is a task of its own that only names its series.
             fun ofHabit(o: JSONObject) = o.str("series_id")?.let { byId[it] }?.optBoolean("habit", false) == true
+            // The parents of open sub-tasks too, whatever they lack: a sub-task's pane names them and goes back to them.
+            val parents = all.mapNotNullTo(HashSet()) { o -> Task.parseOpen(o)?.parentId }
             val dated = all.mapNotNull { o -> Task.parseOpen(o)?.let { it.copy(inbox = inInbox(o), habit = it.habit || ofHabit(o)) } }
-                .filter { it.inbox || it.due != null || it.deadline != null || (it.start != null && it.start != "someday") || it.parentId != null }
+                .filter { it.inbox || it.due != null || it.deadline != null || (it.start != null && it.start != "someday") || it.parentId != null || it.id in parents }
             val ids = dated.mapTo(HashSet()) { it.id }
             val counts = HashMap<String, Int>()
             val open = all.mapNotNull { o -> Task.parseOpen(o) }.associateBy { it.id }
