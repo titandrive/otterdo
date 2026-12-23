@@ -215,6 +215,30 @@ class ModelTest {
     }
 
     @Test
+    fun subTasksStandUnderTheirParent() {
+        val s = snapshot(
+            task("milk", "parent_id" to "shop", "position" to 1.0),
+            task("oat", "parent_id" to "milk", "position" to 1.0),
+            task("call", "position" to 2.0),
+            task("shop", "position" to 3.0),
+            task("eggs", "parent_id" to "shop", "position" to 4.0),
+            task("x", "parent_id" to "y", "position" to 5.0),
+            task("y", "parent_id" to "x", "position" to 6.0),
+            task("trip", "due" to due("2026-12-21"), "project_id" to "p"),
+            task("pack", "due" to due("2026-12-21"), "parent_id" to "trip", "priority" to 1, "project_id" to "p"),
+            task("fly", "due" to due("2026-12-22"), "parent_id" to "trip", "project_id" to "p"),
+            projects = JSONArray().put(JSONObject().put("id", "p").put("name", "P")),
+        )
+        fun shape(kind: String, hidden: Set<String> = emptySet()) = s.rows(ViewSpec(kind), today, noon, zone, null, hidden).map { it.id to it.depth }
+        assertEquals(listOf("call" to 0, "shop" to 0, "milk" to 1, "oat" to 2, "eggs" to 1, "x" to 0, "y" to 1), shape(ViewSpec.INBOX))
+        // Without its parent in the list, a sub-task is a row like any other.
+        assertEquals(listOf("milk" to 0, "oat" to 1, "call" to 0, "eggs" to 0), shape(ViewSpec.INBOX, setOf("shop", "x", "y")))
+        // Due another day than its parent, it stays under its own day.
+        assertEquals(listOf("trip" to 0, "pack" to 1, "fly" to 0), shape(ViewSpec.UPCOMING))
+        assertTrue(s.rows(ViewSpec(ViewSpec.UPCOMING), today, noon, zone, null)[1].sameProject)
+    }
+
+    @Test
     fun inboxHoldsTheUnplacedAndFollowsParents() {
         val s = snapshot(
             task("b", "position" to 2.0),
@@ -230,10 +254,10 @@ class ModelTest {
             task("someday", "start" to "someday"),
             projects = JSONArray().put(JSONObject().put("id", "p").put("name", "P")),
         )
-        assertEquals(listOf("a", "b", "child-of-a", "deadline-only"), rows(s, ViewSpec(ViewSpec.INBOX)))
+        assertEquals(listOf("a", "child-of-a", "b", "deadline-only"), rows(s, ViewSpec(ViewSpec.INBOX)))
         // The cache keeps the answer, and a ticked project does not empty the Inbox.
         val again = Snapshot.parse(s.toJson().toString())!!
-        assertEquals(listOf("a", "b", "child-of-a", "deadline-only"), rows(again, ViewSpec(ViewSpec.INBOX, projects = setOf("p"))))
+        assertEquals(listOf("a", "child-of-a", "b", "deadline-only"), rows(again, ViewSpec(ViewSpec.INBOX, projects = setOf("p"))))
         assertEquals("a", again.task("a")?.id)
     }
 

@@ -284,6 +284,14 @@ object RowViews {
         // A task that is not on the server yet says so where its labels would be.
         v.setTextViewText(R.id.labels, if (r.waiting) context.getString(R.string.row_waiting) else r.labels.joinToString(" ") { "@" + it.name })
 
+        // A sub-task is set in under its parent; with nothing to say but the title, it is one low line.
+        val d = context.resources.displayMetrics.density
+        val bare = r.sameProject && label == null && r.reminders == 0 && r.labels.isEmpty() && !r.waiting
+        v.setViewPadding(R.id.line, (minOf(r.depth, 3) * 28 * d).toInt(), 0, 0, 0)
+        v.setViewPadding(R.id.open, 0, ((if (bare) 9f else 5.3f) * d).toInt(), (13.2f * d).toInt(), ((if (bare) 9f else 4.1f) * d).toInt())
+        v.setViewVisibility(R.id.details, if (bare) View.GONE else View.VISIBLE)
+        v.setViewVisibility(R.id.project, if (r.sameProject) View.GONE else View.VISIBLE)
+        v.setViewVisibility(R.id.project_icon, if (r.sameProject) View.GONE else View.VISIBLE)
         if (r.project == null) {
             v.setTextViewText(R.id.project, context.getString(R.string.inbox))
             v.setImageViewResource(R.id.project_icon, R.drawable.ic_inbox)

@@ -207,6 +207,10 @@ data class Row(
     val group: String? = null,
     /** Ticked a moment ago: crossed out, and its ring takes that back. */
     val done: Boolean = false,
+    /** How far it is set in: under the task above it that it is a sub-task of, or 0. */
+    val depth: Int = 0,
+    /** A sub-task in its parent's project, which need not be named again. */
+    val sameProject: Boolean = false,
 ) {
     companion object {
         const val OVERDUE = "overdue"
@@ -246,11 +250,33 @@ class Snapshot(
             .filter { me == null || it.assigneeId == null || it.assigneeId == me }
             .filter { it.projectId == null || projects[it.projectId]?.archived != true }
             .filter { spec.keeps(it) }
-        return when (spec.kind) {
+        return nested(when (spec.kind) {
             ViewSpec.UPCOMING -> agenda(mine.toList(), today, now, zone)
             ViewSpec.INBOX -> mine.filter { it.inbox }.sortedWith(compareBy({ it.position }, { it.id })).map { row(it, null, false) }.toList()
             else -> today(mine, today, now, zone)
+        })
+    }
+
+    /**
+     * [rows] with each sub-task right under its parent and set in, when the parent is in the list
+     * too and under the same heading; one listed without its parent stays where it is.
+     */
+    private fun nested(rows: List<Row>): List<Row> {
+        val parents = tasks.associate { it.id to it.parentId }
+        val at = rows.associateBy { it.id }
+        fun above(r: Row): Row? = parents[r.id]?.let { at[it] }?.takeIf { it.group == r.group && it.id != r.id }
+        val under = rows.filter { above(it) != null }.groupBy { above(it)!!.id }
+        if (under.isEmpty()) return rows
+        val out = LinkedHashMap<String, Row>()
+        fun put(r: Row, depth: Int) {
+            if (r.id in out) return
+            out[r.id] = if (depth == 0) r else r.copy(depth = depth, sameProject = above(r)?.project?.id == r.project?.id)
+            for (c in under[r.id].orEmpty()) put(c, depth + 1)
         }
+        for (r in rows) if (above(r) == null) put(r, 0)
+        // Tasks that are each other's parent: listed all the same.
+        for (r in rows) put(r, 0)
+        return out.values.toList()
     }
 
     /** The open task [id], whatever list it is in. */
