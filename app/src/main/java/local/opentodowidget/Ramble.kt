@@ -80,6 +80,7 @@ class RambleActivity : SheetActivity() {
     private lateinit var status: TextView
     private lateinit var foot: LinearLayout
     private lateinit var discard: View
+    private lateinit var undo: View
 
     private var step = Step.NOTE
     private var words = ""
@@ -138,8 +139,10 @@ class RambleActivity : SheetActivity() {
         foot = findViewById(R.id.foot)
         mic = findViewById(R.id.mic)
         discard = findViewById(R.id.discard)
-        discard.setOnClickListener { Haptics.click(this); finish() }
-        findViewById<View>(R.id.close).setOnClickListener { Haptics.click(this); close() }
+        undo = findViewById(R.id.undo)
+        undo.setOnClickListener { Haptics.click(this); takeBack() }
+        discard.setOnClickListener { Haptics.click(this); startOver() }
+        findViewById<View>(R.id.close).setOnClickListener { Haptics.click(this); finish() }
         root.setOnClickListener { leave() }
         drag(findViewById(R.id.handle), sheet, down = {
             leave()
@@ -194,7 +197,7 @@ class RambleActivity : SheetActivity() {
     override fun onDestroy() {
         listener?.close()
         parser?.close()
-        main.removeCallbacks(glance)
+        main.removeCallbacksAndMessages(null)
         io.shutdown()
         liveIo.shutdown()
         super.onDestroy()
@@ -220,7 +223,12 @@ class RambleActivity : SheetActivity() {
         body.removeAllViews()
         foot.removeAllViews()
         status.visibility = View.GONE
-        discard.visibility = if (to != Step.NOTE && (words.isNotBlank() || base.isNotEmpty())) View.VISIBLE else View.GONE
+        // Moved on: what was discarded stays so.
+        if (to != Step.LISTEN && to != Step.NOTE) {
+            gone = null
+            main.removeCallbacks(forget)
+        }
+        offer()
     }
 
     private fun say(message: String?) {
@@ -415,7 +423,7 @@ class RambleActivity : SheetActivity() {
     private fun listenFoot() {
         foot.removeAllViews()
         button("Review tasks", true) { finishListening() }
-        discard.visibility = View.VISIBLE
+        offer()
     }
 
     /** Listens; what was already said stays in front of what comes. */
@@ -442,8 +450,9 @@ class RambleActivity : SheetActivity() {
             this,
             onText = { w ->
                 if (step == Step.LISTEN && w.isNotBlank()) {
-                    if (words.isBlank()) listenFoot()
+                    val first = words.isBlank()
                     words = joined(w)
+                    if (first) listenFoot()
                     firms.add(bare(joined(listener?.firm.orEmpty())))
                     keep()
                     heard()
@@ -607,9 +616,7 @@ class RambleActivity : SheetActivity() {
         entries.forEach { it.read() }
         button("Keep talking", false) {
             // As it stands now, with what was changed by hand.
-            val boxes = projects.values.map { it.name }
-            val tags = labels.map { it.name }
-            base = entries.filter { it.line.text.isNotBlank() }.mapNotNull { Claude.said(source(it), LocalDate.now(), boxes, tags) }
+            base = standing()
             words = ""
             afresh()
             entries.clear()
@@ -618,6 +625,13 @@ class RambleActivity : SheetActivity() {
         }
         button("", true) { addAll() }
         count()
+    }
+
+    /** The list in the review as it now stands, with what was changed by hand. */
+    private fun standing(): List<Said> {
+        val boxes = projects.values.map { it.name }
+        val tags = labels.map { it.name }
+        return entries.filter { it.line.text.isNotBlank() }.mapNotNull { Claude.said(source(it), LocalDate.now(), boxes, tags) }
     }
 
     /** An entry as it now stands, in the fields Claude knows. */
@@ -761,7 +775,7 @@ class RambleActivity : SheetActivity() {
 
     // ---- Leaving ----------------------------------------------------------------------------
 
-    /** Closes the pane; with something said, only when that is told to go. */
+    /** Back, a swipe down or a tap outside: first out of listening, to what there is, then out of the pane. */
     private fun leave() {
         val said = field?.text?.toString() ?: words
         if ((said.isBlank() && base.isEmpty()) || step == Step.NOTE) return finish()
@@ -774,21 +788,63 @@ class RambleActivity : SheetActivity() {
             awaiting = null
             return showWords()
         }
-        close()
+        finish()
     }
 
-    /** Closes the pane: at once with nothing said, else once that is told to go. */
-    private fun close() {
-        val said = field?.text?.toString() ?: words
-        if ((said.isBlank() && base.isEmpty()) || step == Step.NOTE) return finish()
-        val held = (0 until foot.childCount).map { foot.getChildAt(it) }
-        if (held.any { it.tag == "leave" }) return
-        foot.removeAllViews()
-        button("Discard", false) { finish() }
-        button("Keep", true) {
-            foot.removeAllViews()
-            held.forEach { foot.addView(it) }
-        }
-        foot.getChildAt(0).tag = "leave"
+    /** What [startOver] threw away, for as long as it can be had back. */
+    private class Gone(val step: Step, val words: String, val base: List<Said>, val kept: List<Said>, val consumed: String, val formed: Pair<String, List<Said>>?, val firms: Set<String>)
+
+    private var gone: Gone? = null
+    private val forget = Runnable {
+        gone = null
+        offer()
+    }
+
+    /** In the heading: Undo right after a Discard, else Discard when there is something to throw away. */
+    private fun offer() {
+        val some = step != Step.NOTE && (words.isNotBlank() || base.isNotEmpty())
+        undo.visibility = if (gone != null) View.VISIBLE else View.GONE
+        discard.visibility = if (gone == null && some) View.VISIBLE else View.GONE
+    }
+
+    /** Throws away all that was said and made of it, and listens anew; [takeBack] undoes it for a moment. */
+    private fun startOver() {
+        listener?.close()
+        hideKeyboard()
+        asked++
+        awaiting = null
+        val list = if (step == Step.REVIEW) standing() else base
+        gone = Gone(step, field?.text?.toString() ?: words, list, kept, consumed, formed, firms.toSet())
+        entries.clear()
+        base = emptyList()
+        words = ""
+        afresh()
+        main.removeCallbacks(forget)
+        main.postDelayed(forget, UNDO_MS)
+        begin()
+    }
+
+    /** Back to where Discard was tapped; what was said since goes. */
+    private fun takeBack() {
+        val g = gone ?: return
+        gone = null
+        main.removeCallbacks(forget)
+        listener?.close()
+        asked++
+        awaiting = null
+        base = g.base
+        afresh()
+        // The list in the review had all the words in it.
+        words = if (g.step == Step.REVIEW) "" else g.words
+        if (g.step == Step.REVIEW) return review(base)
+        kept = g.kept
+        consumed = g.consumed
+        formed = g.formed
+        firms.addAll(g.firms)
+        if (g.step == Step.LISTEN) begin() else showWords()
+    }
+
+    private companion object {
+        const val UNDO_MS = 5_000L
     }
 }
