@@ -445,6 +445,18 @@ class ModelTest {
     }
 
     @Test
+    fun aDescriptionInPlainWords() {
+        assertEquals("", Notes.plain(" \n "))
+        assertEquals("Call 2 * 3 * 4 snake_case_name", Notes.plain("Call 2 * 3 * 4 snake_case_name"))
+        assertEquals(
+            "Plan\n\nSee the site and code\n• one\n  • two\n☐ open\n☑ done\nquoted",
+            Notes.plain("## Plan\r\n\r\n\r\n\r\nSee [the site](https://example.com/a) and `code`\n- one\n  * two\n- [ ] open\n- [x] done\n> quoted\n\n---\n"),
+        )
+        assertEquals("Plan", Notes.firstLine("Plan\n\nmore"))
+        assertEquals("", Notes.firstLine(""))
+    }
+
+    @Test
     fun remindersToShowAndTheNextToWakeFor() {
         val hour = 3_600_000L
         val now = 1_000 * hour
@@ -452,7 +464,7 @@ class ModelTest {
             JSONObject().put("id", id).put("task_id", task).put("fire_at", at ?: JSONObject.NULL).apply { more.forEach { put(it.first, it.second) } }
         val s = Snapshot.fromServer(
             now,
-            JSONArray().put(task("a", "due" to due("2026-12-20"))).put(task("undated")).put(task("done", "completed_at" to 5)),
+            JSONArray().put(task("a", "due" to due("2026-12-20"), "description" to "Bring **the** form\n\nand a pen")).put(task("undated")).put(task("done", "completed_at" to 5)),
             JSONArray(), JSONArray(),
             JSONArray()
                 .put(reminder("r-late", "a", now - hour))
@@ -467,6 +479,9 @@ class ModelTest {
         // Live reminders of open tasks, dated or not, soonest first; the cache keeps them.
         assertEquals(listOf("r-late", "r-soon", "r-later"), s.alarms.map { it.id })
         assertEquals("undated", s.alarms.last().title)
+        // With the description, for the notification.
+        assertEquals("Bring the form\n\nand a pen", s.alarms.first().notes)
+        assertEquals("", s.alarms.last().notes)
         val again = Snapshot.parse(s.toJson().toString())!!
         assertEquals(s.alarms, again.alarms)
         assertEquals("renamed", again.replace(again.task("a")!!.copy(title = "renamed")).alarms.first().title)

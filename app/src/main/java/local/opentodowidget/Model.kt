@@ -129,8 +129,34 @@ data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptyS
     }
 }
 
-/** A reminder of the task [taskId] that fires at [fireAt] (unix ms), with the task's name for its notification. */
-data class Alarm(val id: String, val taskId: String, val fireAt: Long, val title: String)
+/** A reminder of the task [taskId] that fires at [fireAt] (unix ms), with the task's name and its description ([Notes.plain]) for its notification. */
+data class Alarm(val id: String, val taskId: String, val fireAt: Long, val title: String, val notes: String = "")
+
+/** A description, which is Markdown, as the plain words of a notification. */
+object Notes {
+    /** More than a notification has room for. */
+    private const val MOST = 2_000
+    private val RULES = listOf(
+        Regex("""!\[([^\]\n]*)\]\([^)\n]*\)""") to "$1",
+        Regex("""\[([^\]\n]+)\]\([^)\n]*\)""") to "$1",
+        Regex("""(?m)^[ \t]*(?:```.*|(?:[-*_][ \t]*){3,})$""") to "",
+        Regex("""(?m)^[ \t]*#{1,6}[ \t]+""") to "",
+        Regex("""(?m)^[ \t]*>[ \t]?""") to "",
+        Regex("""(?m)^([ \t]*)[-*+][ \t]+\[ \][ \t]+""") to "$1☐ ",
+        Regex("""(?m)^([ \t]*)[-*+][ \t]+\[[xX]\][ \t]+""") to "$1☑ ",
+        Regex("""(?m)^([ \t]*)[-*+][ \t]+""") to "$1• ",
+        Regex("""\*\*(\S(?:[^\n]*?\S)?)\*\*""") to "$1",
+        Regex("""~~(\S(?:[^\n]*?\S)?)~~""") to "$1",
+        Regex("""`([^`\n]+)`""") to "$1",
+        Regex("""\n[ \t]*(?:\n[ \t]*)+(?=\n|\S)""") to "\n\n",
+    )
+
+    fun plain(markdown: String): String =
+        RULES.fold(markdown.take(MOST).replace("\r\n", "\n")) { s, (what, with) -> what.replace(s, with) }.trim()
+
+    /** What a closed notification has room for. */
+    fun firstLine(plain: String): String = plain.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+}
 
 /**
  * Which reminders to show now and when to wake next. A reminder is shown once per firing time
@@ -419,7 +445,7 @@ class Snapshot(
         .put("labels", JSONArray(labels.values.map { named(it) }))
         .put("reminders", JSONObject(reminderCounts))
         .put("subs", JSONArray(subs.map { JSONObject().put("id", it.id).put("parent", it.parentId).put("title", it.title).put("priority", it.priority) }))
-        .put("alarms", JSONArray(alarms.map { JSONObject().put("id", it.id).put("task", it.taskId).put("at", it.fireAt).put("title", it.title) }))
+        .put("alarms", JSONArray(alarms.map { JSONObject().put("id", it.id).put("task", it.taskId).put("at", it.fireAt).put("title", it.title).put("notes", it.notes) }))
 
     companion object {
         private fun named(n: Named) = JSONObject().put("id", n.id).put("name", n.name).put("color", n.color ?: JSONObject.NULL).put("archived", n.archived)
@@ -465,6 +491,7 @@ class Snapshot(
             val ids = dated.mapTo(HashSet()) { it.id }
             val counts = HashMap<String, Int>()
             val open = all.mapNotNull { o -> Task.parseOpen(o) }.associateBy { it.id }
+            val notes = HashMap<String, String>()
             val alarms = ArrayList<Alarm>()
             for (i in 0 until reminders.length()) {
                 val r = reminders.optJSONObject(i) ?: continue
@@ -478,7 +505,7 @@ class Snapshot(
                 val of = open[task]
                 // Set when its time had already passed (a task added at 7:30 for 7:00): nothing to remind of.
                 val stale = !r.isNull("created_at") && r.optLong("created_at", 0) >= at
-                if (id != null && of != null && !stale && at > now - 2 * 86_400_000L) alarms.add(Alarm(id, task, at, of.title))
+                if (id != null && of != null && !stale && at > now - 2 * 86_400_000L) alarms.add(Alarm(id, task, at, of.title, notes.getOrPut(task) { Notes.plain(byId[task]?.str("description").orEmpty()) }))
             }
             val subs = all.mapNotNull { o -> Task.parseOpen(o)?.takeIf { it.parentId != null } }
                 .sortedWith(compareBy({ it.position }, { it.id }))
@@ -508,7 +535,7 @@ class Snapshot(
                     o.optJSONArray("alarms")?.let { s ->
                         (0 until s.length()).mapNotNull { i ->
                             val x = s.optJSONObject(i) ?: return@mapNotNull null
-                            Alarm(x.str("id") ?: return@mapNotNull null, x.str("task") ?: return@mapNotNull null, x.optLong("at", 0), x.optString("title"))
+                            Alarm(x.str("id") ?: return@mapNotNull null, x.str("task") ?: return@mapNotNull null, x.optLong("at", 0), x.optString("title"), x.optString("notes"))
                         }
                     }.orEmpty(),
                 )

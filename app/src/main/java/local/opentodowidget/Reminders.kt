@@ -30,7 +30,8 @@ import org.json.JSONObject
  * them, the live connection within a second of a change), so it sets the phone's alarm for the
  * next one itself. Nothing is pushed from anywhere.
  *
- * A notification names the task and when it is due, and has Complete and Schedule; a tap opens
+ * A notification names the task and shows the first line of its description, all of it when opened
+ * up, or without one when the task is due; it has Complete and Schedule; a tap opens
  * the task's pane. It goes away when its task is ticked or its reminder moves or is removed,
  * here or on another device.
  */
@@ -186,12 +187,17 @@ object Reminders {
             dueAt != null && dueAt <= a.fireAt + 60_000 -> app.getString(R.string.notif_due_now)
             else -> QuickText.dueLabel(day, time, today, DateFormat.is24HourFormat(app))
         }
+        // Looked up, so a snoozed one has it too, as it is now.
+        val notes = snapshot.alarms.firstOrNull { it.id == a.id }?.notes ?: a.notes
+        // The description stands where the due date would; one still ahead goes up beside the project.
+        val ahead = text?.takeIf { notes.isNotEmpty() && it != app.getString(R.string.notif_due_now) }
         return Notification.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
             .setColor(app.getColor(R.color.mauve))
             .setContentTitle(a.title)
-            .setContentText(text)
-            .setSubText(where)
+            .setContentText(if (notes.isEmpty()) text else Notes.firstLine(notes))
+            .setStyle(if (notes.isEmpty()) null else Notification.BigTextStyle().bigText(notes))
+            .setSubText(listOfNotNull(where, ahead).joinToString(" · ").ifEmpty { null })
             .setWhen(a.fireAt)
             .setShowWhen(true)
             .setCategory(Notification.CATEGORY_REMINDER)
