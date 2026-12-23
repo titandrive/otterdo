@@ -21,6 +21,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.util.concurrent.Executors
+import java.time.LocalDateTime
 import org.json.JSONObject
 
 /**
@@ -222,6 +223,16 @@ object Edits {
     /** A due date given to a task brings the account's default reminder with it, as in the app. */
     fun path(id: String, patch: JSONObject): String =
         "/tasks/" + java.net.URLEncoder.encode(id, "UTF-8") + if (patch.has("due") && !patch.isNull("due")) "?default_reminder=true" else ""
+
+    /** [day] and [time] on this phone's clock, for a task that had [before]: a time fixed to a zone stays in that zone. */
+    fun due(before: Due?, day: LocalDate, time: LocalTime?, zone: ZoneId): Due {
+        if (before?.tz != null && time != null) try {
+            val z = LocalDateTime.of(day, time).atZone(zone).withZoneSameInstant(ZoneId.of(before.tz))
+            return Due(z.toLocalDate().toString(), "%02d:%02d".format(z.hour, z.minute), before.tz)
+        } catch (e: Exception) {
+        }
+        return Due(day.toString(), time?.let { "%02d:%02d".format(it.hour, it.minute) }, null)
+    }
 
     fun dueJson(d: Due?): Any = if (d == null) JSONObject.NULL else JSONObject().put("date", d.date).apply {
         if (d.time != null) put("time", d.time)

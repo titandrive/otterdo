@@ -28,7 +28,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
@@ -457,17 +456,7 @@ class ScheduleActivity : SheetActivity() {
         val was = before?.local(zone)
         val day = date
         val at = time?.let { "%02d:%02d".format(it.hour, it.minute) }
-        val due = when {
-            day == null -> null
-            // A time fixed to a zone stays in that zone, at the instant chosen on this phone's clock.
-            before?.tz != null && time != null -> try {
-                val z = LocalDateTime.of(day, time).atZone(zone).withZoneSameInstant(ZoneId.of(before.tz))
-                Due(z.toLocalDate().toString(), "%02d:%02d".format(z.hour, z.minute), before.tz)
-            } catch (e: Exception) {
-                Due(day.toString(), at, null)
-            }
-            else -> Due(day.toString(), at, null)
-        }
+        val due = day?.let { Edits.due(before, it, time, zone) }
         val moved = was?.date != day?.toString() || was?.time != at
         val patch = JSONObject()
         if (moved) patch.put("due", Edits.dueJson(due))

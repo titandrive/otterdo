@@ -401,7 +401,7 @@ class LocalParser(context: Context) {
  * The task name field. What the parser recognised is drawn on a rounded tile behind its words, as
  * the reference does: a date's tile hugs the words, the others stand a little wider.
  */
-class QuickLine(context: Context, attrs: AttributeSet) : EditText(context, attrs) {
+class QuickLine(context: Context, attrs: AttributeSet? = null) : EditText(context, attrs) {
     private class Pill(val start: Int, val end: Int, val wide: Boolean)
 
     private var pills: List<Pill> = emptyList()

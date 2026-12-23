@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.InputType
+import android.text.Spanned
 import android.text.TextWatcher
 import android.text.format.DateFormat
 import android.util.TypedValue
@@ -465,6 +466,7 @@ class TaskActivity : SheetActivity() {
 
     /** Has OpenTodo's parser read [typed], as in quick add; [done] gets null if it cannot, and the server reads the line when it is sent. */
     private fun readEntry(typed: String, done: (Parsed?) -> Unit) {
+        if (parser == null) parser = try { LocalParser(this) } catch (e: Exception) { null }
         val p = parser ?: return done(null)
         val snapshot = Store.snapshot(this)
         val setting = LocalParser.setting(this, snapshot?.projects?.values?.filter { !it.archived }.orEmpty(), snapshot?.labels?.values.orEmpty())
@@ -477,7 +479,6 @@ class TaskActivity : SheetActivity() {
 
     /** The field in the list, ready to type in; the comment field makes room for it. */
     private fun openEntry() {
-        if (parser == null) parser = try { LocalParser(this) } catch (e: Exception) { null }
         entry.visibility = View.VISIBLE
         findViewById<View>(R.id.comment_bar).visibility = View.GONE
         render()
@@ -809,7 +810,7 @@ class TaskActivity : SheetActivity() {
 
     // ---- The name and description, on a page of their own -------------------------------------
 
-    private fun field(value: String, hint: String, sp: Float) = EditText(this).apply {
+    private fun field(value: String, hint: String, sp: Float) = QuickLine(this).apply {
         setText(value)
         this.hint = hint
         background = null
@@ -845,7 +846,7 @@ class TaskActivity : SheetActivity() {
         val body = field(description, if (loaded) getString(R.string.task_description) else "Description (needs the server)", 16f).apply { isEnabled = loaded }
         val save = text(getString(R.string.save), R.color.muted, 18f).apply { setPadding(px(16f), px(12f), px(18f), px(12f)) }
         fun changed() = title.text.toString().trim() != t.title || (loaded && body.text.toString().trim() != description.trim())
-        fun ready() = title.text.isNotBlank() && changed()
+        fun savable() = title.text.isNotBlank() && changed()
 
         val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         bar.addView(glyph(R.drawable.ic_back, R.color.text, 12f).apply { setOnClickListener { closeEditor() } }, LinearLayout.LayoutParams(px(48f), px(48f)).apply { marginStart = px(4f) })
@@ -863,24 +864,68 @@ class TaskActivity : SheetActivity() {
         more.addView(body, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(17.5f) })
         page.addView(more, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(14f) })
 
+        // Dates, times and tags typed into the title are read as in quick add ([TitleEdit]). What the
+        // title had before is marked, and the marks move with their words: those are not read.
+        class Old(val words: String)
+        val labels = Store.snapshot(this)?.labels?.values.orEmpty()
+        var ready = false
+        val waiting = ArrayList<() -> Unit>()
+        fun readTitle(done: (Parsed?) -> Unit) {
+            if (!ready) {
+                waiting.add { readTitle(done) }
+                return
+            }
+            val now = title.text
+            val typed = now.toString()
+            if (typed.isBlank() || typed.trim() == t.title) return done(null)
+            val old = now.getSpans(0, now.length, Old::class.java).mapNotNull { o ->
+                val a = now.getSpanStart(o)
+                val b = now.getSpanEnd(o)
+                val whole = b > a && typed.substring(a, b) == o.words && typed.getOrNull(a - 1)?.isLetterOrDigit() != true && typed.getOrNull(b)?.isLetterOrDigit() != true
+                if (whole) a until b else null
+            }
+            readEntry(TitleEdit.mask(typed, old)) { p -> done(p?.let { Parsed(typed, it.title, it.fields, it.tokens) }) }
+        }
+        readEntry(t.title) { p ->
+            for (k in p?.tokens.orEmpty()) {
+                if (k.end > t.title.length || k.end > title.length()) continue
+                val words = t.title.substring(k.start, k.end)
+                if (title.text.substring(k.start, k.end) == words) title.text.setSpan(Old(words), k.start, k.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            ready = true
+            waiting.forEach { it() }
+            waiting.clear()
+        }
+        title.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable) {
+                val typed = s.toString()
+                readTitle { p -> if (title.text.toString() == typed) title.show(p?.let { TitleEdit.tokens(it, labels) }.orEmpty()) }
+            }
+        })
+
         val watch = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable) = save.setTextColor(getColor(if (ready()) R.color.mauve else R.color.muted))
+            override fun afterTextChanged(s: Editable) = save.setTextColor(getColor(if (savable()) R.color.mauve else R.color.muted))
         }
         title.addTextChangedListener(watch)
         body.addTextChangedListener(watch)
         save.setOnClickListener {
-            if (!ready()) return@setOnClickListener
-            val patch = JSONObject()
-            val named = title.text.toString().trim()
-            if (named != t.title) patch.put("title", named)
-            if (loaded && body.text.toString().trim() != description.trim()) {
-                description = body.text.toString().trim()
-                patch.put("description", description)
+            if (!savable()) return@setOnClickListener
+            save.isEnabled = false
+            val typed = title.text.toString()
+            val notesNow = body.text.toString().trim()
+            readTitle { p ->
+                val made = TitleEdit.change(task ?: t, typed, p?.takeIf { it.line == typed }, labels, ZoneId.systemDefault())
+                if (loaded && notesNow != description.trim()) {
+                    description = notesNow
+                    made.patch.put("description", description)
+                }
+                closeEditor()
+                change(made.patch, made.local)
             }
-            closeEditor()
-            change(patch) { it.copy(title = named) }
         }
 
         root.addView(page, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))

@@ -576,4 +576,41 @@ class ModelTest {
         assertEquals("p", Add.parse(add("{}").toJson())!!.task().projectId)
         assertNull(add("{}").plain().task().projectId)
     }
+
+    @Test
+    fun wordsTypedIntoATitleChangeTheTask() {
+        val labels = listOf(Named("l1", "home", null))
+        fun task(due: Due?) = Task("t", "call bob", null, null, 4, due, null, null, null, listOf("l0"), false, null, 0.0)
+        fun read(line: String, fields: String, vararg words: Pair<String, String>) =
+            Parsed(line, "", JSONObject(fields), words.map { (kind, w) -> line.indexOf(w).let { Token(kind, it, it + w.length) } })
+        fun change(t: Task, p: Parsed) = TitleEdit.change(t, p.line, p, labels, zone)
+
+        // A time alone: on the day the task has, else on the day the parser says.
+        val time = read("call bob 1727", """{"due":{"date":"2026-12-20","time":"17:27"}}""", "due" to "1727")
+        val dated = change(task(Due("2026-12-25", null, null)), time)
+        assertEquals("""{"date":"2026-12-25","time":"17:27"}""", dated.patch.getJSONObject("due").toString())
+        assertFalse(dated.patch.has("title"))
+        assertEquals("17:27", dated.local(task(null)).due?.time)
+        assertEquals("2026-12-20", change(task(null), time).patch.getJSONObject("due").getString("date"))
+        for (w in listOf("at 5pm", "9p", "9:30a", "noon")) {
+            val p = read("call bob $w", """{"due":{"date":"2026-12-20","time":"09:00"}}""", "due" to w)
+            assertEquals(w, "2026-12-25", change(task(Due("2026-12-25", "08:00", null)), p).patch.getJSONObject("due").getString("date"))
+        }
+
+        // A day alone keeps the time; the rest goes where it belongs, and what a title cannot set stays in it.
+        val all = change(
+            task(Due("2026-12-20", "08:00", null)),
+            read("call ann friday p1 @home @new remind me", """{"due":{"date":"2026-12-25"},"priority":1,"labels":[{"id":"l1","name":"home"},{"name":"new"}]}""",
+                "due" to "friday", "priority" to "p1", "label" to "@home", "label" to "@new", "reminder" to "remind me"),
+        )
+        assertEquals("call ann @new remind me", all.patch.getString("title"))
+        assertEquals("""{"date":"2026-12-25","time":"08:00"}""", all.patch.getJSONObject("due").toString())
+        assertEquals(1, all.patch.getInt("priority"))
+        assertEquals("""["l0","l1"]""", all.patch.getJSONArray("labels").toString())
+
+        // Nothing but a date is a name; nothing read is a plain rename; old words are masked in place.
+        assertEquals("friday", change(task(null), read("friday", """{"due":{"date":"2026-12-25"}}""", "due" to "friday")).patch.getString("title"))
+        assertEquals("""{"title":"call ann"}""", TitleEdit.change(task(null), "call ann ", null, labels, zone).patch.toString())
+        assertEquals("xxxxxx sync 1727", TitleEdit.mask("Monday sync 1727", listOf(0..5)))
+    }
 }
