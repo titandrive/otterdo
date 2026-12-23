@@ -728,6 +728,7 @@ class ModelTest {
             "content", org.json.JSONArray().put(JSONObject().put("type", "thinking").put("thinking", "")).put(JSONObject().put("type", "text").put("text", text)),
         )
         assertEquals(2, Claude.changes(answer("end_turn", """{"changes":[{"task":0},{"task":1}]}""")).length())
+        assertEquals(1, Claude.changes(answer("end_turn", "```json\n{\"changes\":[{\"task\":1}]}\n```")).length())
         for (bad in listOf(answer("refusal", ""), answer("max_tokens", """{"changes":["""), answer("end_turn", "hello"))) {
             assertTrue(runCatching { Claude.changes(bad) }.exceptionOrNull() is ClaudeException)
         }

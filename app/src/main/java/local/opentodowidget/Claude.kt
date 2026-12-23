@@ -132,7 +132,11 @@ The fields:
 - deadline: YYYY-MM-DD, only when it was said to be due by, or no later than, a day.
 - remind_minutes_before: only when a reminder was asked for, 0 for at the time itself.
 - priority: 1 is urgent, 2 high, 3 medium. Only when importance was said.
-- project and labels: exact names from the lists below, only when the speaker named them or clearly meant them."""
+- project and labels: exact names from the lists below, only when the speaker named them or clearly meant them.
+
+Answer with one line of JSON and nothing else, no code fence and no words around it, naming only the fields that are needed:
+{"changes":[{"task":1,"when":"tomorrow at 5","date":"2026-01-31","time":"17:00"},{"task":0,"title":"Go to the store","add_subtasks":["Milk","Eggs"]},{"task":3,"remove":true}]}
+With nothing to change: {"changes":[]}"""
 
         /** The [words] as they are sent, after the [list] they change and the end of what was said [before] them. */
         fun about(list: List<Said>, before: String, words: String): String {
@@ -159,27 +163,16 @@ The fields:
             // What stays the same from one question to the next comes first and is kept ready by the API; the clock does not.
             val steady = RULES + "\n\nCalendar:\n$calendar\n\nProjects: ${JSONArray(projects)}\nLabels: ${JSONArray(labels)}"
             fun type(t: String) = JSONObject().put("type", t)
-            fun words() = type("array").put("items", type("string"))
             val system = JSONArray()
                 .put(type("text").put("text", steady).put("cache_control", type("ephemeral")))
                 .put(type("text").put("text", "It is $now now."))
-            val fields = JSONObject()
-                .put("task", type("integer")).put("remove", type("boolean"))
-                // Ahead of the date, so that the words are found before a date is made of them.
-                .put("when", type("string")).put("title", type("string")).put("add_subtasks", words()).put("remove_subtasks", words())
-                .put("date", type("string")).put("time", type("string")).put("repeat", type("string")).put("deadline", type("string"))
-                .put("remind_minutes_before", type("integer")).put("priority", type("integer").put("enum", JSONArray(listOf(1, 2, 3, 4))))
-                .put("project", type("string")).put("labels", words()).put("notes", type("string"))
-            val change = type("object").put("properties", fields).put("required", JSONArray(listOf("task"))).put("additionalProperties", false)
-            val schema = type("object").put("properties", JSONObject().put("changes", type("array").put("items", change)))
-                .put("required", JSONArray(listOf("changes"))).put("additionalProperties", false)
             return JSONObject()
                 .put("model", model)
                 .put("max_tokens", 16_000)
                 .put("system", system)
                 .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", words)))
                 .apply { if (quick) put("thinking", type("disabled")) }
-                .put("output_config", JSONObject().put("effort", if (quick) "low" else "medium").put("format", JSONObject().put("type", "json_schema").put("schema", schema)))
+                .put("output_config", JSONObject().put("effort", if (quick) "low" else "medium"))
         }
 
         /** The changes in an [answer] of the Messages API. */
@@ -193,7 +186,8 @@ The fields:
             val content = answer.optJSONArray("content") ?: JSONArray()
             // Its thinking may come first, as blocks of another type.
             val text = (0 until content.length()).mapNotNull { content.optJSONObject(it) }.filter { it.str("type") == "text" }.joinToString("") { it.optString("text") }
-            return try { JSONObject(text).getJSONArray("changes") } catch (e: Exception) { throw ClaudeException("Claude\u2019s answer could not be read.") }
+            // The shape is asked for in words, not enforced: a schema with this many optional fields is refused by the API.
+            return try { JSONObject(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1)).getJSONArray("changes") } catch (e: Exception) { throw ClaudeException("Claude\u2019s answer could not be read.") }
         }
 
         private fun texts(a: JSONArray?): List<String> = (0 until (a?.length() ?: 0)).map { a!!.optString(it).replace(Regex("\\s+"), " ").trim() }.filter { it.isNotEmpty() }
