@@ -789,6 +789,20 @@ class ModelTest {
         val apart = change(gas, """[{"task":1,"remove_subtasks":["Buy gas"]},{"task":0,"title":"Buy gas","when":"at 11am","time":"11:00"}]""")
         assertEquals(listOf("Go to the store 09:00", "Buy gas 11:00"), apart.map { it.line })
         assertTrue(apart.all { it.subs.isEmpty() })
+        // A day said ahead goes on for the tasks after it, a time does not; one said after its task is that task's alone.
+        fun days(heard: String, json: String) = Claude.apply(emptyList(), org.json.JSONArray(json), today, emptyList(), emptyList(), heard).map { it.line }
+        assertEquals(
+            listOf("Get gas 1 Jan 2027 09:00", "Return the books 1 Jan 2027", "Get a haircut 1 Jan 2027 16:00", "Water the garden 29 Dec", "Wash the dog 29 Dec"),
+            days(
+                "next friday get gas at 9 return the books and get a haircut at 4 and on tuesday water the garden and wash the dog",
+                """[{"title":"Get gas","when":"next friday at 9","date":"2026-12-25","time":"09:00"},{"title":"Return the books"},{"title":"Get a haircut","when":"at 4","date":"2026-12-22","time":"16:00"},{"title":"Water the garden","when":"on tuesday","date":"2026-12-29"},{"title":"Wash the dog"}]""",
+            ),
+        )
+        // Next friday is not the one just ahead, whichever Claude took it for; on a tuesday next monday is six days off.
+        assertEquals(java.time.DayOfWeek.entries.map { LocalDate.of(2026, 12, 28).plusDays(it.ordinal.toLong()) }, java.time.DayOfWeek.entries.map { Claude.next(it, today) })
+        assertEquals(LocalDate.of(2027, 1, 4), Claude.next(java.time.DayOfWeek.MONDAY, LocalDate.of(2026, 12, 27)))
+        assertEquals(LocalDate.of(2027, 1, 1), Claude.next(java.time.DayOfWeek.FRIDAY, LocalDate.of(2026, 12, 25)))
+        assertEquals(listOf("Call mom 25 Dec", "Call dad"), days("call mom friday and call dad", """[{"title":"Call mom","when":"friday","date":"2026-12-25"},{"title":"Call dad"}]"""))
         // Nothing said, nothing of it there, and a task taken back.
         assertEquals(list.map { it.line }, change(list, """[{"task":9,"title":"x"},{"task":1,"title":""}]""").map { it.line })
         assertEquals(listOf("Call mom 25 Dec 10:00"), change(list, """[{"task":1,"remove":true}]""").map { it.line })
