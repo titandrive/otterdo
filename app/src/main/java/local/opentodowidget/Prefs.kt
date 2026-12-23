@@ -77,6 +77,34 @@ class Prefs(context: Context) {
         get() = p.getStringSet("shown", null)?.toSet().orEmpty()
         set(v) = p.edit().putStringSet("shown", v).apply()
 
+    /** The theme for light and for dark: a [Skin] as JSON, or empty for this app's own colours. */
+    var themeLight: String
+        get() = p.getString("themeLight", null).orEmpty()
+        set(v) = p.edit().putString("themeLight", v).apply()
+
+    var themeDark: String
+        get() = p.getString("themeDark", null).orEmpty()
+        set(v) = p.edit().putString("themeDark", v).apply()
+
+    /** The theme is the one chosen in OpenTodo ([accountLight], [accountDark]), not one picked here. */
+    var themeFollow: Boolean
+        get() = p.getBoolean("themeFollow", true)
+        set(v) = p.edit().putBoolean("themeFollow", v).apply()
+
+    /** The account's theme for light and for dark as last read, as keys (`user:<id>`, …); empty before a first read. */
+    var accountLight: String
+        get() = p.getString("accountLight", null).orEmpty()
+        set(v) = p.edit().putString("accountLight", v).apply()
+
+    var accountDark: String
+        get() = p.getString("accountDark", null).orEmpty()
+        set(v) = p.edit().putString("accountDark", v).apply()
+
+    /** `system` (as the phone), `light` or `dark`. */
+    var themeMode: String
+        get() = p.getString("themeMode", null)?.takeIf { it == "light" || it == "dark" } ?: "system"
+        set(v) = p.edit().putString("themeMode", v).apply()
+
     /** Reminders snoozed on this phone, as JSON: `[{id, of, task, title, at}]` (see [Reminders.snooze]). */
     var snoozed: String
         get() = p.getString("snoozed", null) ?: "[]"

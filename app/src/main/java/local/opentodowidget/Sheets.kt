@@ -28,6 +28,11 @@ import kotlin.math.roundToInt
 
 /** A card at the bottom of the screen over the dimmed home screen; a tap outside it closes. */
 abstract class SheetActivity : Activity() {
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        Theme.apply(this)
+        super.onCreate(savedInstanceState)
+    }
+
     protected fun sheet(layout: Int) {
         Live.apply(this)
         setContentView(layout)

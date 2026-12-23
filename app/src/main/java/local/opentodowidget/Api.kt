@@ -47,6 +47,24 @@ class Api(server: String, private val token: String) {
         return c
     }
 
+    /** A long answer, read as it arrives: [use] is given the body of `GET [path]`. */
+    fun read(path: String, use: (java.io.Reader) -> Unit) {
+        val c = URL(root + path).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 10_000
+            c.readTimeout = 60_000
+            c.instanceFollowRedirects = false
+            c.setRequestProperty("Authorization", "Bearer $token")
+            c.setRequestProperty("Accept", "application/json")
+            c.setRequestProperty("User-Agent", "OpenTodoWidget/" + BuildInfo.VERSION)
+            val status = c.responseCode
+            if (status != 200) throw ApiException(status, null, "HTTP $status")
+            c.inputStream.bufferedReader().use(use)
+        } finally {
+            c.disconnect()
+        }
+    }
+
     private fun call(method: String, path: String, body: JSONObject?, idempotencyKey: String? = null): JSONObject {
         val c = URL(root + path).openConnection() as HttpURLConnection
         try {

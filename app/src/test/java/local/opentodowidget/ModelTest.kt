@@ -122,7 +122,7 @@ class ModelTest {
         assertEquals(R.color.peach, Palette.nearest("#f97316"))
         assertEquals(R.color.green, Palette.nearest("#22c55e"))
         assertEquals(R.color.blue, Palette.nearest("#3b82f6"))
-        assertEquals(R.color.mauve, Palette.nearest("#8b5cf6"))
+        assertEquals(R.color.violet, Palette.nearest("#8b5cf6"))
         assertEquals(R.color.pink, Palette.nearest("#f5bde6"))
         assertEquals(R.color.blue, Palette.nearest("#8aadf4"))
         assertEquals(R.color.muted, Palette.nearest("#64748b"))
@@ -421,5 +421,123 @@ class ModelTest {
         assertEquals("/tasks/a%2Fb?default_reminder=true", Edits.path("a/b", JSONObject().put("due", JSONObject().put("date", "2026-12-25"))))
         assertEquals("/tasks/a", Edits.path("a", JSONObject().put("due", JSONObject.NULL)))
         assertEquals("/tasks/a", Edits.path("a", JSONObject().put("priority", 1)))
+    }
+
+    @Test
+    fun openTodoThemesBecomeThisAppsColours() {
+        // The themes OpenTodo ships, as its own code derived them (parser/themes.mjs).
+        val shipped = Skin.list(JSONObject(java.io.File("src/main/assets/themes.json").readText()).getJSONArray("themes").toString(), "builtin:")
+        assertEquals(16, shipped.size)
+        assertEquals(listOf("builtin:opentodo-dark", "builtin:opentodo-light"), shipped.take(2).map { it.key })
+        assertEquals(7, shipped.count { !it.dark })
+        for (s in shipped) {
+            val c = Skins.colors(s.tokens)
+            // Every colour this app has takes one of the theme's.
+            assertEquals(s.name, Skins.TOKENS.keys + "divider", c.keys)
+            assertEquals(s.name, 3, Skins.swatch(s.tokens)!!.dots.size)
+            assertEquals(s.name, 0x1f, c.getValue("divider") ushr 24)
+        }
+        val mocha = shipped.first { it.key == "builtin:catppuccin-mocha" }
+        assertEquals("Catppuccin Mocha", mocha.name)
+        assertTrue(mocha.dark)
+        val c = Skins.colors(mocha.tokens)
+        assertEquals(0xff1e1e2e.toInt(), c["base"])
+        assertEquals(0xff181825.toInt(), c["mantle"])
+        assertEquals(0xff313244.toInt(), c["surface0"])
+        assertEquals(0xffcdd6f4.toInt(), c["text"])
+        assertEquals(0xffcba6f7.toInt(), c["mauve"])
+        assertEquals(0xff181825.toInt(), c["on_accent"])
+        // Kept and read back as chosen; a theme edited in OpenTodo takes its new colours, one that is gone stays.
+        assertEquals(mocha, Skin.parse(mocha.toJson().toString()))
+        val edited = mocha.copy(tokens = mocha.tokens + ("surface" to "#000000"))
+        assertEquals(edited, Skin.parse(ThemeStore.refreshed(mocha.toJson().toString(), listOf(edited))))
+        assertEquals(mocha, Skin.parse(ThemeStore.refreshed(mocha.toJson().toString(), emptyList())))
+        assertEquals("", ThemeStore.refreshed("", listOf(edited)))
+        // The theme chosen in OpenTodo, by its key and side.
+        assertEquals(mocha, Skin.parse(ThemeStore.pick(shipped, "builtin:catppuccin-mocha", true)))
+        assertEquals("", ThemeStore.pick(shipped, "builtin:catppuccin-mocha", false))
+        assertEquals("", ThemeStore.pick(shipped, "user:gone", true))
+        assertEquals(null, Skins.rgb("oklch(1 0 0)"))
+        assertEquals(null, Skin.parse("{}"))
+
+        // Chosen as families: a light and a dark variant, as OpenTodo pairs them; Nord and Dracula are dark only.
+        val families = Families.of(shipped)
+        assertEquals(listOf("OpenTodo", "Catppuccin", "Dracula", "Gruvbox", "Nord", "One", "Ros\u00e9 Pine", "Solarized", "Tokyo Night"), families.map { it.name })
+        assertEquals(listOf("Dracula", "Nord"), families.filter { it.light == null }.map { it.name })
+        assertEquals("Dark only", families.first { it.name == "Nord" }.detail)
+        val cat = families.first { it.name == "Catppuccin" }
+        assertEquals("builtin:catppuccin-latte" to "builtin:catppuccin-mocha", cat.light!!.key to cat.dark!!.key)
+        assertEquals("Light and dark", cat.detail)
+        assertTrue(cat.isChosen("builtin:catppuccin-latte", "builtin:catppuccin-mocha"))
+        assertEquals(mocha.key, cat.side(true)!!.key)
+        assertEquals("builtin:nord", families.first { it.name == "Nord" }.side(false)!!.key)
+        // The account's own are paired by name: the same but for the word that says the side.
+        fun mine(id: String, name: String, kind: String) = mocha.copy(key = "user:$id", name = name, kind = kind, family = null)
+        val own = Families.of(listOf(mine("a", "Forest (light)", "light"), mine("b", "Forest Dark", "dark"), mine("c", "Sand", "light"), mine("d", "Ink Night", "dark"), mine("e", "Ink Dark", "dark"), mine("f", "Ink Light", "light")))
+        assertEquals(listOf("Forest", "Sand", "Ink Night", "Ink Dark", "Ink Light"), own.map { it.name })
+        assertEquals("user:a" to "user:b", own[0].light!!.key to own[0].dark!!.key)
+        assertEquals("Light only", own[1].detail)
+        assertEquals("user", own[0].source)
+        // The server's and the account's are never paired with each other.
+        assertEquals(2, Families.of(listOf(mine("a", "Forest Light", "light"), mine("b", "Forest Dark", "dark").copy(key = "instance:b"))).size)
+    }
+
+    @Test
+    fun theColourTableAndroidLaysOverTheApps() {
+        val names = mapOf(3 to "base", 7 to "text", 9 to "mauve")
+        val table = Arsc.table("local.opentodowidget", 0x7f, 5, names, mapOf(3 to 0xff112233.toInt(), 7 to 0xff445566.toInt()), mapOf(9 to 0xffaabbcc.toInt()))
+        val b = java.nio.ByteBuffer.wrap(table).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        fun kind(at: Int) = b.getShort(at).toInt() and 0xffff
+        fun head(at: Int) = b.getShort(at + 2).toInt() and 0xffff
+        fun size(at: Int) = b.getInt(at + 4)
+        // The table: one package, after an empty pool of strings.
+        assertEquals(0x0002, kind(0))
+        assertEquals(table.size, size(0))
+        assertEquals(1, b.getInt(8))
+        assertEquals(0x0001, kind(12))
+        val pkg = 12 + size(12)
+        assertEquals(0x0200, kind(pkg))
+        assertEquals(288, head(pkg))
+        assertEquals(table.size, pkg + size(pkg))
+        assertEquals(0x7f, b.getInt(pkg + 8))
+        assertEquals("local.opentodowidget", (0 until 20).map { b.getChar(pkg + 12 + 2 * it) }.joinToString(""))
+        // Its chunks, in order: type names, entry names, the type's spec, then light and dark values.
+        val chunks = ArrayList<Int>()
+        var at = pkg + 288
+        while (at < table.size) {
+            chunks.add(at)
+            at += size(at)
+        }
+        assertEquals(table.size, at)
+        assertEquals(listOf(0x0001, 0x0001, 0x0202, 0x0201, 0x0201), chunks.map { kind(it) })
+        assertEquals(pkg + b.getInt(pkg + 268), chunks[0])
+        assertEquals(pkg + b.getInt(pkg + 276), chunks[1])
+        assertEquals(5, b.getInt(chunks[0] + 8))
+        assertEquals(3, b.getInt(chunks[1] + 8))
+        assertEquals(10, b.getInt(chunks[2] + 12))
+        for ((chunk, dark, values) in listOf(Triple(chunks[3], false, mapOf(3 to 0xff112233.toInt(), 7 to 0xff445566.toInt())), Triple(chunks[4], true, mapOf(9 to 0xffaabbcc.toInt())))) {
+            assertEquals(5, b.get(chunk + 8).toInt())
+            assertEquals(10, b.getInt(chunk + 12))
+            val start = b.getInt(chunk + 16)
+            assertEquals(84 + 40, start)
+            assertEquals(64, b.getInt(chunk + 20))
+            assertEquals(if (dark) 0x20 else 0, b.get(chunk + 20 + 29).toInt())
+            assertEquals(if (dark) 8 else 0, b.getShort(chunk + 20 + 24).toInt())
+            for (i in 0 until 10) {
+                val offset = b.getInt(chunk + 84 + 4 * i)
+                if (i !in values) {
+                    assertEquals(-1, offset)
+                    continue
+                }
+                val e = chunk + start + offset
+                assertEquals(8, b.getShort(e).toInt())
+                assertEquals(0x1c, b.get(e + 8 + 3).toInt())
+                assertEquals(values[i], b.getInt(e + 12))
+            }
+            assertEquals(size(chunk), start + 16 * values.size)
+        }
+        // One side only: one set of values.
+        val light = Arsc.table("p", 0x7f, 2, names, mapOf(3 to 1), null)
+        assertTrue(light.size < table.size)
     }
 }

@@ -86,7 +86,23 @@ class TodayWidget : AppWidgetProvider() {
             val immutable = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             run {
                 val v = RemoteViews(context.packageName, R.layout.widget_today)
-                v.setInt(R.id.background, "setImageAlpha", prefs.opacity * 255 / 100)
+                // The background's colour carries the opacity itself: a tint laid over the picture's own
+                // alpha was drawn solid. Before Android 12 there is no tint, and the picture's alpha does it.
+                val alpha = prefs.opacity * 255 / 100
+                val back = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Theme.both(context, R.color.base) else null
+                if (back != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    fun faded(c: Int) = android.content.res.ColorStateList.valueOf((c and 0x00ffffff) or (alpha shl 24))
+                    v.setInt(R.id.background, "setImageAlpha", 255)
+                    v.setColorStateList(R.id.background, "setImageTintList", faded(back.first), faded(back.second))
+                } else {
+                    v.setInt(R.id.background, "setImageAlpha", alpha)
+                }
+                // The colours the layout names, said again: the launcher draws this and knows no theme.
+                v.textColor(context, R.id.title, R.color.mauve)
+                v.tint(context, R.id.chevron, R.color.mauve)
+                v.paint(context, R.id.refresh_busy, "setIndeterminateTintList", R.color.mauve)
+                v.tint(context, R.id.add, R.color.mauve)
+                v.textColor(context, R.id.empty, R.color.subtext1)
 
                 // One adapter per widget: the data Uri makes the intents distinct.
                 val rows = Intent(context, RowsService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
@@ -134,15 +150,33 @@ class TodayWidget : AppWidgetProvider() {
     }
 }
 
-/** Colours by resource where the platform allows (Android 12), so a widget follows light and dark without a redraw. */
+/**
+ * Colours by resource where the platform allows (Android 12), so a widget follows light and dark
+ * without a redraw; with a theme chosen ([Theme.pair]), by its value for light and for dark.
+ */
 internal fun RemoteViews.tint(context: Context, view: Int, color: Int) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setColorStateList(view, "setImageTintList", color)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) paint(context, view, "setImageTintList", color)
     else setInt(view, "setColorFilter", context.getColor(color))
 }
 
-internal fun RemoteViews.textColor(context: Context, view: Int, color: Int) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setColor(view, "setTextColor", color)
-    else setTextColor(view, context.getColor(color))
+/** A tint given through [method], which takes a list of colours. Android 12 and later; before it the layout's colour stands. */
+internal fun RemoteViews.paint(context: Context, view: Int, method: String, color: Int) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val pair = Theme.pair(context, color)
+    if (pair == null) setColorStateList(view, method, color)
+    else setColorStateList(view, method, android.content.res.ColorStateList.valueOf(pair.first), android.content.res.ColorStateList.valueOf(pair.second))
+}
+
+internal fun RemoteViews.textColor(context: Context, view: Int, color: Int) = ink(context, view, "setTextColor", color)
+
+/** A colour given through [method], which takes one colour. */
+internal fun RemoteViews.ink(context: Context, view: Int, method: String, color: Int) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        setInt(view, method, context.getColor(color))
+        return
+    }
+    val pair = Theme.pair(context, color)
+    if (pair == null) setColor(view, method, color) else setColorInt(view, method, pair.first, pair.second)
 }
 
 class RowsService : RemoteViewsService() {
@@ -177,6 +211,13 @@ object RowViews {
     fun build(context: Context, r: Row, today: LocalDate): RemoteViews {
         val v = RemoteViews(context.packageName, R.layout.widget_row)
         v.setTextViewText(R.id.title, r.title)
+        // The colours the layout names, said again: the launcher draws this and knows no theme.
+        v.textColor(context, R.id.title, R.color.text)
+        v.tint(context, R.id.alarm, R.color.subtext1)
+        v.textColor(context, R.id.alarm_count, R.color.subtext1)
+        v.textColor(context, R.id.labels, R.color.muted)
+        v.textColor(context, R.id.project, R.color.subtext1)
+        v.ink(context, R.id.divider, "setBackgroundColor", R.color.divider)
 
         // The ring: thin and muted without a priority, heavier and tinted with one.
         v.setImageViewResource(R.id.ring, if (r.priority == 4) R.drawable.ic_ring else R.drawable.ic_ring_priority)
@@ -288,7 +329,7 @@ object Palette {
 
     private val ACCENTS = listOf(
         355f to R.color.red, 22f to R.color.peach, 42f to R.color.yellow, 115f to R.color.green, 172f to R.color.teal,
-        192f to R.color.sky, 218f to R.color.blue, 238f to R.color.lavender, 268f to R.color.mauve, 318f to R.color.pink,
+        192f to R.color.sky, 218f to R.color.blue, 238f to R.color.lavender, 268f to R.color.violet, 318f to R.color.pink,
     )
 
     /** The accent whose hue is closest to [css] (`#rgb` or `#rrggbb`); greys are muted, anything unreadable is mauve. */

@@ -76,6 +76,111 @@ class SettingsActivity : ComponentActivity() {
     private lateinit var prefs: Prefs
     /** The widget the preview stands for: the one being configured, else the first on the home screen. */
     private var shown = AppWidgetManager.INVALID_APPWIDGET_ID
+    private val themeLight = mutableStateOf<Skin?>(null)
+    private val themeDark = mutableStateOf<Skin?>(null)
+    /** The themes to choose from: OpenTodo's own, then those read from the server. */
+    private val skins = mutableStateOf<List<Skin>>(emptyList())
+    private val themeMode = mutableStateOf("system")
+    private val themeFollow = mutableStateOf(true)
+    private val picking = mutableStateOf(false)
+    private val reading = mutableStateOf(false)
+    private val themeNote = mutableStateOf<String?>(null)
+    private var kit: ThemeKit? = null
+    /** The themes were read while this page was open. */
+    private var themesRead = false
+
+    /** Light, dark, or as the phone is. */
+    private fun setMode(mode: String) {
+        prefs.themeMode = mode
+        themeMode.value = mode
+        Theme.changed(this)
+        TodayWidget.redrawAll(this)
+        // Android redraws this page itself when that changes its side.
+        Theme.night(this, mode)
+    }
+
+    /** Every theme there is to resolve a choice from: OpenTodo's own, which ship with this app, and those read. */
+    private fun allSkins() = skins.value
+
+    /** The theme of each side as Settings now has it: the one chosen in OpenTodo, or [family]'s. True if that changed the colours. */
+    private fun use(family: Family?): Boolean {
+        val before = prefs.themeLight to prefs.themeDark
+        prefs.themeFollow = family == null
+        if (family == null) {
+            val all = allSkins()
+            // Before a first read there is nothing to follow: what is shown stays.
+            if (prefs.accountLight.isNotEmpty()) prefs.themeLight = ThemeStore.pick(all, prefs.accountLight, false)
+            if (prefs.accountDark.isNotEmpty()) prefs.themeDark = ThemeStore.pick(all, prefs.accountDark, true)
+        } else {
+            prefs.themeLight = family.light?.toJson()?.toString().orEmpty()
+            prefs.themeDark = family.dark?.toJson()?.toString().orEmpty()
+        }
+        return before != prefs.themeLight to prefs.themeDark
+    }
+
+    private fun repaint() {
+        Theme.changed(this)
+        TodayWidget.redrawAll(this)
+        // This page was drawn in the old colours.
+        recreate()
+    }
+
+    /** A theme's light and dark variant; null is the theme chosen in OpenTodo. */
+    private fun choose(family: Family?) {
+        picking.value = false
+        // Picking the theme OpenTodo is set to goes on following OpenTodo.
+        val same = family == null || listOfNotNull(family.light?.key, family.dark?.key).any { it == prefs.accountLight || it == prefs.accountDark }
+        themeFollow.value = same
+        if (use(if (same) null else family)) repaint()
+    }
+
+    /** Reads the server's themes, the account's own and its choice, and derives their colours as OpenTodo does. */
+    private fun readThemes() {
+        val api = prefs.api()
+        if (api == null) {
+            themeNote.value = "Connect to your server first."
+            return
+        }
+        reading.value = true
+        themeNote.value = null
+        themesRead = true
+        io.execute {
+            val fetched = try {
+                Themes.fetch(api)
+            } catch (e: Exception) {
+                android.util.Log.w("OpenTodoWidget", "themes: not read (${e.javaClass.simpleName}: ${e.message})")
+                runOnUiThread {
+                    reading.value = false
+                    themeNote.value = "Could not read the themes: " + (e.message ?: e.javaClass.simpleName)
+                }
+                return@execute
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                val k = kit ?: ThemeKit(this).also { kit = it }
+                k.resolve(fetched.docs) { found ->
+                    ThemeStore.keep(this, found)
+                    skins.value = ThemeStore.shipped(this) + found
+                    reading.value = false
+                    prefs.accountLight = fetched.light
+                    prefs.accountDark = fetched.dark
+                    android.util.Log.i("OpenTodoWidget", "themes: read ${fetched.docs.size} from OpenTodo, ${found.size} usable; chosen there: light ${fetched.light}, dark ${fetched.dark}")
+                    themeNote.value = if (found.size < fetched.docs.size) "${fetched.docs.size - found.size} of the themes could not be used." else null
+                    val changed = if (prefs.themeFollow) use(null) else {
+                        // One in use that was edited in OpenTodo takes its new colours.
+                        val light = ThemeStore.refreshed(prefs.themeLight, found)
+                        val dark = ThemeStore.refreshed(prefs.themeDark, found)
+                        (light != prefs.themeLight || dark != prefs.themeDark).also {
+                            prefs.themeLight = light
+                            prefs.themeDark = dark
+                        }
+                    }
+                    if (changed) repaint()
+                }
+            }
+        }
+    }
+
     private val weekStart = mutableIntStateOf(1)
     private val weekend = mutableIntStateOf(6)
     /** Reminder notifications are on; a field, since the answer to the permission question sets it too. */
@@ -109,8 +214,16 @@ class SettingsActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Theme.apply(this)
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        themeLight.value = Skin.parse(prefs.themeLight)
+        themeDark.value = Skin.parse(prefs.themeDark)
+        themeMode.value = prefs.themeMode
+        themeFollow.value = prefs.themeFollow
+        skins.value = ThemeStore.shipped(this) + ThemeStore.fetched(this)
+        // The theme chosen in OpenTodo is the one to show, and it has never been read.
+        if (savedInstanceState == null && Theme.supported && prefs.themeFollow && prefs.accountLight.isEmpty() && prefs.configured) readThemes()
         notify.value = prefs.notify && allowed()
         weekStart.intValue = prefs.weekStart
         weekend.intValue = prefs.weekend
@@ -125,6 +238,7 @@ class SettingsActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        kit?.close()
         io.shutdown()
         super.onDestroy()
     }
@@ -291,6 +405,16 @@ class SettingsActivity : ComponentActivity() {
                             }
                         }
                     }
+
+                    ThemeCard(
+                        themeLight.value, themeDark.value, themeFollow.value, themeMode.value, skins.value, picking.value, reading.value, themeNote.value,
+                        // The list opens with the server's themes and the account's own in it, read then.
+                        onOpen = {
+                            picking.value = it
+                            if (it && !themesRead && !reading.value && prefs.configured) readThemes()
+                        },
+                        onChoose = { choose(it) }, onMode = { setMode(it) }, onFetch = { readThemes() },
+                    )
 
                     SectionCard("Reminders", R.drawable.ic_alarm) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

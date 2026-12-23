@@ -550,7 +550,7 @@ class MonthView(context: Context, private val month: YearMonth, from: LocalDate,
             val y = head + rowHeight * (index / 7 + 0.5f)
             val chosen = day == selected
             if (chosen) {
-                paint.color = context.getColor(R.color.mauve)
+                paint.color = context.getColor(R.color.accent_fill)
                 canvas.drawCircle(x, y, 20f * density, paint)
             }
             paint.color = context.getColor(if (chosen) R.color.on_accent else if (day == today) R.color.mauve else R.color.text)

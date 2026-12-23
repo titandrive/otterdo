@@ -76,7 +76,7 @@ import kotlin.math.roundToInt
 fun AppTheme(content: @Composable () -> Unit) {
     val bg = colorResource(R.color.base)
     val card = colorResource(R.color.mantle)
-    val accent = colorResource(R.color.mauve)
+    val accent = colorResource(R.color.accent_fill)
     val onAccent = colorResource(R.color.on_accent)
     val text = colorResource(R.color.text)
     val muted = colorResource(R.color.subtext0)
