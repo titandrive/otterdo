@@ -16,13 +16,6 @@ object TitleEdit {
     private val KINDS = setOf("due", "recurrence", "deadline", "priority", "project", "label")
     private val CLOCK = Regex("(?:at |@ ?)?(?:\\d{1,2}(?:[:.h]\\d{2})?|\\d{3,4}) ?(?:[ap]m?)?|(?:at )?(?:noon|midnight)", RegexOption.IGNORE_CASE)
 
-    /** [text] with the [old] stretches made into words that mean nothing, each character for one, so positions hold. */
-    fun mask(text: String, old: List<IntRange>): String {
-        val out = StringBuilder(text)
-        for (r in old) for (i in r) if (i in out.indices && !out[i].isWhitespace()) out[i] = 'x'
-        return out.toString()
-    }
-
     /** The tokens of [p] that change the task: those of a kind a title can set, and of labels (neighbours are one token) only the ones there are. */
     fun tokens(p: Parsed, labels: Collection<Named>): List<Token> {
         val names = labels.mapTo(HashSet()) { QuickText.norm(it.name) }

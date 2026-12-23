@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.InputType
-import android.text.Spanned
 import android.text.TextWatcher
 import android.text.format.DateFormat
 import android.util.TypedValue
@@ -138,6 +137,8 @@ class TaskActivity : SheetActivity() {
         send.setOnClickListener { sendComment() }
 
         val add = findViewById<View>(R.id.entry_send)
+        // The text's own listener reads the line again.
+        entryLine.onPlain = { reading = null }
         entryLine.setHorizontallyScrolling(false)
         entryLine.maxLines = 4
         entryLine.addTextChangedListener(object : TextWatcher {
@@ -147,7 +148,7 @@ class TaskActivity : SheetActivity() {
                 add.visibility = if (s.isBlank()) View.INVISIBLE else View.VISIBLE
                 val typed = s.toString()
                 if (typed.isBlank()) entryLine.show(emptyList())
-                else readEntry(typed) { p ->
+                else readEntry(typed, entryLine.plain()) { p ->
                     if (p != null && entryLine.text.toString() == typed) {
                         reading = p
                         entryLine.show(p.tokens)
@@ -464,15 +465,16 @@ class TaskActivity : SheetActivity() {
 
     // ---- A sub-task, typed in place -----------------------------------------------------------
 
-    /** Has OpenTodo's parser read [typed], as in quick add; [done] gets null if it cannot, and the server reads the line when it is sent. */
-    private fun readEntry(typed: String, done: (Parsed?) -> Unit) {
+    /** Has OpenTodo's parser read [typed] but for its [plain] words, as in quick add; [done] gets null if it cannot, and the server reads the line when it is sent. */
+    private fun readEntry(typed: String, plain: List<IntRange> = emptyList(), done: (Parsed?) -> Unit) {
         if (parser == null) parser = try { LocalParser(this) } catch (e: Exception) { null }
         val p = parser ?: return done(null)
         val snapshot = Store.snapshot(this)
         val setting = LocalParser.setting(this, snapshot?.projects?.values?.filter { !it.archived }.orEmpty(), snapshot?.labels?.values.orEmpty())
             .put("today", LocalDate.now().toString()).put("now", clock())
-        val sent = QuickText.sent(typed)
-        p.read(sent.text, setting) { answer -> done(answer?.let { QuickText.parsed(typed, sent, it) }) }
+        val masked = QuickText.mask(typed, plain)
+        val sent = QuickText.sent(masked)
+        p.read(sent.text, setting) { answer -> done(answer?.let { QuickText.unmask(QuickText.parsed(masked, sent, it), typed, plain) }) }
     }
 
     private fun clock(): String = LocalTime.now().let { "%02d:%02d".format(it.hour, it.minute) }
@@ -508,6 +510,7 @@ class TaskActivity : SheetActivity() {
         val typed = entryLine.text.toString()
         if (typed.isBlank()) return
         val known = reading?.takeIf { it.line == typed }
+        val plain = entryLine.plain()
         reading = null
         entryLine.setText("")
         val app = applicationContext
@@ -530,7 +533,7 @@ class TaskActivity : SheetActivity() {
                 showEntry()
             }
         }
-        if (known != null) keep(known) else readEntry(typed) { keep(it) }
+        if (known != null) keep(known) else readEntry(typed, plain) { keep(it) }
     }
 
     // ---- Sheets over the pane ---------------------------------------------------------------
@@ -866,7 +869,6 @@ class TaskActivity : SheetActivity() {
 
         // Dates, times and tags typed into the title are read as in quick add ([TitleEdit]). What the
         // title had before is marked, and the marks move with their words: those are not read.
-        class Old(val words: String)
         val labels = Store.snapshot(this)?.labels?.values.orEmpty()
         var ready = false
         val waiting = ArrayList<() -> Unit>()
@@ -875,22 +877,15 @@ class TaskActivity : SheetActivity() {
                 waiting.add { readTitle(done) }
                 return
             }
-            val now = title.text
-            val typed = now.toString()
+            val typed = title.text.toString()
             if (typed.isBlank() || typed.trim() == t.title) return done(null)
-            val old = now.getSpans(0, now.length, Old::class.java).mapNotNull { o ->
-                val a = now.getSpanStart(o)
-                val b = now.getSpanEnd(o)
-                val whole = b > a && typed.substring(a, b) == o.words && typed.getOrNull(a - 1)?.isLetterOrDigit() != true && typed.getOrNull(b)?.isLetterOrDigit() != true
-                if (whole) a until b else null
-            }
-            readEntry(TitleEdit.mask(typed, old)) { p -> done(p?.let { Parsed(typed, it.title, it.fields, it.tokens) }) }
+            readEntry(typed, title.plain(), done)
         }
         readEntry(t.title) { p ->
             for (k in p?.tokens.orEmpty()) {
                 if (k.end > t.title.length || k.end > title.length()) continue
                 val words = t.title.substring(k.start, k.end)
-                if (title.text.substring(k.start, k.end) == words) title.text.setSpan(Old(words), k.start, k.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (title.text.substring(k.start, k.end) == words) title.keep(k.start, k.end)
             }
             ready = true
             waiting.forEach { it() }

@@ -13,6 +13,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.Editable
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.text.format.DateFormat
@@ -27,6 +29,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -318,6 +321,24 @@ object QuickText {
         return Parsed(line, uncolon(unswap(p.title, line, sent.swapped, p.tokens), line, sent.colons, p.tokens), p.fields, p.tokens)
     }
 
+    /** A letter nobody types, for words that are not to be read. */
+    private const val BLANK = '\u01bf'
+
+    /** [line] with the [plain] stretches made into words that mean nothing, each character for one, so positions hold. */
+    fun mask(line: String, plain: List<IntRange>): String {
+        val out = StringBuilder(line)
+        for (r in plain) for (i in r) if (i in out.indices && !out[i].isWhitespace()) out[i] = BLANK
+        return out.toString()
+    }
+
+    /** What was read in [line] while its [plain] stretches were masked: about the line as typed, their words back in the title. */
+    fun unmask(p: Parsed, line: String, plain: List<IntRange>): Parsed {
+        if (plain.isEmpty()) return p
+        val words = plain.sortedBy { it.first }.flatMap { r -> r.filter { it in line.indices && !line[it].isWhitespace() } }.map { line[it] }.iterator()
+        val title = p.title.map { if (it == BLANK && words.hasNext()) words.next() else it }.joinToString("")
+        return Parsed(line, title, p.fields, p.tokens)
+    }
+
     /** Has the server read [line], with this app's shorthands: the way when the parser on the phone cannot run. */
     fun read(api: Api, line: String, today: String, now: String): Parsed {
         val sent = sent(line)
@@ -410,11 +431,57 @@ class QuickLine(context: Context, attrs: AttributeSet? = null) : EditText(contex
 
     /** Told whenever the caret moves. */
     var onCaret: (() -> Unit)? = null
+    /** Told when Backspace made a recognised word plain: the text is what it was, its reading is not. */
+    var onPlain: (() -> Unit)? = null
+
+    /** Marks words that are not to be read; it moves with them and counts only while they are whole. */
+    private class Plain(val words: String)
+
+    /** The words from [start] to [end] are only words. */
+    fun keep(start: Int, end: Int) = text.setSpan(Plain(text.substring(start, end)), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+
+    /** The stretches that are only words. */
+    fun plain(): List<IntRange> = text.getSpans(0, text.length, Plain::class.java).mapNotNull { p ->
+        val a = text.getSpanStart(p)
+        val b = text.getSpanEnd(p)
+        val whole = b > a && text.substring(a, b) == p.words && text.getOrNull(a - 1)?.isLetterOrDigit() != true && text.getOrNull(b)?.isLetterOrDigit() != true
+        if (whole) a until b else null
+    }
 
     init {
         addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
-            override fun afterTextChanged(s: Editable) {}
+            private var before = ""
+            /** The tile the caret stood right behind before the change. */
+            private var behind: Pill? = null
+            private var restoring = false
+
+            override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {
+                if (restoring) return
+                before = s.toString()
+                behind = pills.firstOrNull { it.end == selectionEnd && selectionStart == selectionEnd }
+            }
+
+            // Backspace right behind a recognised word takes back what was made of it, not its last letter. However
+            // a keyboard deletes (a key, or its word written again shorter), the text is one character less there.
+            override fun afterTextChanged(s: Editable) {
+                if (restoring) return
+                val p = behind ?: return
+                behind = null
+                if (p.end > before.length || s.length != before.length - 1 || !s.contentEquals(before.removeRange(p.end - 1, p.end))) return
+                val words = before.substring(p.start, p.end)
+                restoring = true
+                try {
+                    s.replace(p.start, p.end - 1, SpannableString(words).apply { setSpan(Plain(words), 0, words.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) })
+                    setSelection(p.end)
+                } finally {
+                    restoring = false
+                }
+                pills = pills.filter { it.end <= p.start || it.start >= p.end }
+                invalidate()
+                // The keyboard believes the letter is gone.
+                context.getSystemService(InputMethodManager::class.java)?.restartInput(this@QuickLine)
+                onPlain?.invoke()
+            }
 
             // Until the line is read again, tiles before an edit stay, tiles after it move with their words, and one touched by it goes.
             override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
@@ -575,6 +642,10 @@ class AddActivity : SheetActivity() {
             override fun afterTextChanged(s: Editable) = changed()
         })
         line.onCaret = { suggest() }
+        line.onPlain = {
+            parsed = null
+            changed()
+        }
         send.setOnClickListener { submit() }
         findViewById<View>(R.id.plus).setOnClickListener { plusMenu() }
         drawChips()
@@ -649,9 +720,11 @@ class AddActivity : SheetActivity() {
     /** Has the parser on the phone read [text]; [done] gets null if it could not. */
     private fun readLocal(text: String, done: (Parsed?) -> Unit) {
         val p = parser ?: return done(null)
-        val sent = QuickText.sent(text)
+        val plain = line.plain()
+        val masked = QuickText.mask(text, plain)
+        val sent = QuickText.sent(masked)
         p.read(sent.text, setting.put("today", LocalDate.now().toString()).put("now", clock())) { answer ->
-            done(answer?.let { QuickText.parsed(text, sent, it) })
+            done(answer?.let { QuickText.unmask(QuickText.parsed(masked, sent, it), text, plain) })
         }
     }
 
@@ -668,9 +741,10 @@ class AddActivity : SheetActivity() {
         sent.addLast(SystemClock.elapsedRealtime())
         val today = LocalDate.now().toString()
         val now = clock()
+        val plain = line.plain()
         io.execute {
             try {
-                val p = QuickText.read(api, text, today, now)
+                val p = QuickText.unmask(QuickText.read(api, QuickText.mask(text, plain), today, now), text, plain)
                 main.post {
                     if (n == asked && !isFinishing && line.text.toString() == text) show(p)
                 }

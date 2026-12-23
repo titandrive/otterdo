@@ -608,9 +608,18 @@ class ModelTest {
         assertEquals(1, all.patch.getInt("priority"))
         assertEquals("""["l0","l1"]""", all.patch.getJSONArray("labels").toString())
 
-        // Nothing but a date is a name; nothing read is a plain rename; old words are masked in place.
+        // Nothing but a date is a name; nothing read is a plain rename.
         assertEquals("friday", change(task(null), read("friday", """{"due":{"date":"2026-12-25"}}""", "due" to "friday")).patch.getString("title"))
         assertEquals("""{"title":"call ann"}""", TitleEdit.change(task(null), "call ann ", null, labels, zone).patch.toString())
-        assertEquals("xxxxxx sync 1727", TitleEdit.mask("Monday sync 1727", listOf(0..5)))
+
+        // Words that are only words: masked in place for the parser, back in the title it answers with.
+        val line = "Ask tom about May friday"
+        val plain = listOf(14..16, 4..6)
+        val masked = QuickText.mask(line, plain)
+        assertEquals(line.length, masked.length)
+        assertFalse(masked.contains("tom") || masked.contains("May"))
+        val p = QuickText.unmask(Parsed(masked, masked.removeSuffix(" friday"), JSONObject(), listOf(Token("due", 18, 24))), line, plain)
+        assertEquals("Ask tom about May", p.title)
+        assertEquals(line, p.line)
     }
 }
