@@ -153,6 +153,14 @@ object ReminderPlan {
         )
     }
 
+    /**
+     * The keys of reminders that were moved to a time already gone: not among those [known] at the
+     * refresh of [knownAt], and with a firing time before it. One [known] then and passed since is
+     * only late, and one set and passed between two refreshes may have been missed: both still show.
+     */
+    fun past(alarms: List<Alarm>, known: Set<String>, knownAt: Long): Set<String> =
+        alarms.filter { it.fireAt <= knownAt && key(it) !in known }.mapTo(HashSet()) { key(it) }
+
     /** A reminder put off on this phone: [alarm] fires at the later time, for the reminder as it was when it fired at [of]. */
     class Snoozed(val alarm: Alarm, val of: Long)
 
@@ -371,7 +379,9 @@ class Snapshot(
                 val at = r.optLong("fire_at", 0)
                 val id = r.str("id")
                 val of = open[task]
-                if (id != null && of != null && at > now - 2 * 86_400_000L) alarms.add(Alarm(id, task, at, of.title))
+                // Set when its time had already passed (a task added at 7:30 for 7:00): nothing to remind of.
+                val stale = !r.isNull("created_at") && r.optLong("created_at", 0) >= at
+                if (id != null && of != null && !stale && at > now - 2 * 86_400_000L) alarms.add(Alarm(id, task, at, of.title))
             }
             val subs = all.mapNotNull { o -> Task.parseOpen(o)?.takeIf { it.parentId != null } }
                 .sortedWith(compareBy({ it.position }, { it.id }))

@@ -108,7 +108,16 @@ object Reminders {
         val now = System.currentTimeMillis()
         // Reminders from before this app first could notify are not its to show.
         if (prefs.notifySince == 0L) prefs.notifySince = now
-        val shown = prefs.shown
+        var shown = prefs.shown
+        if (snapshot.fetchedAt != prefs.knownAt) {
+            // Moved to a time already gone: as good as shown.
+            val past = ReminderPlan.past(snapshot.alarms, prefs.known, prefs.knownAt) - shown
+            if (past.isNotEmpty()) {
+                shown = ReminderPlan.pruned(shown + past, now)
+                prefs.shown = shown
+            }
+            prefs.setKnown(snapshot.alarms.mapTo(HashSet()) { ReminderPlan.key(it) }, snapshot.fetchedAt)
+        }
         val all = snoozed(prefs)
         val later = ReminderPlan.standing(all, snapshot.alarms, now, GRACE_MS)
         if (later.size != all.size) keep(prefs, later)

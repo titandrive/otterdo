@@ -72,6 +72,14 @@ class Prefs(context: Context) {
         get() = p.getLong("notifySince", 0)
         set(v) = p.edit().putLong("notifySince", v).apply()
 
+    /** The reminders the last refresh brought, as [ReminderPlan.key]s, and when that was (0: none yet). */
+    val known: Set<String>
+        get() = p.getStringSet("known", null)?.toSet().orEmpty()
+    val knownAt: Long
+        get() = p.getLong("knownAt", 0)
+
+    fun setKnown(keys: Set<String>, at: Long) = p.edit().putStringSet("known", keys).putLong("knownAt", at).apply()
+
     /** The reminders already shown, as [ReminderPlan.key]s. */
     var shown: Set<String>
         get() = p.getStringSet("shown", null)?.toSet().orEmpty()

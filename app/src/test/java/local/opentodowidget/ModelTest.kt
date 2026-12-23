@@ -410,6 +410,19 @@ class ModelTest {
         val earlier = Snapshot.fromServer(now, JSONArray().put(task("a", "due" to due("2026-12-20"))), JSONArray(), JSONArray(), JSONArray().put(reminder("r", "a", now + hour, "dismissed_at" to now - hour)))
         assertEquals(listOf("r"), earlier.alarms.map { it.id })
 
+        // Set for a time already gone: not a reminder. Set before it: one, however late.
+        val set = Snapshot.fromServer(
+            now, JSONArray().put(task("a", "due" to due("2026-12-20"))), JSONArray(), JSONArray(),
+            JSONArray().put(reminder("r-past", "a", now - hour / 2, "created_at" to now)).put(reminder("r-missed", "a", now - hour / 2, "created_at" to now - hour)),
+        )
+        assertEquals(listOf("r-missed"), set.alarms.map { it.id })
+        // Moved to a time gone before the last refresh: as good as shown. Known then, or passed since: still shown.
+        val known = setOf(ReminderPlan.key(s.alarms[0]))
+        assertTrue(ReminderPlan.past(s.alarms, known, now - 60_000).isEmpty())
+        assertEquals(known, ReminderPlan.past(s.alarms, setOf("r-late@" + (now + hour)), now - 60_000))
+        assertTrue(ReminderPlan.past(s.alarms, emptySet(), now - 2 * hour).isEmpty())
+        assertTrue(ReminderPlan.past(s.alarms, emptySet(), 0).isEmpty())
+
         // Snoozed here: fires again later, until the reminder moves or goes, or the later time is long past.
         val late = s.alarms[0]
         val z = ReminderPlan.Snoozed(late.copy(fireAt = now + 10 * 60_000), late.fireAt)
