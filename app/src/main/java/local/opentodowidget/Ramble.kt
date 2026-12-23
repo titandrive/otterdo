@@ -273,10 +273,7 @@ class RambleActivity : SheetActivity() {
     private fun micOn(on: Boolean) {
         mic?.alpha = if (on) 1f else 0.4f
         mic?.contentDescription = if (on) "Pause" else "Go on listening"
-        if (!on) {
-            wave.rest()
-            findViewById<View>(R.id.mic_ring).animate().scaleX(1f).scaleY(1f).setDuration(80).start()
-        }
+        if (!on) wave.rest()
     }
 
     /** What changes next in the size of the pane is a glide, not a jump. */
@@ -598,7 +595,6 @@ class RambleActivity : SheetActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         ahead = words
         missed = 0
-        val ring = findViewById<View>(R.id.mic_ring)
         listener?.close()
         listener = Listener(
             this,
@@ -615,7 +611,6 @@ class RambleActivity : SheetActivity() {
             onLevel = { l ->
                 if (!paused) {
                     wave.hear(l)
-                    ring.animate().scaleX(1f + 0.5f * l).scaleY(1f + 0.5f * l).setDuration(80).start()
                 }
             },
             // By itself: after a long silence, or because it cannot.

@@ -39,17 +39,14 @@
             android:paddingTop="4dp"
             android:paddingBottom="16dp">
 
-            <!-- Swells with the voice while the pane listens. -->
             <FrameLayout
                 android:id="@+id/mic"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:layout_marginEnd="14dp"
-                android:clipChildren="false"
                 android:visibility="gone">
 
                 <View
-                    android:id="@+id/mic_ring"
                     android:layout_width="34dp"
                     android:layout_height="34dp"
                     android:layout_gravity="center"
