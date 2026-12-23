@@ -42,21 +42,21 @@ class Said(
  * being left out, and the answer is short. It is sent the words, this list, the date and the names
  * of the projects and labels; no tasks from OpenTodo.
  */
-class Claude(private val key: String, private val model: String) {
+class Claude(private val key: String) {
     /** The [list] with what the [words] make of it; [before] is what was said ahead of them and is in it already. */
-    fun tasks(words: String, today: LocalDate, now: String, projects: List<String>, labels: List<String>, list: List<Said> = emptyList(), before: String = "", quick: Boolean = false): List<Said> {
-        val answer = call("POST", "/messages", request(model, about(list, before, words), today, now, projects, labels, quick))
+    fun tasks(words: String, today: LocalDate, now: String, projects: List<String>, labels: List<String>, list: List<Said> = emptyList(), before: String = ""): List<Said> {
+        val answer = call("POST", "/messages", request(about(list, before, words), today, now, projects, labels))
         return apply(list, changes(answer), today, projects, labels)
     }
 
     /** A question of no consequence, just like those that follow: the connection, the answer's shape and the instructions are then ready when the first words come. */
     fun warm(today: LocalDate, now: String, projects: List<String>, labels: List<String>) {
-        call("POST", "/messages", request(model, about(emptyList(), "", "um"), today, now, projects, labels, true))
+        call("POST", "/messages", request(about(emptyList(), "", "um"), today, now, projects, labels))
     }
 
     /** Asks for the model by name, which costs nothing: throws when the key or the model is no good. */
     fun check() {
-        call("GET", "/models/$model", null)
+        call("GET", "/models/$MODEL", null)
     }
 
     private fun call(method: String, path: String, body: JSONObject?): JSONObject {
@@ -89,9 +89,8 @@ class Claude(private val key: String, private val model: String) {
 
     companion object {
         private const val ROOT = "https://api.anthropic.com/v1"
-        const val DEFAULT = "claude-haiku-5-5"
-        /** What Settings offers, with what to say of each. */
-        val MODELS = listOf("claude-haiku-5-5" to "Haiku 5.5", "claude-sonnet-5-6" to "Sonnet 5.6", "claude-opus-5-6" to "Opus 5.6")
+        /** The quickest one: it is asked again and again while someone talks, and the work is easy. */
+        const val MODEL = "claude-haiku-5-5"
 
         fun problem(status: Int, message: String?): String = when {
             status == 401 -> "Anthropic refused the API key. Check it in the widget\u2019s settings."
@@ -154,7 +153,7 @@ With nothing to change: {"changes":[]}"""
             return out.append("\nSaid now:\n").append(words).toString()
         }
 
-        fun request(model: String, words: String, today: LocalDate, now: String, projects: List<String>, labels: List<String>, quick: Boolean = false): JSONObject {
+        fun request(words: String, today: LocalDate, now: String, projects: List<String>, labels: List<String>): JSONObject {
             // Counting weekdays is where a date goes wrong, so they are written out.
             val calendar = (0L..20L).joinToString("\n") {
                 val d = today.plusDays(it)
@@ -167,12 +166,12 @@ With nothing to change: {"changes":[]}"""
                 .put(type("text").put("text", steady).put("cache_control", type("ephemeral")))
                 .put(type("text").put("text", "It is $now now."))
             return JSONObject()
-                .put("model", model)
+                .put("model", MODEL)
                 .put("max_tokens", 16_000)
                 .put("system", system)
                 .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", words)))
-                .apply { if (quick) put("thinking", type("disabled")) }
-                .put("output_config", JSONObject().put("effort", if (quick) "low" else "medium"))
+                .put("thinking", type("disabled"))
+                .put("output_config", JSONObject().put("effort", "low"))
         }
 
         /** The changes in an [answer] of the Messages API. */

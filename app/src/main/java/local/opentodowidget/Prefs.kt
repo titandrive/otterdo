@@ -33,11 +33,6 @@ class Prefs(context: Context) {
         get() = p.getString("claudeKey", null)?.let { Sealed.open(it) }
         set(v) = p.edit().putString("claudeKey", v?.takeIf { it.isNotBlank() }?.let { Sealed.seal(it.trim()) }).apply()
 
-    /** The Claude model Ramble asks. */
-    var claudeModel: String
-        get() = p.getString("claudeModel", null)?.takeIf { m -> Claude.MODELS.any { it.first == m } } ?: Claude.DEFAULT
-        set(v) = p.edit().putString("claudeModel", v).apply()
-
     /** The signed-in account's id, to leave out tasks assigned to someone else as the app's Today does. */
     var userId: String?
         get() = p.getString("userId", null)

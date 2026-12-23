@@ -764,7 +764,7 @@ class ModelTest {
             assertTrue(runCatching { Claude.changes(bad) }.exceptionOrNull() is ClaudeException)
         }
 
-        val system = Claude.request("m", "words", today, "21:40", listOf("Home Lab"), emptyList()).getJSONArray("system").getJSONObject(0).getString("text")
+        val system = Claude.request("words", today, "21:40", listOf("Home Lab"), emptyList()).getJSONArray("system").getJSONObject(0).getString("text")
         assertTrue(system.contains("2026-12-22 Tuesday (today)") && system.contains("2026-12-28 Monday") && system.contains("Home Lab"))
     }
 

@@ -34,7 +34,6 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.window.OnBackInvokedDispatcher
-import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.UUID
@@ -42,8 +41,8 @@ import java.util.concurrent.Executors
 import org.json.JSONObject
 
 /**
- * Talk, and get tasks: the pane listens until Done, Claude makes a list of what was said, and the
- * list is looked over before anything is added. Each task is a quick-add line, read by the same
+ * Talk, and get tasks: Claude makes a list of what is said while the pane listens, and Add adds it
+ * as it is shown. Left with Back instead, the list can be mended by hand first. Each task is a quick-add line, read by the same
  * parser as quick add's, so what a tile marks is what will be set, and a tap on it edits it.
  * Added tasks go the way of quick add's: kept on the phone and sent by the refresh that follows.
  */
@@ -75,7 +74,6 @@ class RambleActivity : SheetActivity() {
         }
     }
 
-    private val io = Executors.newSingleThreadExecutor()
     private lateinit var root: FrameLayout
     private lateinit var sheet: LinearLayout
     private lateinit var title: TextView
@@ -107,6 +105,12 @@ class RambleActivity : SheetActivity() {
     /** Those same words, when Done waits for that reading rather than ask again. */
     private var awaiting: String? = null
     private var missed = 0
+    /** Add was tapped: the list is added as soon as the last words are in it, without a look over it. */
+    private var adding = false
+    /** The microphone was tapped off: the pane stays as it is, and another tap goes on. */
+    private var paused = false
+    /** What was said before the microphone was last turned on. */
+    private var ahead = ""
     /** The last reading made while listening: the words it was made of, and its tasks. */
     private var formed: Pair<String, List<Said>>? = null
     /** What [forming] shows. */
@@ -127,8 +131,6 @@ class RambleActivity : SheetActivity() {
     private lateinit var setting: JSONObject
     private var projects: Map<String, Named> = emptyMap()
     private var labels: List<Named> = emptyList()
-    /** Counts up with each question to Claude, so an answer to one given up is dropped. */
-    private var asked = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -143,6 +145,7 @@ class RambleActivity : SheetActivity() {
         status = findViewById(R.id.status)
         foot = findViewById(R.id.foot)
         mic = findViewById(R.id.mic)
+        mic?.setOnClickListener { if (step == Step.LISTEN && !adding) { if (paused) resume() else pause() } }
         discard = findViewById(R.id.discard)
         undo = findViewById(R.id.undo)
         wave = findViewById(R.id.wave)
@@ -188,7 +191,7 @@ class RambleActivity : SheetActivity() {
     /** Out of sight, the microphone is off; what was said stays. */
     override fun onStop() {
         super.onStop()
-        if (step == Step.LISTEN && !isFinishing) {
+        if (step == Step.LISTEN && !paused && !isFinishing) {
             pauseListening()
         }
     }
@@ -204,7 +207,6 @@ class RambleActivity : SheetActivity() {
         listener?.close()
         parser?.close()
         main.removeCallbacksAndMessages(null)
-        io.shutdown()
         liveIo.shutdown()
         super.onDestroy()
     }
@@ -220,6 +222,8 @@ class RambleActivity : SheetActivity() {
 
     private fun clear(to: Step, heading: String) {
         step = to
+        if (to != Step.THINK) adding = false
+        paused = false
         forming = null
         main.removeCallbacks(glance)
         hearing(false)
@@ -242,7 +246,24 @@ class RambleActivity : SheetActivity() {
     private fun hearing(on: Boolean) {
         val v = if (on) View.VISIBLE else View.GONE
         mic?.visibility = v
+        micOn(true)
         wave.visibility = v
+        // Over the wave the buttons stand in the corner, level with the heading; else the row is theirs and the heading's alone.
+        val up = if (on) 0 else px(10f)
+        for (b in listOf(discard, findViewById<View>(R.id.close))) b.setPadding(px(10f), up, px(10f), px(20f) - up)
+        (undo as TextView).gravity = if (on) Gravity.TOP or Gravity.CENTER_HORIZONTAL else Gravity.CENTER
+        for (b in listOf(discard, undo, findViewById<View>(R.id.close))) {
+            b.layoutParams = (b.layoutParams as LinearLayout.LayoutParams).apply { gravity = if (on) Gravity.TOP else Gravity.CENTER_VERTICAL }
+        }
+    }
+
+    private fun micOn(on: Boolean) {
+        mic?.alpha = if (on) 1f else 0.4f
+        mic?.contentDescription = if (on) "Pause" else "Go on listening"
+        if (!on) {
+            wave.rest()
+            findViewById<View>(R.id.mic_ring).animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+        }
     }
 
     /** What changes next in the size of the pane is a glide, not a jump. */
@@ -361,7 +382,7 @@ class RambleActivity : SheetActivity() {
         val boxes = projects.values.map { it.name }
         val tags = labels.map { it.name }
         liveIo.execute {
-            val answer = runCatching { if (more.isBlank()) list else Claude(key, Claude.DEFAULT).tasks(more, today, now, boxes, tags, list, before, quick = true) }
+            val answer = runCatching { if (more.isBlank()) list else Claude(key).tasks(more, today, now, boxes, tags, list, before) }
             val tasks = answer.getOrNull()
             val wrong = answer.exceptionOrNull()
             runOnUiThread {
@@ -448,7 +469,7 @@ class RambleActivity : SheetActivity() {
     /** What can be done once there are tasks, or none could be made of what was said. */
     private fun listenFoot() {
         foot.removeAllViews()
-        button("Review tasks", true) { finishListening() }
+        button("Add", true) { finishListening() }
         offer()
     }
 
@@ -456,8 +477,6 @@ class RambleActivity : SheetActivity() {
     private fun listen() {
         val before = words
         clear(Step.LISTEN, "Listening\u2026")
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        fun joined(w: String) = listOf(before, w).filter { it.isNotBlank() }.joinToString(" ")
         wave.rest()
         hearing(true)
         forming = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { body.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
@@ -467,8 +486,41 @@ class RambleActivity : SheetActivity() {
         val boxes = projects.values.map { it.name }
         val tags = labels.map { it.name }
         val now = clock()
-        Prefs(this).claudeKey?.let { key -> liveIo.execute { runCatching { Claude(key, Claude.DEFAULT).warm(LocalDate.now(), now, boxes, tags) } } }
+        Prefs(this).claudeKey?.let { key -> liveIo.execute { runCatching { Claude(key).warm(LocalDate.now(), now, boxes, tags) } } }
         if (before.isNotEmpty() && !same(formed?.first.orEmpty(), before)) heard()
+        hear()
+    }
+
+    /** [w], heard since the microphone was turned on, after all from before that. */
+    private fun joined(w: String) = listOf(ahead, w).filter { it.isNotBlank() }.joinToString(" ")
+
+    /** The microphone off, with the pane left as it is; the last words still find their way into the list. */
+    private fun pause() {
+        paused = true
+        title.text = "Paused"
+        micOn(false)
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        listener?.finish { last ->
+            if (step != Step.LISTEN) return@finish
+            if (last.isNotBlank()) words = joined(last)
+            // Add was tapped before the last words were in.
+            if (adding) return@finish settle()
+            offer()
+            heard()
+        }
+    }
+
+    private fun resume() {
+        paused = false
+        title.text = "Listening\u2026"
+        micOn(true)
+        hear()
+    }
+
+    /** Turns the microphone on; what was already said stays in front of what comes. */
+    private fun hear() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        ahead = words
         missed = 0
         val ring = findViewById<View>(R.id.mic_ring)
         listener?.close()
@@ -484,13 +536,21 @@ class RambleActivity : SheetActivity() {
                     heard()
                 }
             },
-            onLevel = { l -> wave.hear(l); ring.animate().scaleX(1f + 0.5f * l).scaleY(1f + 0.5f * l).setDuration(80).start() },
+            onLevel = { l ->
+                if (!paused) {
+                    wave.hear(l)
+                    ring.animate().scaleX(1f + 0.5f * l).scaleY(1f + 0.5f * l).setDuration(80).start()
+                }
+            },
             onStop = { why -> if (step == Step.LISTEN) { if (why == null) settle() else { showWords(); say(why) } } },
         ).also { it.start() }
     }
 
+    /** Add: no more listening, and what there is is added. */
     private fun finishListening() {
-        title.text = "One moment\u2026"
+        if (adding) return
+        adding = true
+        title.text = "Adding\u2026"
         val before = words
         listener?.finish { _ ->
             // The words as shown already hold all that was heard but the last correction.
@@ -503,7 +563,7 @@ class RambleActivity : SheetActivity() {
     private fun settle() {
         when {
             words.isNotBlank() -> ask()
-            base.isNotEmpty() -> review(base)
+            base.isNotEmpty() -> conclude(base)
             else -> {
                 showWords()
                 say("Nothing was heard.")
@@ -559,58 +619,28 @@ class RambleActivity : SheetActivity() {
     }
 
     private fun ask() {
-        val prefs = Prefs(this)
-        val live = prefs.claudeModel == Claude.DEFAULT
-        // Read already while it was said, by the model that would be asked now.
-        formed?.takeIf { live && same(it.first, words) }?.let {
-            hideKeyboard()
-            return conclude(it.second)
-        }
-        val key = prefs.claudeKey ?: return note("Add your Anthropic API key in the widget\u2019s settings first.", "Open settings") { settings() }
         hideKeyboard()
-        clear(Step.THINK, "Making tasks\u2026")
+        // Read already while it was said.
+        formed?.takeIf { same(it.first, words) }?.let { return conclude(it.second) }
+        if (Prefs(this).claudeKey == null) return note("Add your Anthropic API key in the widget\u2019s settings first.", "Open settings") { settings() }
+        clear(Step.THINK, if (adding) "Adding\u2026" else "Making tasks\u2026")
         body.addView(ProgressBar(this).apply { indeterminateTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.mauve)) }, LinearLayout.LayoutParams(MATCH_PARENT, px(36f)).apply { bottomMargin = px(12f) })
         // The list so far, until the last words are in it.
         for (s in formed?.second.orEmpty().ifEmpty { base }) body.addView(card(s), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = px(8f) })
-        button("Cancel", false) { asked++; awaiting = null; showWords() }
-        val n = ++asked
-        if (live) {
-            // Waits for the reading on its way, if it is of all the words.
-            val on = asking?.takeIf { same(it, words) }
-            awaiting = on ?: words
-            if (on == null) launch(words)
-            return
-        }
-        val claude = Claude(key, prefs.claudeModel)
-        val said = words
-        val list = base
-        val today = LocalDate.now()
-        val now = clock()
-        val boxes = projects.values.map { it.name }
-        val tags = labels.map { it.name }
-        io.execute {
-            var problem: String? = null
-            val tasks = try {
-                claude.tasks(said, today, now, boxes, tags, list)
-            } catch (e: ClaudeException) {
-                problem = e.message
-                null
-            } catch (e: IOException) {
-                problem = "Can\u2019t reach Claude. Your words are kept here: try again when you are online."
-                null
-            } catch (e: Exception) {
-                Log.w("OpenTodoWidget", "ramble: " + e.javaClass.simpleName)
-                problem = "Something went wrong. Try again."
-                null
-            }
-            runOnUiThread {
-                if (n != asked || isFinishing || isDestroyed) return@runOnUiThread
-                if (tasks == null) { showWords(); failed(problem) } else conclude(tasks)
-            }
-        }
+        button("Cancel", false) { awaiting = null; showWords() }
+        // Waits for the reading on its way, if it is of all the words.
+        val on = asking?.takeIf { same(it, words) }
+        awaiting = on ?: words
+        if (on == null) launch(words)
     }
 
     private fun conclude(tasks: List<Said>) {
+        if (tasks.isNotEmpty() && adding) {
+            entries.clear()
+            for (s in tasks) entries.add(Entry(s).also { it.view = row(it) })
+            step = Step.THINK
+            return addAll()
+        }
         if (tasks.isNotEmpty()) return review(tasks)
         showWords()
         say("There are no tasks in this.")
@@ -649,7 +679,7 @@ class RambleActivity : SheetActivity() {
             hideKeyboard()
             begin()
         }
-        button("", true) { addAll() }
+        button("Add", true) { if (step == Step.REVIEW) addAll() }
         count()
     }
 
@@ -684,7 +714,6 @@ class RambleActivity : SheetActivity() {
     private fun count() {
         val n = entries.size
         title.text = if (n == 1) "1 task" else "$n tasks"
-        (foot.getChildAt(1) as? TextView)?.text = if (n == 1) "Add task" else "Add all $n"
     }
 
     private fun row(e: Entry): View {
@@ -768,11 +797,12 @@ class RambleActivity : SheetActivity() {
     /** Reads what is not read yet, then keeps every task and has them sent. */
     private fun addAll() {
         val all = entries.filter { it.line.text.isNotBlank() }
-        if (all.isEmpty() || step != Step.REVIEW) return
+        if (all.isEmpty()) return
         step = Step.THINK
         var left = all.size
         for (e in all) e.read {
-            if (--left == 0) save(all)
+            // Closed or started over meanwhile: nothing is added.
+            if (--left == 0 && step == Step.THINK && !isFinishing && !isDestroyed) save(all)
         }
     }
 
@@ -810,7 +840,6 @@ class RambleActivity : SheetActivity() {
             return pauseListening()
         }
         if (step == Step.THINK) {
-            asked++
             awaiting = null
             return showWords()
         }
@@ -837,7 +866,6 @@ class RambleActivity : SheetActivity() {
     private fun startOver() {
         listener?.close()
         hideKeyboard()
-        asked++
         awaiting = null
         val list = if (step == Step.REVIEW) standing() else base
         gone = Gone(step, field?.text?.toString() ?: words, list, kept, consumed, formed, firms.toSet())
@@ -857,7 +885,6 @@ class RambleActivity : SheetActivity() {
         gone = null
         main.removeCallbacks(forget)
         listener?.close()
-        asked++
         awaiting = null
         base = g.base
         afresh()

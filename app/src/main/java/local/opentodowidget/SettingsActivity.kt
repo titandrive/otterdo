@@ -499,20 +499,16 @@ class SettingsActivity : ComponentActivity() {
         var key by remember { mutableStateOf("") }
         var checking by remember { mutableStateOf(false) }
         var problem by remember { mutableStateOf<String?>(null) }
-        var model by remember { mutableStateOf(prefs.claudeModel) }
-        var picking by remember { mutableStateOf(false) }
-        val name = { m: String -> Claude.MODELS.first { it.first == m }.second }
         SectionCard("Ramble", R.drawable.ic_mic) {
             if (saved) {
                 SettingLabel("Claude is set up", "The microphone on the widget turns what you say into tasks. The words and your project and label names go to Anthropic")
-                NavRow(title = name(model), subtitle = "Model") { picking = true }
                 QuietButton("Remove API key") {
                     prefs.claudeKey = null
                     saved = false
                 }
             } else {
                 Text(
-                    "Talk, and Claude turns it into tasks for you to check. Needs an API key from platform.claude.com, paid per use. It is stored encrypted on this phone and sent only to Anthropic.",
+                    "Talk, and Claude turns it into tasks. Needs an API key from platform.claude.com, paid per use. It is stored encrypted on this phone and sent only to Anthropic.",
                     style = MaterialTheme.typography.bodySmall, color = noteColor(),
                 )
                 Spacer(Modifier.height(4.dp))
@@ -528,7 +524,7 @@ class SettingsActivity : ComponentActivity() {
                             problem = null
                             io.execute {
                                 val wrong = try {
-                                    Claude(typed, prefs.claudeModel).check()
+                                    Claude(typed).check()
                                     null
                                 } catch (e: ClaudeException) {
                                     e.message
@@ -548,14 +544,6 @@ class SettingsActivity : ComponentActivity() {
                         }
                     }
                 }
-            }
-            if (picking) PickerSheet(
-                title = "Model", options = Claude.MODELS.map { it.first }, selected = model, name = name,
-                detail = { if (it == Claude.DEFAULT) "Fastest and cheapest" else null }, onDismiss = { picking = false },
-            ) {
-                picking = false
-                model = it
-                prefs.claudeModel = it
             }
         }
     }
