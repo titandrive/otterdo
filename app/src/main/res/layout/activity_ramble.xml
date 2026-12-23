@@ -13,7 +13,7 @@
         android:layout_marginHorizontal="8dp"
         android:layout_marginTop="48dp"
         android:layout_marginBottom="8dp"
-        android:background="@drawable/ramble_bg"
+        android:background="@drawable/quick_bg"
         android:clickable="true"
         android:orientation="vertical">
 
