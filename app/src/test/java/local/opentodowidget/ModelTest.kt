@@ -685,6 +685,15 @@ class ModelTest {
         )
         assertEquals("Water plants every monday 09:00", said("""{"title":"Water plants","date":"","time":"09:00","repeat":"every Monday","remind_minutes_before":-1,"priority":4,"project":"","labels":[]}""")!!.line)
         assertEquals("Taxes 5 Jan 2027 deadline 31 Dec #RDMisc", said("""{"title":"Taxes","date":"2027-01-05","deadline":"2026-12-31","project":"R&D / Misc"}""")!!.line)
+        val shop = said("""{"title":"Go to the store","date":"2026-12-23","subtasks":["Milk"," Eggs ",""]}""")!!
+        assertEquals("Go to the store tomorrow", shop.line)
+        assertEquals(listOf("Milk", "Eggs"), shop.subs)
+        // Waiting under a task that waits too, then under the one the server made of it.
+        val milk = Add.parse(Add("s", "Milk", "", "2026-12-22", "12:00", "Milk", JSONObject(), 2, Add.ID + "k", "p").toJson())!!
+        assertEquals("add:k", milk.task().parentId)
+        assertEquals("t1", milk.under("t1").task().parentId)
+        assertEquals("p", milk.under("t1").task().projectId)
+        assertNull(milk.under(null).task().parentId)
         // Not in the shape asked for: left out.
         assertEquals("Buy milk", said("""{"title":"Buy milk","date":"soon","time":"5pm","repeat":"often","priority":9,"project":"Other"}""")!!.line)
         assertNull(said("""{"title":"  "}"""))

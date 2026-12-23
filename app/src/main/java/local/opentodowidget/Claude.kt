@@ -19,6 +19,8 @@ class Said(
     /** The title, then what it sets in the words quick add knows: `Call Bob tomorrow 17:00 #Work p2`. */
     val line: String,
     val notes: String,
+    /** Titles of its sub-tasks. */
+    val subs: List<String> = emptyList(),
 )
 
 /**
@@ -77,9 +79,10 @@ class Claude(private val key: String, private val model: String) {
 
         private const val RULES = """You turn a spoken brain dump into tasks for a to-do list. The user message holds the words as a speech recogniser heard them: expect missing punctuation, filler words, false starts and misheard names.
 
-- Make one task for each separate thing to do. Keep what belongs to one errand together, and never invent a task that was not said.
+- Make one task for each separate thing to do. Things that belong to one errand or project are one task with subtasks. Never invent a task or a subtask that was not said.
 - When the speaker corrects or takes back something, keep only what they settled on.
-- title: short, starting with a verb where that is natural, in the speaker's language. Leave out what the other fields hold (dates, times, priority, project).
+- title: short, starting with a verb where that is natural, in the speaker's language. Leave out what the other fields hold (dates, times, priority, project, subtasks).
+- subtasks: the items or steps of a task that has two or more of them, each a short title of its own; otherwise empty. Things to buy at one place, to pack, to bring or to do for one project are subtasks. "Go to the store and buy milk, eggs and bread" is the task "Go to the store" with the subtasks "Milk", "Eggs" and "Bread"; "buy milk" is just a task. If only the items were said, name the task for the whole, like "Buy groceries". Unrelated things are separate tasks, even when said in one breath.
 - notes: only details that do not fit the title; otherwise empty.
 - date: the day to do it, YYYY-MM-DD, looked up in the calendar below; empty when no day was said. A time without a day means the next time that hour comes.
 - time: HH:MM on the 24-hour clock, or empty. Read a bare hour as the likely one: "at 5" for a call is 17:00.
@@ -100,7 +103,7 @@ If the words hold nothing to do, return no tasks."""
             val system = RULES + "\n\nIt is $now now.\n\nCalendar:\n$calendar\n\nProjects: ${JSONArray(projects)}\nLabels: ${JSONArray(labels)}"
             fun type(t: String) = JSONObject().put("type", t)
             val fields = JSONObject()
-                .put("title", type("string")).put("notes", type("string")).put("date", type("string")).put("time", type("string"))
+                .put("title", type("string")).put("notes", type("string")).put("subtasks", type("array").put("items", type("string"))).put("date", type("string")).put("time", type("string"))
                 .put("repeat", type("string")).put("deadline", type("string")).put("remind_minutes_before", type("integer"))
                 .put("priority", type("integer").put("enum", JSONArray(listOf(1, 2, 3, 4))))
                 .put("project", type("string")).put("labels", type("array").put("items", type("string")))
@@ -164,7 +167,9 @@ If the words hold nothing to do, return no tasks."""
             for (i in 0 until named.length()) labels.firstOrNull { it.equals(named.optString(i).trim(), true) }?.let { l -> if (tag(l).isNotEmpty()) words.add("@" + tag(l)) }
             val priority = o.optInt("priority", 4)
             if (priority in 1..3) words.add("p$priority")
-            return Said(title, (listOf(title) + words.distinct()).joinToString(" "), o.optString("notes").trim())
+            val steps = o.optJSONArray("subtasks") ?: JSONArray()
+            val subs = (0 until steps.length()).map { steps.optString(it).replace(Regex("\\s+"), " ").trim() }.filter { it.isNotEmpty() }
+            return Said(title, (listOf(title) + words.distinct()).joinToString(" "), o.optString("notes").trim(), subs)
         }
     }
 }

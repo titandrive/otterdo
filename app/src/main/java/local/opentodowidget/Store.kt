@@ -145,6 +145,11 @@ object Store {
         writeAdds(context, adds(context).filter { it.key != add.key } + add)
     }
 
+    /** The waiting task [key] is now [id] on the server: its waiting sub-tasks are told. */
+    fun adopt(context: Context, key: String, id: String) = synchronized(lock) {
+        writeAdds(context, adds(context).map { if (it.parent == Add.ID + key) it.under(id) else it })
+    }
+
     fun removeAdd(context: Context, key: String) = synchronized(lock) {
         writeAdds(context, adds(context).filter { it.key != key })
     }

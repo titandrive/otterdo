@@ -25,7 +25,7 @@ class Add(
     val fields: JSONObject?,
     /** When it was typed, unix ms: the order the waiting ones are sent in. */
     val at: Long,
-    /** The task this is a sub-task of; and the project it goes to when its line names none: its parent's, or quick add's default. */
+    /** The task this is a sub-task of ([ID] and a key while that one waits here too); and the project it goes to when its line names none: its parent's, or quick add's default. */
     val parent: String? = null,
     val parentProject: String? = null,
 ) {
@@ -33,6 +33,9 @@ class Add(
         .put("key", key).put("line", line).put("notes", notes).put("today", today).put("now", now)
         .put("title", title ?: JSONObject.NULL).put("fields", fields ?: JSONObject.NULL).put("at", at)
         .put("parent", parent ?: JSONObject.NULL).put("parent_project", parentProject ?: JSONObject.NULL)
+
+    /** The same task under [id], or under none: for one whose parent was itself waiting. */
+    fun under(id: String?): Add = Add(key, line, notes, today, now, title, fields, at, id, parentProject)
 
     /** The line alone as the title: what is sent when the server refuses the task as it was read. */
     fun plain(): Add = Add("$key-plain", line, notes, today, now, line.trim(), JSONObject(), at, parent, parentProject.takeIf { parent != null })
@@ -71,8 +74,9 @@ class Add(
     /**
      * Adds the task on the server; returns what could not be saved with it, if anything. An
      * [IOException] means the server was not reached and the task may be sent again as it is.
+     * [made] is told the new task's id as soon as there is one.
      */
-    fun send(api: Api): String? {
+    fun send(api: Api, made: (String) -> Unit = {}): String? {
         val p = if (fields != null) Parsed(line, title.orEmpty(), fields, emptyList()) else try {
             QuickText.read(api, line, today, now)
         } catch (e: ApiException) {
@@ -105,6 +109,7 @@ class Add(
         val reminders = f.optJSONArray("reminders")?.takeIf { it.length() > 0 }
         val task = api.post("/tasks?default_reminder=${reminders == null}", body, key)
         val id = task.str("id") ?: task.optJSONObject("task")?.str("id")
+        if (id != null) made(id)
         val links = f.optJSONArray("links")
         var missed = 0
         if (id != null) {

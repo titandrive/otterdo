@@ -49,6 +49,8 @@ class RambleActivity : SheetActivity() {
         val line = QuickLine(this@RambleActivity)
         var parsed: Parsed? = null
         lateinit var view: View
+        /** Its sub-tasks: plain titles, not read as quick-add lines. */
+        val subs = ArrayList<EditText>()
 
         fun read(done: () -> Unit = {}) {
             val text = line.text.toString()
@@ -414,6 +416,7 @@ class RambleActivity : SheetActivity() {
             marginStart = px(4f)
             topMargin = px(4f)
         })
+        for (s in e.said.subs) column.addView(subRow(e, s, column), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         card.addView(column, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         card.addView(glyph(R.drawable.ic_x, R.color.muted, 11f).apply {
             contentDescription = "Remove"
@@ -424,6 +427,37 @@ class RambleActivity : SheetActivity() {
             }
         }, LinearLayout.LayoutParams(px(42f), px(42f)))
         return card
+    }
+
+    private fun subRow(e: Entry, title: String, column: LinearLayout): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val field = EditText(this).apply {
+            background = null
+            typeface = mono
+            includeFontPadding = false
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            setHorizontallyScrolling(false)
+            maxLines = 3
+            setTextColor(getColor(R.color.subtext1))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(px(4f), px(6f), px(4f), px(6f))
+            setText(title)
+        }
+        e.subs.add(field)
+        row.addView(text("\u2022", R.color.mauve, 14f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(8f) })
+        row.addView(field, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(4f) })
+        row.addView(glyph(R.drawable.ic_x, R.color.muted, 11f).apply {
+            contentDescription = "Remove"
+            setOnClickListener {
+                e.subs.remove(field)
+                column.removeView(row)
+            }
+        }, LinearLayout.LayoutParams(px(36f), px(36f)))
+        return row
     }
 
     /** Reads what is not read yet, then keeps every task and has them sent. */
@@ -441,10 +475,18 @@ class RambleActivity : SheetActivity() {
         val prefs = Prefs(this)
         val home = AddTo.project(prefs.addTo, prefs.addedTo, projects.keys)
         val at = System.currentTimeMillis()
-        all.forEachIndexed { i, e ->
+        // Counts up with each, so that a task is sent before its sub-tasks.
+        var n = at
+        for (e in all) {
             val text = e.line.text.toString().trim()
             val p = e.parsed?.takeIf { it.line == e.line.text.toString() }
-            Store.addAdd(this, Add(e.key, text, e.said.notes, LocalDate.now().toString(), clock(), p?.title, p?.fields, at + i, null, home))
+            Store.addAdd(this, Add(e.key, text, e.said.notes, LocalDate.now().toString(), clock(), p?.title, p?.fields, n++, null, home))
+            // Where the task itself goes; unread, only the server knows.
+            val project = p?.fields?.let { f -> f.str("project_id") ?: home.takeIf { f.str("sector") == null } }
+            for (s in e.subs) {
+                val sub = s.text.toString().trim()
+                if (sub.isNotEmpty()) Store.addAdd(this, Add(UUID.randomUUID().toString(), sub, "", LocalDate.now().toString(), clock(), sub, JSONObject(), n++, Add.ID + e.key, project))
+            }
         }
         TodayWidget.redrawAll(this)
         Sync.runAsync(this)

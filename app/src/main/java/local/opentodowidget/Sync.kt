@@ -152,13 +152,18 @@ object Sync {
     private fun sendAdds(context: Context, api: Api): String? {
         fun stops(e: ApiException) = e.status == 401 || e.status == 429 || e.status >= 500 || e.code == "insufficient_scope"
         var refused: String? = null
-        for (add in Store.adds(context)) {
+        while (true) {
+            // Read again each time: sending a task gives its waiting sub-tasks their parent.
+            val next = Store.adds(context).firstOrNull() ?: break
+            // A parent that was refused is not coming: its sub-tasks are kept as tasks.
+            val add = if (next.parent?.startsWith(Add.ID) == true) next.under(null) else next
+            val adopt = { id: String -> Store.adopt(context, add.key, id) }
             try {
-                add.send(api)
+                add.send(api, adopt)
             } catch (e: ApiException) {
                 if (stops(e)) throw e
                 try {
-                    add.plain().send(api)
+                    add.plain().send(api, adopt)
                 } catch (again: ApiException) {
                     if (stops(again)) throw again
                     refused = "The server refused a task saved offline (${again.message ?: "HTTP ${again.status}"}): ${add.line.take(60)}"
