@@ -499,7 +499,7 @@ class SettingsActivity : ComponentActivity() {
         var key by remember { mutableStateOf("") }
         var checking by remember { mutableStateOf(false) }
         var problem by remember { mutableStateOf<String?>(null) }
-        SectionCard("Ramble", R.drawable.ic_mic) {
+        SectionCard("Ramble", R.drawable.ic_ramble) {
             if (saved) {
                 SettingLabel("Claude is set up", "The microphone on the widget turns what you say into tasks. The words and your project and label names go to Anthropic")
                 QuietButton("Remove API key") {

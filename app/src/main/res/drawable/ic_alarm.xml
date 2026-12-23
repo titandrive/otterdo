@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide "alarm-clock" (lucide-static 0.460.0, ISC licence), its margin trimmed for a small size. White so it can be tinted. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="12.6dp" android:height="11dp" android:viewportWidth="12.6" android:viewportHeight="11">
-    <path android:pathData="M6.3,1.7 A4.2,4.2 0 1 1 6.3,10.1 A4.2,4.2 0 1 1 6.3,1.7 Z M6.3,3.9 V6 H7.9 M0.9,2.7 L2.8,0.9 M11.7,2.7 L9.8,0.9 M3.3,9.4 L2.5,10.4 M9.3,9.4 L10.1,10.4" android:strokeWidth="1.0" android:strokeColor="#ffffffff" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" />
+    android:width="12.6dp" android:height="11dp" android:viewportWidth="25.2" android:viewportHeight="22">
+    <group android:translateX="0.6" android:translateY="-1">
+        <path android:pathData="M4 13 a8 8 0 1 0 16 0 a8 8 0 1 0 -16 0 Z" android:strokeColor="#ffffffff" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M12 9 v4 l2 2" android:strokeColor="#ffffffff" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M5 3 2 6" android:strokeColor="#ffffffff" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="m22 6 -3 -3" android:strokeColor="#ffffffff" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M6.38 18.7 4 21" android:strokeColor="#ffffffff" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M17.64 18.67 20 21" android:strokeColor="#ffffffff" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
 </vector>

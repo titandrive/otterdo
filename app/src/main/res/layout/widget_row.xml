@@ -112,8 +112,8 @@
 
                 <ImageView
                     android:id="@+id/repeat"
-                    android:layout_width="11.8dp"
-                    android:layout_height="8.8dp"
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
                     android:layout_marginStart="2.3dp"
                     android:layout_marginEnd="1.5dp"
                     android:importantForAccessibility="no"

@@ -104,7 +104,7 @@
                 android:layout_height="48dp"
                 android:contentDescription="@string/ramble"
                 android:padding="12dp"
-                android:src="@drawable/ic_mic"
+                android:src="@drawable/ic_ramble"
                 android:tint="@color/mauve" />
 
             <ImageView

@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide "repeat" (lucide-static 0.460.0, ISC licence), its margin trimmed for a small size. White so it can be tinted. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="11.8dp" android:height="8.8dp" android:viewportWidth="11.8" android:viewportHeight="8.8">
-    <path android:pathData="M0.9,4.1 V3.5 A2,2 0 0 1 2.9,1.5 H10.3 M8.8,0.5 L10.5,1.5 L8.8,2.6 M10.9,4.7 V5.3 A2,2 0 0 1 8.9,7.3 H1.5 M3,6.2 L1.3,7.3 L3,8.3" android:strokeWidth="1.0" android:strokeColor="#ffffffff" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" />
+    android:width="11dp" android:height="11dp" android:viewportWidth="22" android:viewportHeight="22">
+    <group android:translateX="-1" android:translateY="-1">
+        <path android:pathData="m17 2 4 4 -4 4" android:strokeColor="#ffffffff" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M3 11 v-1 a4 4 0 0 1 4 -4 h14" android:strokeColor="#ffffffff" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="m7 22 -4 -4 4 -4" android:strokeColor="#ffffffff" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M21 13 v1 a4 4 0 0 1 -4 4 H3" android:strokeColor="#ffffffff" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
 </vector>

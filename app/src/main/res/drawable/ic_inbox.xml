@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide "inbox" (lucide-static 0.460.0, ISC licence), its margin trimmed for a small size. White so it can be tinted. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="12dp" android:height="12dp" android:viewportWidth="11" android:viewportHeight="11">
-    <path android:pathData="M1.1,6.4 L2.5,1.7 A1.3,1.3 0 0 1 3.75,0.8 H7.25 A1.3,1.3 0 0 1 8.5,1.7 L9.9,6.4 V8.9 A1.3,1.3 0 0 1 8.6,10.2 H2.4 A1.3,1.3 0 0 1 1.1,8.9 Z M1.1,6.4 H3.8 A1.7,1.7 0 0 0 7.2,6.4 H9.9" android:strokeWidth="1.0" android:strokeColor="#ffffffff" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" />
+    android:width="12dp" android:height="12dp" android:viewportWidth="22" android:viewportHeight="22">
+    <group android:translateX="-1" android:translateY="-1">
+        <path android:pathData="M22 12 L16 12 L14 15 L10 15 L8 12 L2 12" android:strokeColor="#ffffffff" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M5.45 5.11 2 12 v6 a2 2 0 0 0 2 2 h16 a2 2 0 0 0 2 -2 v-6 l-3.45 -6.89 A2 2 0 0 0 16.76 4 H7.24 a2 2 0 0 0 -1.79 1.11 z" android:strokeColor="#ffffffff" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
 </vector>
