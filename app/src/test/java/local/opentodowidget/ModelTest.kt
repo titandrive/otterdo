@@ -688,6 +688,16 @@ class ModelTest {
         val shop = said("""{"title":"Go to the store","date":"2026-12-23","subtasks":["Milk"," Eggs ",""]}""")!!
         assertEquals("Go to the store tomorrow", shop.line)
         assertEquals(listOf("Milk", "Eggs"), shop.subs)
+        assertEquals("Call mom 17:00", said("""{"when":"at five","title":"Call mom","date":"","time":"17:00"}""")!!.line)
+        // The day said but no date given for it, or left in the title: it is never lost.
+        assertEquals("Go to the store tomorrow", said("""{"when":"tomorrow","title":"Go to the store","date":""}""")!!.line)
+        val left = said("""{"when":"tomorrow","title":"Go to the store tomorrow","date":"2026-12-23"}""")!!
+        assertEquals("Go to the store", left.title)
+        assertEquals("Go to the store tomorrow", left.line)
+        assertEquals("Tomorrow", said("""{"when":"tomorrow","title":"Tomorrow"}""")!!.title)
+        assertEquals(listOf("tomorrow"), shop.tiles().map { shop.line.substring(it.start, it.end) })
+        assertEquals("words", Claude.about(emptyList(), "words"))
+        assertEquals("The list so far, corrected by hand:\n- Go to the store tomorrow\n  - Milk\n  - Eggs\n\nSaid after that:\nmake that friday", Claude.about(listOf(shop), "make that friday"))
         // Waiting under a task that waits too, then under the one the server made of it.
         val milk = Add.parse(Add("s", "Milk", "", "2026-12-22", "12:00", "Milk", JSONObject(), 2, Add.ID + "k", "p").toJson())!!
         assertEquals("add:k", milk.task().parentId)

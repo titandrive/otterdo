@@ -30,16 +30,50 @@
                 android:background="@drawable/handle_bg" />
         </FrameLayout>
 
-        <TextView
-            android:id="@+id/title"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:fontFamily="@font/jetbrains_mono"
-            android:includeFontPadding="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
             android:paddingHorizontal="16dp"
-            android:paddingBottom="12dp"
-            android:textColor="@color/mauve"
-            android:textSize="17sp" />
+            android:paddingBottom="10dp">
+
+            <!-- Swells with the voice while the pane listens. -->
+            <FrameLayout
+                android:id="@+id/mic"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginEnd="10dp"
+                android:clipChildren="false"
+                android:visibility="gone">
+
+                <View
+                    android:id="@+id/mic_ring"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_gravity="center"
+                    android:alpha="0.5"
+                    android:background="@drawable/mic_bg" />
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_mic"
+                    android:tint="@color/mauve" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:fontFamily="@font/jetbrains_mono"
+                android:includeFontPadding="false"
+                android:textColor="@color/mauve"
+                android:textSize="17sp" />
+        </LinearLayout>
 
         <ScrollView
             android:id="@+id/scroll"

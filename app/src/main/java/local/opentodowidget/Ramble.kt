@@ -6,6 +6,9 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
@@ -80,7 +83,21 @@ class RambleActivity : SheetActivity() {
     private var step = Step.NOTE
     private var words = ""
     private var listener: Listener? = null
-    private var live: TextView? = null
+    /** Where the tasks as they stand so far are shown. */
+    private var forming: LinearLayout? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val liveIo = Executors.newSingleThreadExecutor()
+    private val glance = Runnable { glance() }
+    private var lastAsked = 0L
+    /** A reading of the words so far is on its way. */
+    private var glancing = false
+    private var missed = 0
+    /** The last reading made while listening: the words it was made of, and its tasks. */
+    private var formed: Pair<String, List<Said>>? = null
+    /** What [forming] shows. */
+    private var shown: List<String> = emptyList()
+    /** The list as it was left in the review when talking went on: what is said now is said about it. */
+    private var base: List<Said> = emptyList()
     private var mic: View? = null
     private var field: EditText? = null
     private val entries = ArrayList<Entry>()
@@ -103,6 +120,7 @@ class RambleActivity : SheetActivity() {
         body = findViewById(R.id.body)
         status = findViewById(R.id.status)
         foot = findViewById(R.id.foot)
+        mic = findViewById(R.id.mic)
         root.setOnClickListener { leave() }
         drag(findViewById(R.id.handle), sheet, down = {
             leave()
@@ -143,15 +161,23 @@ class RambleActivity : SheetActivity() {
     override fun onStop() {
         super.onStop()
         if (step == Step.LISTEN && !isFinishing) {
-            listener?.close()
-            showWords()
+            pauseListening()
         }
+    }
+
+    /** The microphone off, and what there is so far to look over. */
+    private fun pauseListening() {
+        listener?.close()
+        val done = formed?.takeIf { it.first == words }?.second.orEmpty().ifEmpty { if (words.isBlank()) base else emptyList() }
+        if (done.isEmpty()) showWords() else review(done)
     }
 
     override fun onDestroy() {
         listener?.close()
         parser?.close()
+        main.removeCallbacks(glance)
         io.shutdown()
+        liveIo.shutdown()
         super.onDestroy()
     }
 
@@ -166,8 +192,9 @@ class RambleActivity : SheetActivity() {
 
     private fun clear(to: Step, heading: String) {
         step = to
-        live = null
-        mic = null
+        forming = null
+        main.removeCallbacks(glance)
+        mic?.visibility = View.GONE
         field = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         title.text = heading
@@ -224,42 +251,122 @@ class RambleActivity : SheetActivity() {
         }
     }
 
+    /** More was said: the tasks are read again at the next pause, or every few seconds of talk without one. */
+    private fun heard() {
+        main.removeCallbacks(glance)
+        main.postDelayed(glance, minOf(PAUSE_MS, lastAsked + STEADY_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+    }
+
+    /**
+     * A first reading of the words so far, to show the tasks taking shape. Always by the cheapest
+     * model, since there is one at every pause; a failure says nothing here, as Done will.
+     */
+    private fun glance() {
+        val said = words
+        if (step != Step.LISTEN || glancing || said.isBlank() || formed?.first == said || missed >= 3) return
+        val key = Prefs(this).claudeKey ?: return
+        glancing = true
+        val list = base
+        lastAsked = SystemClock.elapsedRealtime()
+        val today = LocalDate.now()
+        val now = clock()
+        val boxes = projects.values.map { it.name }
+        val tags = labels.map { it.name }
+        liveIo.execute {
+            val tasks = runCatching { Claude(key, Claude.DEFAULT).tasks(said, today, now, boxes, tags, list) }.getOrNull()
+            runOnUiThread {
+                glancing = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                // Asked before the list was changed by hand: no longer about this one.
+                if (list !== base) {
+                    if (step == Step.LISTEN && words.isNotBlank()) heard()
+                    return@runOnUiThread
+                }
+                if (tasks == null) {
+                    missed++
+                    if (step == Step.LISTEN) say("Can\u2019t reach Claude right now. Keep talking, your words are kept.")
+                } else {
+                    missed = 0
+                    if (step == Step.LISTEN) say(null)
+                    formed = said to tasks
+                    showForming(tasks)
+                }
+                if (step == Step.LISTEN && words != said) {
+                    main.removeCallbacks(glance)
+                    main.postDelayed(glance, PAUSE_MS)
+                }
+            }
+        }
+    }
+
+    /** The tasks as they stand, nothing to tap: they change with the next words. */
+    private fun card(s: Said): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.field_bg)
+            setPadding(px(12f), px(10f), px(12f), px(10f))
+        }
+        card.addView(QuickLine(this).apply {
+            background = null
+            typeface = mono
+            includeFontPadding = false
+            keyListener = null
+            isFocusable = false
+            isClickable = false
+            isCursorVisible = false
+            setHorizontallyScrolling(false)
+            setTextColor(getColor(R.color.text))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setPadding(px(4f), px(4f), px(4f), px(4f))
+            setLineSpacing(px(4f).toFloat(), 1f)
+            setText(s.line)
+            show(s.tiles())
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        if (s.notes.isNotEmpty()) card.addView(text(s.notes, R.color.muted, 13f, 4), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = px(4f) })
+        for (sub in s.subs) card.addView(text("\u2022 $sub", R.color.subtext1, 14f, 3), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            marginStart = px(8f)
+            topMargin = px(5f)
+        })
+        return card
+    }
+
+    /** Lays out the tasks so far, and brings the first that is new or changed into view. */
+    private fun showForming(tasks: List<Said>) {
+        val f = forming ?: return
+        val now = tasks.map { it.line + "\n" + it.notes + "\n" + it.subs.joinToString("\n") }
+        if (now == shown) return
+        val changed = now.indexOfFirst { it !in shown }
+        shown = now
+        f.removeAllViews()
+        for (s in tasks) f.addView(card(s), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = px(8f) })
+        scroll.post { f.getChildAt(changed)?.let { scroll.requestChildRectangleOnScreen(f, android.graphics.Rect(0, it.top, 1, it.bottom), false) } }
+    }
+
     /** Listens; what was already said stays in front of what comes. */
     private fun listen() {
         val before = words
         clear(Step.LISTEN, "Listening\u2026")
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         fun joined(w: String) = listOf(before, w).filter { it.isNotBlank() }.joinToString(" ")
-        val circle = FrameLayout(this).apply {
-            val ring = View(this@RambleActivity).apply {
-                setBackgroundResource(R.drawable.mic_bg)
-                alpha = 0.35f
-            }
-            addView(ring, FrameLayout.LayoutParams(px(56f), px(56f), Gravity.CENTER))
-            addView(glyph(R.drawable.ic_mic, R.color.mauve), FrameLayout.LayoutParams(px(28f), px(28f), Gravity.CENTER))
-            mic = ring
-        }
-        body.addView(circle, LinearLayout.LayoutParams(MATCH_PARENT, px(96f)))
-        val t = text(before, R.color.text, 17f, Int.MAX_VALUE)
-        // Only the heading until there are words.
-        t.visibility = if (before.isEmpty()) View.GONE else View.VISIBLE
-        t.setLineSpacing(px(3f).toFloat(), 1f)
-        body.addView(t, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        live = t
+        mic?.visibility = View.VISIBLE
+        forming = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { body.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
+        shown = emptyList()
+        (formed?.second ?: base).takeIf { it.isNotEmpty() }?.let { showForming(it) }
+        lastAsked = SystemClock.elapsedRealtime()
+        if (before.isNotEmpty() && formed?.first != before) heard()
         button("Done", true) { finishListening() }
+        val ring = findViewById<View>(R.id.mic_ring)
         listener?.close()
         listener = Listener(
             this,
             onText = { w ->
                 if (step == Step.LISTEN && w.isNotBlank()) {
                     words = joined(w)
-                    live?.text = words
-                    live?.visibility = View.VISIBLE
-                    scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+                    heard()
                 }
             },
-            onLevel = { l -> mic?.animate()?.scaleX(1f + 0.6f * l)?.scaleY(1f + 0.6f * l)?.setDuration(80)?.start() },
-            onStop = { why -> if (step == Step.LISTEN) { showWords(); say(why) } },
+            onLevel = { l -> ring.animate().scaleX(1f + 0.5f * l).scaleY(1f + 0.5f * l).setDuration(80).start() },
+            onStop = { why -> if (step == Step.LISTEN) { if (why == null) settle() else { showWords(); say(why) } } },
         ).also { it.start() }
     }
 
@@ -269,10 +376,19 @@ class RambleActivity : SheetActivity() {
         listener?.finish { _ ->
             // The words as shown already hold all that was heard but the last correction.
             if (words.isBlank()) words = before
-            if (words.isBlank()) {
+            settle()
+        }
+    }
+
+    /** Listening is over: on to the review, by way of Claude if the last words are not in the list yet. */
+    private fun settle() {
+        when {
+            words.isNotBlank() -> ask()
+            base.isNotEmpty() -> review(base)
+            else -> {
                 showWords()
                 say("Nothing was heard.")
-            } else ask()
+            }
         }
     }
 
@@ -308,15 +424,22 @@ class RambleActivity : SheetActivity() {
 
     private fun ask() {
         val prefs = Prefs(this)
+        // Read already, at the last pause, by the model that would be asked now.
+        formed?.takeIf { it.first == words && it.second.isNotEmpty() && prefs.claudeModel == Claude.DEFAULT }?.let {
+            hideKeyboard()
+            return review(it.second)
+        }
         val key = prefs.claudeKey ?: return note("Add your Anthropic API key in the widget\u2019s settings first.", "Open settings") { settings() }
         hideKeyboard()
         clear(Step.THINK, "Making tasks\u2026")
         body.addView(ProgressBar(this).apply { indeterminateTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.mauve)) }, LinearLayout.LayoutParams(MATCH_PARENT, px(36f)).apply { bottomMargin = px(12f) })
-        body.addView(text(words, R.color.muted, 15f, 8), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        // The list so far, until the last words are in it.
+        for (s in formed?.second.orEmpty().ifEmpty { base }) body.addView(card(s), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = px(8f) })
         button("Cancel", false) { asked++; showWords() }
         val n = ++asked
         val claude = Claude(key, prefs.claudeModel)
         val said = words
+        val list = base
         val today = LocalDate.now()
         val now = clock()
         val boxes = projects.values.map { it.name }
@@ -324,7 +447,7 @@ class RambleActivity : SheetActivity() {
         io.execute {
             var problem: String? = null
             val tasks = try {
-                claude.tasks(said, today, now, boxes, tags)
+                claude.tasks(said, today, now, boxes, tags, list)
             } catch (e: ClaudeException) {
                 problem = e.message
                 null
@@ -340,6 +463,8 @@ class RambleActivity : SheetActivity() {
                 if (n != asked || isFinishing || isDestroyed) return@runOnUiThread
                 when {
                     tasks == null -> { showWords(); failed(problem) }
+                    // All of it taken back by voice.
+                    tasks.isEmpty() && list.isNotEmpty() -> finish()
                     tasks.isEmpty() -> { showWords(); say("Claude found nothing to do in this.") }
                     else -> review(tasks)
                 }
@@ -355,7 +480,7 @@ class RambleActivity : SheetActivity() {
             words = field?.text?.toString()?.trim().orEmpty()
             if (words.isNotEmpty()) {
                 val short = words.length <= 120
-                review(listOf(if (short) Said(words, words, "") else words.take(80).substringBeforeLast(' ').let { Said(it, it, words) }))
+                review(base + (if (short) Said(words, words, "") else words.take(80).substringBeforeLast(' ').let { Said(it, it, words) }))
             }
         }
         button("Try again", true) {
@@ -371,7 +496,21 @@ class RambleActivity : SheetActivity() {
         entries.clear()
         for (s in tasks) entries.add(Entry(s).also { it.view = row(it); body.addView(it.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = px(8f) }) })
         entries.forEach { it.read() }
-        button("Back", false) { entries.clear(); showWords() }
+        button("Keep talking", false) {
+            // As it stands now, with what was changed by hand.
+            base = entries.filter { it.line.text.isNotBlank() }.map { e ->
+                val line = e.line.text.toString().trim()
+                val subs = e.subs.map { it.text.toString().trim() }.filter { it.isNotEmpty() }
+                if (line == e.said.line) Said(e.said.title, line, e.said.notes, subs, e.said.parts)
+                // The words of the title stay words only where they still open the line.
+                else Said(e.said.title.takeIf { line.startsWith("$it ") || line == it }.orEmpty(), line, e.said.notes, subs)
+            }
+            formed = null
+            words = ""
+            entries.clear()
+            hideKeyboard()
+            begin()
+        }
         button("", true) { addAll() }
         count()
     }
@@ -499,11 +638,10 @@ class RambleActivity : SheetActivity() {
     /** Closes the pane; with something said, only when that is told to go. */
     private fun leave() {
         val said = field?.text?.toString() ?: words
-        if (said.isBlank() || step == Step.NOTE) return finish()
+        if ((said.isBlank() && base.isEmpty()) || step == Step.NOTE) return finish()
         if (step == Step.LISTEN) {
-            // The first way out stops the microphone and leaves the words.
-            listener?.close()
-            return showWords()
+            // The first way out stops the microphone and leaves what there is.
+            return pauseListening()
         }
         if (step == Step.THINK) {
             asked++
@@ -518,5 +656,10 @@ class RambleActivity : SheetActivity() {
             held.forEach { foot.addView(it) }
         }
         foot.getChildAt(0).tag = "leave"
+    }
+
+    private companion object {
+        const val PAUSE_MS = 900L
+        const val STEADY_MS = 6_000L
     }
 }
