@@ -329,7 +329,7 @@ class SettingsActivity : ComponentActivity() {
                     SectionCard("Server", R.drawable.ic_server) {
                         if (connected) {
                             val name = remember(version) { prefs.userName }
-                            val count = remember(version) { Lists.rows(this@SettingsActivity, shown).size }
+                            val count = remember(version) { Lists.rows(this@SettingsActivity, shown).count { !it.done } }
                             SettingLabel(
                                 if (name != null) "Connected as $name" else "Connected",
                                 "${prefs.server.removePrefix("https://")} · $count ${if (count == 1) "task" else "tasks"} in Today",

@@ -261,7 +261,7 @@ class MenuActivity : SheetActivity() {
             Triple(ViewSpec.UPCOMING, R.drawable.ic_upcoming, R.color.mauve),
             Triple(ViewSpec.INBOX, R.drawable.ic_inbox, R.color.blue),
         )) {
-            val count = if (snapshot == null) null else Lists.rows(this, spec.copy(kind = kind)).size.toString()
+            val count = if (snapshot == null) null else Lists.rows(this, spec.copy(kind = kind)).count { !it.done }.toString()
             row(icon, tint, Lists.name(this, kind), inset = if (kind == ViewSpec.INBOX) 2.5f else 0f, note = count, ticked = spec.kind == kind) {
                 set(spec.copy(kind = kind))
                 finish()

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The ring, filled, with a tick cut out of it: a task ticked a moment ago. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp" android:height="18dp" android:viewportWidth="18" android:viewportHeight="18">
+    <path android:fillColor="#ffffffff" android:fillType="evenOdd"
+        android:pathData="M9,0 A9,9 0 1 1 9,18 A9,9 0 1 1 9,0 Z M7.7,12.9 L14,6.6 L12.7,5.3 L7.7,10.3 L5.3,7.9 L4,9.2 Z" />
+</vector>

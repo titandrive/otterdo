@@ -12,7 +12,12 @@ data class Pending(
     val recurring: Boolean,
     /** When it was ticked, unix ms: the completion time sent to the server. */
     val at: Long,
-)
+    /** Until then, unix ms, it is only crossed out here and can be taken back; it is sent after. */
+    val until: Long = 0,
+) {
+    /** Still to be taken back. Not before it was ticked either, should the clock be set back meanwhile. */
+    fun held(now: Long = System.currentTimeMillis()): Boolean = now in at until until
+}
 
 /** A change made to a task in its pane that the server has not got yet: the fields to PATCH. */
 class Edit(val id: String, val patch: JSONObject, val at: Long)
@@ -88,7 +93,7 @@ object Store {
             val o = JSONObject(f.readText())
             o.keys().asSequence().mapNotNull { id ->
                 val p = o.optJSONObject(id) ?: return@mapNotNull null
-                Pending(id, p.str("occurrence"), p.optBoolean("recurring", false), p.optLong("at", 0))
+                Pending(id, p.str("occurrence"), p.optBoolean("recurring", false), p.optLong("at", 0), p.optLong("until", 0))
             }.toList()
         } catch (e: Exception) {
             emptyList()
@@ -97,12 +102,20 @@ object Store {
 
     private fun writePending(context: Context, list: List<Pending>) {
         val o = JSONObject()
-        for (p in list) o.put(p.id, JSONObject().put("occurrence", p.occurrence ?: JSONObject.NULL).put("recurring", p.recurring).put("at", p.at))
+        for (p in list) o.put(p.id, JSONObject().put("occurrence", p.occurrence ?: JSONObject.NULL).put("recurring", p.recurring).put("at", p.at).put("until", p.until))
         pendingFile(context).writeText(o.toString())
     }
 
     fun addPending(context: Context, p: Pending) = synchronized(lock) {
         writePending(context, pending(context).filter { it.id != p.id } + p)
+    }
+
+    /** Takes back a tick that is still held; false when there is none (it is on its way, or was never made). */
+    fun takeBack(context: Context, id: String): Boolean = synchronized(lock) {
+        val list = pending(context)
+        if (list.none { it.id == id && it.held() }) return false
+        writePending(context, list.filter { it.id != id })
+        true
     }
 
     fun removePending(context: Context, id: String) = synchronized(lock) {

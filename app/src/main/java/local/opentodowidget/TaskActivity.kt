@@ -415,29 +415,38 @@ class TaskActivity : SheetActivity() {
         }
 
         // Its sub-tasks, and one more.
-        val hidden = Store.pending(this).mapTo(HashSet()) { it.id }
+        val (held, gone) = Store.pending(this).partition { it.held() }
+        val hidden = gone.mapTo(HashSet()) { it.id }
+        val crossed = held.mapTo(HashSet()) { it.id }
         val subs = snapshot?.children(id, hidden).orEmpty()
         val waiting = Store.adds(this).filter { it.parent == id }
         if (subs.isNotEmpty() || waiting.isNotEmpty()) content.addView(View(this), LinearLayout.LayoutParams(MATCH_PARENT, px(12f)))
-        fun sub(title: String, priority: Int, tick: (() -> Unit)?) {
+        fun sub(title: String, priority: Int, done: Boolean = false, tick: (() -> Unit)?) {
             val s = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(px(16f), 0, px(24f), 0)
             }
             s.addView(
-                glyph(if (priority == 4) R.drawable.ic_ring else R.drawable.ic_ring_priority, Palette.priority(priority), 11f).apply {
+                glyph(if (done) R.drawable.ic_ring_done else if (priority == 4) R.drawable.ic_ring else R.drawable.ic_ring_priority, Palette.priority(priority), 11f).apply {
                     if (tick != null) setOnClickListener { tick() } else alpha = 0.4f
                 },
                 LinearLayout.LayoutParams(px(40f), px(40f)),
             )
-            s.addView(text(title, if (tick != null) R.color.text else R.color.muted, 16f, 2), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(9.5f) })
+            s.addView(
+                text(title, if (tick != null && !done) R.color.text else R.color.muted, 16f, 2).apply { if (done) paintFlags = paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG },
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(9.5f) },
+            )
             content.addView(s, LinearLayout.LayoutParams(MATCH_PARENT, px(44f)))
         }
-        for (s in subs) sub(s.title, s.priority) {
-            Tick.task(this, s.id)
+        for (s in subs) sub(s.title, s.priority, s.id in crossed) {
+            if (!Tick.undo(this, s.id)) {
+                Tick.task(this, s.id)
+                // Then it goes, as on the widget.
+                upper.postDelayed({ if (!isDestroyed) render() }, Tick.HOLD_MS + 100)
+            }
             render()
         }
-        for (a in waiting) sub((a.title?.takeIf { it.isNotBlank() } ?: a.line.trim()) + (if (a.key in fresh) "" else " · " + getString(R.string.row_waiting)), a.task().priority, null)
+        for (a in waiting) sub((a.title?.takeIf { it.isNotBlank() } ?: a.line.trim()) + (if (a.key in fresh) "" else " · " + getString(R.string.row_waiting)), a.task().priority, tick = null)
         content = lower
         // While one is typed, its field stands where this was.
         if (entry.visibility != View.VISIBLE) content.addView(

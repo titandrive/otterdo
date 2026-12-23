@@ -663,4 +663,15 @@ class ModelTest {
         assertEquals("Ask tom about May", p.title)
         assertEquals(line, p.line)
     }
+
+    @Test
+    fun aTickIsHeldForAMoment() {
+        val p = Pending("a", null, false, 1_000, 6_000)
+        assertTrue(p.held(1_000) && p.held(5_999))
+        assertFalse(p.held(6_000))
+        // The clock set back: sent rather than held for as long as that is.
+        assertFalse(p.held(500))
+        // One from a reminder, or from before ticks were held.
+        assertFalse(Pending("a", null, false, 1_000).held(1_000))
+    }
 }

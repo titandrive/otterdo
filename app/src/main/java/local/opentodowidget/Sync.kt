@@ -68,6 +68,8 @@ object Sync {
         busy = false
         TodayWidget.redrawAll(app)
         Reminders.arm(app)
+        // This run may have used up the job that was to send a tick still held.
+        if (Store.pending(app).any { it.held() }) SyncJob.soon(app, Tick.HOLD_MS + 1_000)
         error
     }
 
@@ -99,6 +101,8 @@ object Sync {
      */
     private fun push(context: Context, api: Api) {
         for (p in Store.pending(context)) {
+            // Crossed out, and may yet be taken back.
+            if (p.held()) continue
             try {
                 val done = JSONObject().put("completed_at", p.at)
                 if (p.recurring && p.occurrence != null) {
@@ -200,7 +204,14 @@ class SyncJob : JobService() {
         fun cancel(context: Context) = context.getSystemService(JobScheduler::class.java).cancel(PERIODIC)
 
         /** A refresh as soon as there is a network, for when this process may not live long enough to do it itself. */
-        fun soon(context: Context) {
+        /** With [after], not before that many ms: a tick that is held first. */
+        fun soon(context: Context, after: Long = 0) {
+            if (after > 0) {
+                context.getSystemService(JobScheduler::class.java).schedule(
+                    JobInfo.Builder(NOW, ComponentName(context, SyncJob::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setMinimumLatency(after).build(),
+                )
+                return
+            }
             val b = JobInfo.Builder(NOW, ComponentName(context, SyncJob::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) b.setExpedited(true) else b.setOverrideDeadline(0)
             val js = context.getSystemService(JobScheduler::class.java)

@@ -9,6 +9,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.text.format.DateFormat
+import android.text.SpannableString
+import android.text.style.StrikethroughSpan
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
@@ -242,9 +244,9 @@ object RowViews {
 
     fun build(context: Context, r: Row, today: LocalDate): RemoteViews {
         val v = RemoteViews(context.packageName, R.layout.widget_row)
-        v.setTextViewText(R.id.title, r.title)
+        v.setTextViewText(R.id.title, if (r.done) SpannableString(r.title).apply { setSpan(StrikethroughSpan(), 0, length, 0) } else r.title)
         // The colours the layout names, said again: the launcher draws this and knows no theme.
-        v.textColor(context, R.id.title, R.color.text)
+        v.textColor(context, R.id.title, if (r.done) R.color.muted else R.color.text)
         v.tint(context, R.id.alarm, R.color.subtext1)
         v.textColor(context, R.id.alarm_count, R.color.subtext1)
         v.textColor(context, R.id.labels, R.color.muted)
@@ -252,7 +254,8 @@ object RowViews {
         v.ink(context, R.id.divider, "setBackgroundColor", R.color.divider)
 
         // The ring: thin and muted without a priority, heavier and tinted with one.
-        v.setImageViewResource(R.id.ring, if (r.priority == 4) R.drawable.ic_ring else R.drawable.ic_ring_priority)
+        v.setContentDescription(R.id.check, context.getString(if (r.done) R.string.undo_complete else R.string.complete))
+        v.setImageViewResource(R.id.ring, if (r.done) R.drawable.ic_ring_done else if (r.priority == 4) R.drawable.ic_ring else R.drawable.ic_ring_priority)
         v.tint(context, R.id.ring, Palette.priority(r.priority))
 
         val label = Dates.label(context, r, today)
@@ -302,9 +305,11 @@ object Lists {
 
     fun rows(context: Context, spec: ViewSpec): List<Row> {
         val snapshot = Store.snapshot(context) ?: return emptyList()
-        val hidden = Store.pending(context).mapTo(HashSet()) { it.id }
+        val (held, gone) = Store.pending(context).partition { it.held() }
+        val hidden = gone.mapTo(HashSet()) { it.id }
+        val crossed = held.mapTo(HashSet()) { it.id }
         return snapshot.with(Store.adds(context).map { it.task() })
-            .rows(spec, LocalDate.now(), LocalTime.now(), ZoneId.systemDefault(), Prefs(context).userId, hidden).take(MOST)
+            .rows(spec, LocalDate.now(), LocalTime.now(), ZoneId.systemDefault(), Prefs(context).userId, hidden).take(MOST).map { if (it.id in crossed) it.copy(done = true) else it }
     }
 
     fun name(context: Context, kind: String): String = context.getString(

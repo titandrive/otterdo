@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 
 /** Opening things in the official OpenTodo app, which this widget sits beside. */
@@ -84,7 +86,8 @@ class RowActionActivity : Activity() {
         }
         when (RowAction.kind(intent)) {
             RowAction.OPEN -> if (id != null) startActivity(Intent(this, TaskActivity::class.java).putExtra(TaskActivity.ID, id))
-            RowAction.COMPLETE -> if (id != null) Tick.task(this, id)
+            // The ring of a task crossed out a moment ago takes that back.
+            RowAction.COMPLETE -> if (id != null && !Tick.undo(this, id)) Tick.task(this, id)
             RowAction.APP -> if (id != null) OpenTodo.open(this, id)
             RowAction.REFRESH -> TodayWidget.refresh(this)
         }
@@ -94,8 +97,17 @@ class RowActionActivity : Activity() {
 
 /** Completing from the widget, a task's pane or a reminder. */
 object Tick {
-    /** Hides the task at once, remembers the tick, and sends it: now if this process lives, else by the job. */
-    /** [unlisted]: tick it even if no list or pane here holds it (a reminder's task without a date). [done] runs when it was sent or given up for now. */
+    /** How long a ticked task stays, crossed out, to be taken back. */
+    const val HOLD_MS = 2_000L
+
+    /**
+     * Crosses the task out, and after [HOLD_MS] hides it and sends the tick: by this process if it
+     * lives, else by the job. Nothing is sent before, so taking it back ([undo]) leaves no trace,
+     * for a repeating task too.
+     *
+     * [unlisted] is for a reminder's Complete: its task may be in no list here (it has no date), and
+     * there is no row to take it back on, so it is sent at once. [done] runs when that was tried.
+     */
     fun task(context: Context, id: String, unlisted: Boolean = false, done: (() -> Unit)? = null) {
         val snapshot = Store.snapshot(context)
         val task = snapshot?.task(id)
@@ -104,12 +116,39 @@ object Tick {
             done?.invoke()
             return
         }
+        // Ticked already, and on its way.
+        if (Store.pending(context).any { it.id == id }) {
+            done?.invoke()
+            return
+        }
         Haptics.click(context)
-        Store.addPending(context, Pending(id, task?.due?.date, task?.recurring == true, System.currentTimeMillis()))
+        val now = System.currentTimeMillis()
+        Store.addPending(context, Pending(id, task?.due?.date, task?.recurring == true, now, if (unlisted) 0 else now + HOLD_MS))
         TodayWidget.redrawAll(context)
         // Its reminder, if one is showing, goes with it.
         Reminders.arm(context)
-        Sync.runAsync(context, done)
-        SyncJob.soon(context)
+        if (unlisted) {
+            Sync.runAsync(context, done)
+            SyncJob.soon(context)
+            return
+        }
+        val app = context.applicationContext
+        Handler(Looper.getMainLooper()).postDelayed({
+            // Taken back meanwhile: nothing to send.
+            if (Store.pending(app).any { !it.held() }) {
+                TodayWidget.redrawAll(app)
+                Sync.runAsync(app)
+            }
+        }, HOLD_MS + 50)
+        SyncJob.soon(app, HOLD_MS + 1_000)
+    }
+
+    /** Takes back a tick made less than [HOLD_MS] ago; false when there is none to take back. */
+    fun undo(context: Context, id: String): Boolean {
+        if (!Store.takeBack(context, id)) return false
+        Haptics.click(context)
+        TodayWidget.redrawAll(context)
+        Reminders.arm(context)
+        return true
     }
 }

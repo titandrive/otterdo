@@ -205,6 +205,8 @@ data class Row(
     val waiting: Boolean = false,
     /** In Upcoming, the heading it stands under: a day, or [OVERDUE]. */
     val group: String? = null,
+    /** Ticked a moment ago: crossed out, and its ring takes that back. */
+    val done: Boolean = false,
 ) {
     companion object {
         const val OVERDUE = "overdue"
