@@ -78,6 +78,7 @@ class RambleActivity : SheetActivity() {
                 if (line.text.toString() == text) tried = text
                 if (answer != null && line.text.toString() == text) {
                     parsed = QuickText.unmask(QuickText.parsed(masked, sent, answer), text, plain).also { line.show(it.tokens) }
+                    showPlace()
                 }
                 done()
             }
@@ -140,6 +141,13 @@ class RambleActivity : SheetActivity() {
     private var parser: LocalParser? = null
     private lateinit var setting: JSONObject
     private var projects: Map<String, Named> = emptyMap()
+    /** Where a task goes that no project was said for, null for the Inbox: quick add's default, until another is picked with [put]. */
+    private var home: String? = null
+    /** The projects to pick [home] from, over the pane. */
+    private var picker: View? = null
+    /** The button that opens it, and where it says the tasks go. */
+    private var placed: LinearLayout? = null
+    private var shown: Set<String?>? = null
     private var labels: List<Named> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -183,6 +191,8 @@ class RambleActivity : SheetActivity() {
         }
 
         val prefs = Prefs(this)
+        home = if (savedInstanceState?.containsKey("home") == true) savedInstanceState.getString("home")?.takeIf { it in projects }
+            else AddTo.project(prefs.addTo, prefs.addedTo, projects.keys)
         words = savedInstanceState?.getString("words").orEmpty()
         when {
             !prefs.configured -> note(getString(R.string.not_set_up), "Open settings") { settings() }
@@ -203,6 +213,7 @@ class RambleActivity : SheetActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putString("home", home)
         if (step == Step.NOTE) return
         if (changed) commit()
         outState.putString("words", words)
@@ -240,6 +251,7 @@ class RambleActivity : SheetActivity() {
     // ---- Parts ------------------------------------------------------------------------------
 
     private fun clear(to: Step, heading: String) {
+        closePicker()
         step = to
         if (to != Step.THINK) adding = false
         paused = false
@@ -306,6 +318,124 @@ class RambleActivity : SheetActivity() {
         val p = if (main) LinearLayout.LayoutParams(0, MATCH_PARENT, 1f) else LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT)
         foot.addView(b, p.apply { if (foot.childCount > 0) marginStart = px(8f) })
         foot.visibility = View.VISIBLE
+    }
+
+    /** The project [e] goes to as it stands, null for the Inbox. */
+    private fun goes(e: Entry): String? {
+        val text = e.line.text.toString()
+        val f = e.parsed?.takeIf { it.line == text }?.fields
+        if (f != null) return f.str("project_id") ?: home.takeIf { f.str("sector") == null }
+        // Not read yet: as it was said.
+        val named = e.said.source.str("project")?.takeIf { text == e.seen } ?: return home
+        return projects.values.firstOrNull { it.name.equals(named.trim(), true) }?.id ?: home
+    }
+
+    /** Left of Add: where the tasks go. */
+    private fun place() {
+        placed = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundResource(R.drawable.field_bg)
+            setPadding(px(10f), 0, px(12f), 0)
+            setOnClickListener { pick() }
+        }
+        foot.addView(placed, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
+        foot.visibility = View.VISIBLE
+        shown = null
+        showPlace()
+    }
+
+    /** The button says the one project all tasks go to, or that they go to several. */
+    private fun showPlace() {
+        val v = placed?.takeIf { it.parent === foot } ?: return
+        val to = entries.map { goes(it) }.distinct().ifEmpty { listOf(home) }
+        // A finger may be on it: only drawn anew when it changes.
+        if (to.toSet() == shown) return
+        shown = to.toSet()
+        val p = to.singleOrNull()?.let { projects[it] }
+        val name = if (to.size > 1) "Mixed" else p?.name ?: getString(R.string.inbox)
+        v.removeAllViews()
+        v.contentDescription = "Add to $name"
+        v.addView(
+            when {
+                to.size > 1 -> glyph(R.drawable.ic_hash, R.color.muted, 4.5f)
+                p != null -> glyph(R.drawable.ic_hash, Palette.nearest(p.color), 4.5f)
+                else -> glyph(R.drawable.ic_inbox, R.color.muted, 2.5f)
+            },
+            LinearLayout.LayoutParams(px(24f), px(24f)),
+        )
+        v.addView(text(name, R.color.text, 14f).apply { maxWidth = px(120f) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(6f) })
+    }
+
+    /**
+     * Another project from the button. When all tasks go to one, they all move, one that was said for them
+     * making way as in quick add; when they go to several, only those without one of their own do.
+     */
+    private fun put(to: String?) {
+        val all = entries.map { goes(it) }.distinct().size == 1
+        home = to
+        if (all && entries.any { goes(it) != to }) {
+            commit()
+            kept = kept.map { t ->
+                val o = JSONObject(t.source.toString())
+                if (o.str("project").isNullOrBlank()) t else said(o.apply { remove("project") }) ?: t
+            }
+            formed = consumed to kept
+            lay(kept)
+            // What was said meanwhile is read against the new list.
+            later(0)
+        }
+        showPlace()
+    }
+
+    private fun pick() {
+        if (picker != null) return closePicker()
+        hideKeyboard()
+        unfocus()
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, px(6f), 0, px(6f)) }
+        // None is ticked while the tasks go to several.
+        val now = entries.map { goes(it) }.distinct().let { if (it.size > 1) "" else if (it.isEmpty()) home else it[0] }
+        fun item(to: Named?) {
+            val v = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(ripple())
+                setPadding(px(14f), 0, px(14f), 0)
+                setOnClickListener {
+                    closePicker()
+                    put(to?.id)
+                }
+            }
+            v.addView(
+                if (to != null) glyph(R.drawable.ic_hash, Palette.nearest(to.color), 4.5f) else glyph(R.drawable.ic_inbox, R.color.muted, 2.5f),
+                LinearLayout.LayoutParams(px(24f), px(24f)),
+            )
+            v.addView(text(to?.name ?: getString(R.string.inbox), R.color.text, 15f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(10f) })
+            if (to?.id == now) v.addView(glyph(R.drawable.ic_check, R.color.mauve, 3f), LinearLayout.LayoutParams(px(24f), px(24f)))
+            list.addView(v, LinearLayout.LayoutParams(MATCH_PARENT, px(46f)))
+        }
+        item(null)
+        projects.values.sortedBy { it.name.lowercase() }.forEach { item(it) }
+        val card = ScrollView(this).apply {
+            setBackgroundResource(R.drawable.popup_raised_bg)
+            clipToOutline = true
+            addView(list)
+        }
+        val over = FrameLayout(this).apply {
+            // Above the pane, whose own height above the scrim counts too.
+            elevation = sheet.elevation + px(8f)
+            setOnClickListener { closePicker() }
+        }
+        val rows = minOf(projects.size + 1, 6)
+        over.addView(card, FrameLayout.LayoutParams(px(270f), px(46f * rows + (if (rows <= projects.size) 23f else 12f)), Gravity.BOTTOM or Gravity.START).apply {
+            marginStart = px(16f)
+            bottomMargin = px(18f + 44f + 8f)
+        })
+        root.addView(over, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        picker = over
+    }
+
+    private fun closePicker() {
+        picker?.let { root.removeView(it) }
+        picker = null
     }
 
     private fun note(message: String, label: String, tap: () -> Unit) {
@@ -534,7 +664,11 @@ class RambleActivity : SheetActivity() {
         if (step == Step.LISTEN && !adding) {
             if (entries.isEmpty() && missed == 0) foot(null)
             // After a failed Add its own buttons stay, until there is more to go by.
-            else if (foot.tag != FAILED) foot("add") { button("Add", true) { finishListening() } }
+            else if (foot.tag != FAILED) foot("add") {
+                place()
+                button("Add", true) { closePicker(); finishListening() }
+            }
+            showPlace()
         }
         offer()
     }
@@ -854,14 +988,16 @@ class RambleActivity : SheetActivity() {
 
     private fun save(all: List<Entry>) {
         val prefs = Prefs(this)
-        val home = AddTo.project(prefs.addTo, prefs.addedTo, projects.keys)
         val at = System.currentTimeMillis()
         // Counts up with each, so that a task is sent before its sub-tasks.
         var n = at
         for (e in all) {
             val text = e.line.text.toString().trim()
             val p = e.parsed?.takeIf { it.line == e.line.text.toString() }
-            Store.addAdd(this, Add(e.key, text, e.said.notes, LocalDate.now().toString(), clock(), p?.title, p?.fields, n++, null, home))
+            val add = Add(e.key, text, e.said.notes, LocalDate.now().toString(), clock(), p?.title, p?.fields, n++, null, home)
+            Store.addAdd(this, add)
+            // For "Last used", as quick add does.
+            prefs.addedTo = add.task().projectId.orEmpty()
             // Where the task itself goes; unread, only the server knows.
             val project = p?.fields?.let { f -> f.str("project_id") ?: home.takeIf { f.str("sector") == null } }
             for (s in e.subs) {
@@ -881,6 +1017,7 @@ class RambleActivity : SheetActivity() {
     private fun leave() {
         val typing = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true else forming?.hasFocus() == true
         when {
+            picker != null -> closePicker()
             step == Step.NOTE -> finish()
             typing -> { hideKeyboard(); unfocus() }
             step == Step.THINK || adding -> { awaiting = null; if (step == Step.THINK) back() }
