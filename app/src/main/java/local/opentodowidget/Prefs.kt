@@ -42,6 +42,11 @@ class Prefs(context: Context) {
         get() = p.getString("userName", null)
         set(v) = p.edit().putString("userName", v).apply()
 
+    /** The account has "Complete subtasks with parent" turned off, as the last refresh said. */
+    var keepSteps: Boolean
+        get() = p.getBoolean("keepSteps", false)
+        set(v) = p.edit().putBoolean("keepSteps", v).apply()
+
     /** When the last refresh succeeded, unix ms; 0 before the first. */
     var lastSync: Long
         get() = p.getLong("lastSync", 0)

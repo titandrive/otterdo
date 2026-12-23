@@ -329,6 +329,22 @@ class Snapshot(
     /** The open sub-tasks of [parent], in the server's order. */
     fun children(parent: String, hidden: Set<String> = emptySet()): List<Sub> = subs.filter { it.parentId == parent && it.id !in hidden }
 
+    /**
+     * The open sub-tasks that are done with the task [id], at every level, as the OpenTodo app does it
+     * (web/src/lib/ops.ts planCompletePlain): none for a repeating task, whose steps wait for its next
+     * date. The API completes only the task it is told, so each is ticked by itself.
+     */
+    fun doneWith(id: String): List<String> {
+        if (task(id)?.recurring == true) return emptyList()
+        val out = LinkedHashSet<String>()
+        var level = listOf(id)
+        while (level.isNotEmpty()) {
+            level = subs.filter { it.parentId in level && it.id != id && it.id !in out }.map { it.id }
+            out.addAll(level)
+        }
+        return out.toList()
+    }
+
     /** How many live reminders the task [id] has. */
     fun reminders(id: String): Int = reminderCounts[id] ?: 0
 

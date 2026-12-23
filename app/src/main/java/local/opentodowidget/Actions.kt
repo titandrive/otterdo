@@ -105,6 +105,8 @@ object Tick {
      * lives, else by the job. Nothing is sent before, so taking it back ([undo]) leaves no trace,
      * for a repeating task too.
      *
+     * Its open sub-tasks go with it ([Snapshot.doneWith]), unless the account keeps them.
+     *
      * [unlisted] is for a reminder's Complete: its task may be in no list here (it has no date), and
      * there is no row to take it back on, so it is sent at once. [done] runs when that was tried.
      */
@@ -123,7 +125,12 @@ object Tick {
         }
         Haptics.click(context)
         val now = System.currentTimeMillis()
-        Store.addPending(context, Pending(id, task?.due?.date, task?.recurring == true, now, if (unlisted) 0 else now + HOLD_MS))
+        val until = if (unlisted) 0 else now + HOLD_MS
+        val steps = if (Prefs(context).keepSteps) emptyList() else snapshot.doneWith(id)
+        Store.addPending(context, listOf(Pending(id, task?.due?.date, task?.recurring == true, now, until)) + steps.map {
+            val step = snapshot.task(it)
+            Pending(it, step?.due?.date, step?.recurring == true, now, until, along = id)
+        })
         TodayWidget.redrawAll(context)
         // Its reminder, if one is showing, goes with it.
         Reminders.arm(context)

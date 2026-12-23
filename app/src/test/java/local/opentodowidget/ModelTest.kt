@@ -279,6 +279,22 @@ class ModelTest {
         assertEquals(spec, ViewSpec.parse(spec.toJson().toString()))
         assertEquals(ViewSpec(), ViewSpec.parse("nonsense"))
 
+        // A ticked task takes its open sub-tasks along, at every level; a repeating one leaves them for its next date.
+        val tree = snapshot(
+            task("shop", "due" to due("2026-12-20")),
+            task("milk", "parent_id" to "shop"),
+            task("oat", "parent_id" to "milk"),
+            task("eggs", "parent_id" to "shop", "completed_at" to 1L),
+            task("bread", "parent_id" to "shop", "due" to due("2026-12-21")),
+            task("other"),
+            task("weekly", "due" to due("2026-12-20"), "recurrence" to "every week"),
+            task("step", "parent_id" to "weekly"),
+        )
+        assertEquals(setOf("milk", "oat", "bread"), tree.doneWith("shop").toSet())
+        assertEquals(listOf("oat"), tree.doneWith("milk"))
+        assertEquals(emptyList<String>(), tree.doneWith("weekly"))
+        assertEquals(emptyList<String>(), tree.doneWith("other"))
+
         // A day of a habit that was ticked and taken back stands apart from it, and is a habit all the same.
         val apart = snapshot(
             task("read", "due" to due("2026-12-21"), "recurrence" to "every day", "habit" to true),

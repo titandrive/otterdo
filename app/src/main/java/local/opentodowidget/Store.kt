@@ -14,6 +14,8 @@ data class Pending(
     val at: Long,
     /** Until then, unix ms, it is only crossed out here and can be taken back; it is sent after. */
     val until: Long = 0,
+    /** The task whose tick took this one along; taking that back, or its refusal, takes this back too. */
+    val along: String? = null,
 ) {
     /** Still to be taken back. Not before it was ticked either, should the clock be set back meanwhile. */
     fun held(now: Long = System.currentTimeMillis()): Boolean = now in at until until
@@ -93,7 +95,7 @@ object Store {
             val o = JSONObject(f.readText())
             o.keys().asSequence().mapNotNull { id ->
                 val p = o.optJSONObject(id) ?: return@mapNotNull null
-                Pending(id, p.str("occurrence"), p.optBoolean("recurring", false), p.optLong("at", 0), p.optLong("until", 0))
+                Pending(id, p.str("occurrence"), p.optBoolean("recurring", false), p.optLong("at", 0), p.optLong("until", 0), p.str("along"))
             }.toList()
         } catch (e: Exception) {
             emptyList()
@@ -102,24 +104,32 @@ object Store {
 
     private fun writePending(context: Context, list: List<Pending>) {
         val o = JSONObject()
-        for (p in list) o.put(p.id, JSONObject().put("occurrence", p.occurrence ?: JSONObject.NULL).put("recurring", p.recurring).put("at", p.at).put("until", p.until))
+        for (p in list) o.put(p.id, JSONObject().put("occurrence", p.occurrence ?: JSONObject.NULL).put("recurring", p.recurring).put("at", p.at).put("until", p.until).put("along", p.along ?: JSONObject.NULL))
         pendingFile(context).writeText(o.toString())
     }
 
-    fun addPending(context: Context, p: Pending) = synchronized(lock) {
-        writePending(context, pending(context).filter { it.id != p.id } + p)
+    /** Adds [ticks] in one go; one already waiting stays as it is. */
+    fun addPending(context: Context, ticks: List<Pending>) = synchronized(lock) {
+        val list = pending(context)
+        val there = list.mapTo(HashSet()) { it.id }
+        writePending(context, list + ticks.filter { it.id !in there })
     }
 
     /** Takes back a tick that is still held; false when there is none (it is on its way, or was never made). */
     fun takeBack(context: Context, id: String): Boolean = synchronized(lock) {
         val list = pending(context)
         if (list.none { it.id == id && it.held() }) return false
-        writePending(context, list.filter { it.id != id })
+        writePending(context, list.filterNot { it.id == id || (it.along == id && it.held()) })
         true
     }
 
     fun removePending(context: Context, id: String) = synchronized(lock) {
         writePending(context, pending(context).filter { it.id != id })
+    }
+
+    /** The server refused the tick of [id]: it is dropped, and with it those it took along. */
+    fun dropPending(context: Context, id: String) = synchronized(lock) {
+        writePending(context, pending(context).filter { it.id != id && it.along != id })
     }
 
     /** The tasks typed into quick add that the server has not got yet, oldest first. */

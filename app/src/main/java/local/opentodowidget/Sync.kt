@@ -44,6 +44,7 @@ object Sync {
             if (me.optJSONObject("encryption")?.optBoolean("enabled", false) == true) {
                 "This account is end-to-end encrypted; the widget cannot read its tasks."
             } else {
+                prefs.keepSteps = me.optBoolean("keep_open_subtasks", false)
                 me.optJSONObject("user")?.let { u ->
                     prefs.userId = u.str("id")
                     prefs.userName = u.str("name") ?: u.str("email")
@@ -100,7 +101,9 @@ object Sync {
      * A network failure leaves the rest waiting and ends the refresh.
      */
     private fun push(context: Context, api: Api) {
+        val refused = HashSet<String>()
         for (p in Store.pending(context)) {
+            if (p.along in refused) continue
             // Crossed out, and may yet be taken back.
             if (p.held()) continue
             try {
@@ -120,7 +123,10 @@ object Sync {
                 Store.removePending(context, p.id)
             } catch (e: ApiException) {
                 // The server said no (gone, forbidden, read-only token): the tick is dropped and the task shows again.
-                if (e.status in 400..499 && e.status != 401) Store.removePending(context, p.id)
+                if (e.status in 400..499 && e.status != 401) {
+                    Store.dropPending(context, p.id)
+                    refused.add(p.id)
+                }
                 if (e.status == 401 || e.status >= 500 || e.code == "insufficient_scope") throw e
             }
         }
