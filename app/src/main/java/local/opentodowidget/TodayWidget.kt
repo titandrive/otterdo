@@ -195,7 +195,8 @@ class RowsService : RemoteViewsService() {
 
 /** The widget's rows, read from the cache each time the launcher is told the data changed. */
 class RowsFactory(private val context: Context, private val widget: Int) : RemoteViewsService.RemoteViewsFactory {
-    private var rows: List<Row> = emptyList()
+    /** Each a [Row], or a String: the [Row.group] whose heading stands there. */
+    private var rows: List<Any> = emptyList()
     private var today: LocalDate = LocalDate.now()
 
     override fun onCreate() {}
@@ -203,20 +204,45 @@ class RowsFactory(private val context: Context, private val widget: Int) : Remot
 
     override fun onDataSetChanged() {
         today = LocalDate.now()
-        rows = Lists.rows(context, widget)
+        val out = ArrayList<Any>()
+        var group: String? = null
+        for (r in Lists.rows(context, widget)) {
+            if (r.group != null && r.group != group) out.add(r.group)
+            group = r.group
+            out.add(r)
+        }
+        rows = out
     }
 
     override fun getCount(): Int = rows.size
-    override fun getItemId(position: Int): Long = rows.getOrNull(position)?.id?.hashCode()?.toLong() ?: position.toLong()
+    override fun getItemId(position: Int): Long = when (val r = rows.getOrNull(position)) {
+        is Row -> r.id.hashCode().toLong()
+        // Apart from every task's, which is an Int.
+        is String -> (1L shl 32) + r.hashCode()
+        else -> position.toLong()
+    }
     override fun hasStableIds(): Boolean = true
-    override fun getViewTypeCount(): Int = 1
+    override fun getViewTypeCount(): Int = 2
     override fun getLoadingView(): RemoteViews = RemoteViews(context.packageName, R.layout.widget_loading)
 
-    override fun getViewAt(position: Int): RemoteViews = rows.getOrNull(position)?.let { RowViews.build(context, it, today) } ?: loadingView
+    override fun getViewAt(position: Int): RemoteViews = when (val r = rows.getOrNull(position)) {
+        is Row -> RowViews.build(context, r, today)
+        is String -> RowViews.heading(context, r, today)
+        else -> loadingView
+    }
 }
 
 /** One task as a row of the list. */
 object RowViews {
+    /** The heading of a [Row.group] in Upcoming: Overdue, or the day as "Dec 22 · Today · Tuesday". */
+    fun heading(context: Context, group: String, today: LocalDate): RemoteViews {
+        val v = RemoteViews(context.packageName, R.layout.widget_heading)
+        v.setTextViewText(R.id.heading_text, if (group == Row.OVERDUE) context.getString(R.string.overdue) else Dates.heading(context, group, today))
+        v.textColor(context, R.id.heading_text, if (group == Row.OVERDUE) R.color.red else R.color.subtext1)
+        v.ink(context, R.id.divider, "setBackgroundColor", R.color.divider)
+        return v
+    }
+
     fun build(context: Context, r: Row, today: LocalDate): RemoteViews {
         val v = RemoteViews(context.packageName, R.layout.widget_row)
         v.setTextViewText(R.id.title, r.title)
@@ -309,6 +335,16 @@ object Lists {
 
 /** A row's date in words: the time alone for today, Yesterday, else the day and month; null without a due date. */
 object Dates {
+    fun heading(context: Context, day: String, today: LocalDate): String {
+        val date = runCatching { LocalDate.parse(day) }.getOrNull() ?: return day
+        val skeleton = if (date.year == today.year) "MMMd" else "yMMMd"
+        return listOfNotNull(
+            DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(Locale.getDefault(), skeleton), Locale.getDefault()).format(date),
+            when (date) { today -> context.getString(R.string.today); today.plusDays(1) -> context.getString(R.string.tomorrow); else -> null },
+            date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault()),
+        ).joinToString(" · ")
+    }
+
     fun label(context: Context, row: Row, today: LocalDate): String? {
         val date = row.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
         val time = row.time?.let { runCatching { LocalTime.parse(it) }.getOrNull() }?.let { t ->

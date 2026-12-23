@@ -4,6 +4,7 @@
     <string name="widget_label">OpenTodo Today</string>
     <string name="widget_description">Today\'s tasks from your OpenTodo server</string>
     <string name="today">Today</string>
+    <string name="overdue">Overdue</string>
     <string name="yesterday">Yesterday</string>
     <string name="refresh">Refresh</string>
     <string name="open_opentodo">Open OpenTodo</string>
@@ -20,6 +21,8 @@
     <string name="menu_show">Show</string>
     <string name="menu_projects">Projects</string>
     <string name="menu_labels">Labels</string>
+    <string name="menu_hide_habits">Hide habits</string>
+    <string name="menu_show_habits">Show habits</string>
     <string name="menu_all">All</string>
     <string name="not_set_up">Tap to connect to your OpenTodo server</string>
     <string name="inbox">Inbox</string>

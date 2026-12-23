@@ -190,8 +190,28 @@ class ModelTest {
             task("unplaced", "start" to "2026-12-24"),
             projects = JSONArray().put(JSONObject().put("id", "p").put("name", "P")),
         )
-        assertEquals(listOf("tomorrow", "tomorrow-late", "deadline", "unplaced", "later"), rows(s, ViewSpec(ViewSpec.UPCOMING)))
+        assertEquals(listOf("today", "tomorrow", "tomorrow-late", "deadline", "unplaced", "later"), rows(s, ViewSpec(ViewSpec.UPCOMING)))
         assertEquals(listOf("today"), rows(s, ViewSpec()))
+    }
+
+    @Test
+    fun upcomingStartsWithWhatIsOverdueAndToday() {
+        val s = snapshot(
+            task("ahead", "due" to due("2026-12-21")),
+            task("today", "due" to due("2026-12-20")),
+            task("passed", "due" to due("2026-12-20", "09:00")),
+            task("late-deadline", "deadline" to "2026-12-18"),
+            task("late", "due" to due("2026-12-19")),
+            task("started", "start" to "2026-12-19", "due" to due("2026-12-22")),
+            task("deadline-today", "due" to due("2026-12-23"), "deadline" to "2026-12-20"),
+        )
+        val all = s.rows(ViewSpec(ViewSpec.UPCOMING), today, noon, zone, null)
+        assertEquals(
+            listOf("late" to "overdue", "late-deadline" to "overdue", "passed" to "2026-12-20", "today" to "2026-12-20", "deadline-today" to "2026-12-20", "ahead" to "2026-12-21", "started" to "2026-12-22"),
+            all.map { it.id to it.group },
+        )
+        // The other lists have no headings.
+        assertTrue(s.rows(ViewSpec(), today, noon, zone, null).all { it.group == null })
     }
 
     @Test
@@ -234,6 +254,14 @@ class ModelTest {
         val spec = ViewSpec(ViewSpec.UPCOMING, setOf("h", ViewSpec.NO_PROJECT), setOf("l1"))
         assertEquals(spec, ViewSpec.parse(spec.toJson().toString()))
         assertEquals(ViewSpec(), ViewSpec.parse("nonsense"))
+
+        // Habits are left out where a widget hides them, also from the cache; the choice is kept.
+        val h = snapshot(task("run", "due" to due("2026-12-20"), "recurrence" to "every day", "habit" to true), task("bins", "due" to due("2026-12-20"), "recurrence" to "every day"))
+        val hiding = ViewSpec(hideHabits = true)
+        assertEquals(setOf("run", "bins"), rows(h, ViewSpec()).toSet())
+        assertEquals(listOf("bins"), rows(h, hiding))
+        assertEquals(listOf("bins"), rows(Snapshot.parse(h.toJson().toString())!!, hiding))
+        assertEquals(hiding, ViewSpec.parse(hiding.toJson().toString()))
         assertEquals(ViewSpec(), ViewSpec.parse(null))
         assertTrue(spec.filtered)
         assertFalse(ViewSpec(ViewSpec.INBOX, projects = setOf("h")).filtered)
@@ -269,10 +297,10 @@ class ModelTest {
         assertEquals(listOf("there", "add:today"), today.map { it.id })
         assertEquals(listOf(false, true), today.map { it.waiting })
         val upcoming = s.rows(ViewSpec(ViewSpec.UPCOMING), today = this.today, now = noon, zone = zone, me = null)
-        assertEquals(listOf("add:tomorrow", "add:deadline"), upcoming.map { it.id })
-        assertEquals("title tomorrow", upcoming[0].title)
-        assertEquals(1, upcoming[0].priority)
-        assertEquals("P", upcoming[0].project?.name)
+        assertEquals(listOf("there", "add:today", "add:tomorrow", "add:deadline"), upcoming.map { it.id })
+        assertEquals("title tomorrow", upcoming[2].title)
+        assertEquals(1, upcoming[2].priority)
+        assertEquals("P", upcoming[2].project?.name)
         // No date named: no due date, so it waits in the Inbox. Unread by the phone: its line is the title. In the order typed.
         val inbox = s.rows(ViewSpec(ViewSpec.INBOX), this.today, noon, zone, null)
         assertEquals(listOf("add:plain", "add:unread", "add:deadline"), inbox.map { it.id })
@@ -308,7 +336,7 @@ class ModelTest {
         // A change shows before the server confirms it; a deleted task takes its sub-tasks along.
         val moved = again.replace(again.task("parent")!!.copy(title = "renamed", due = Due("2026-12-25", null, null), priority = 2))
         assertEquals(listOf("other"), rows(moved, ViewSpec()))
-        assertEquals("renamed", moved.rows(ViewSpec(ViewSpec.UPCOMING), today, noon, zone, null).single().title)
+        assertEquals("renamed", moved.rows(ViewSpec(ViewSpec.UPCOMING), today, noon, zone, null).last().title)
         assertEquals(2, moved.children("parent").size)
         val gone = moved.without("parent")
         assertNull(gone.task("parent"))

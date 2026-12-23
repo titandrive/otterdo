@@ -39,6 +39,8 @@ data class Task(
     val position: Double,
     /** In the Inbox, as the server's tasks said when fetched: no project, no schedule, and no parent with either. */
     val inbox: Boolean = false,
+    /** A repeating task tracked as a habit. */
+    val habit: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("title", title).put("project_id", projectId ?: JSONObject.NULL).put("parent_id", parentId ?: JSONObject.NULL)
@@ -46,7 +48,7 @@ data class Task(
         .put("due", due?.let { JSONObject().put("date", it.date).put("time", it.time ?: JSONObject.NULL).put("tz", it.tz ?: JSONObject.NULL) } ?: JSONObject.NULL)
         .put("deadline", deadline ?: JSONObject.NULL).put("start", start ?: JSONObject.NULL).put("start_time", startTime ?: JSONObject.NULL)
         .put("labels", JSONArray(labels)).put("recurrence", if (recurring) "x" else JSONObject.NULL)
-        .put("assignee_id", assigneeId ?: JSONObject.NULL).put("position", position).put("inbox", inbox)
+        .put("assignee_id", assigneeId ?: JSONObject.NULL).put("position", position).put("inbox", inbox).put("habit", habit)
 
     companion object {
         private val DATE = Regex("""\d{4}-\d\d-\d\d""")
@@ -80,6 +82,7 @@ data class Task(
                 assigneeId = o.str("assignee_id"),
                 position = o.optDouble("position", 0.0),
                 inbox = o.optBoolean("inbox", false),
+                habit = o.optBoolean("habit", false),
             )
         }
     }
@@ -92,19 +95,20 @@ data class Sub(val id: String, val parentId: String, val title: String, val prio
 
 /**
  * What one widget lists: Today, Upcoming or the Inbox, narrowed to the ticked projects and labels.
- * Nothing ticked is no narrowing. [NO_PROJECT] among the projects stands for tasks without one.
+ * Nothing ticked is no narrowing. With [hideHabits], habits are left out. [NO_PROJECT] among the projects stands for tasks without one.
  */
-data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptySet(), val labels: Set<String> = emptySet()) {
+data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptySet(), val labels: Set<String> = emptySet(), val hideHabits: Boolean = false) {
+    /** Narrowed to projects or labels, which the title says; hidden habits are not worth a word there. */
     val filtered: Boolean get() = (kind != INBOX && projects.isNotEmpty()) || labels.isNotEmpty()
 
     /** The page of the OpenTodo app that shows this list. */
     val path: String get() = when (kind) { UPCOMING -> "/upcoming"; INBOX -> "/inbox"; else -> "/today" }
 
-    /** Whether [t] passes the ticked projects and labels. Every Inbox task is without a project, so projects do not narrow the Inbox. */
+    /** Whether [t] passes the ticked projects and labels, and is no hidden habit. Every Inbox task is without a project, so projects do not narrow the Inbox. */
     fun keeps(t: Task): Boolean =
-        (kind == INBOX || projects.isEmpty() || (t.projectId ?: NO_PROJECT) in projects) && (labels.isEmpty() || t.labels.any { it in labels })
+        !(hideHabits && t.habit) && (kind == INBOX || projects.isEmpty() || (t.projectId ?: NO_PROJECT) in projects) && (labels.isEmpty() || t.labels.any { it in labels })
 
-    fun toJson(): JSONObject = JSONObject().put("kind", kind).put("projects", JSONArray(projects.toList())).put("labels", JSONArray(labels.toList()))
+    fun toJson(): JSONObject = JSONObject().put("kind", kind).put("projects", JSONArray(projects.toList())).put("labels", JSONArray(labels.toList())).put("hideHabits", hideHabits)
 
     companion object {
         const val TODAY = "today"
@@ -117,7 +121,7 @@ data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptyS
             return try {
                 val o = JSONObject(json)
                 fun set(key: String) = o.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNullTo(LinkedHashSet()) { a.optString(it).takeIf { s -> s.isNotEmpty() } } }.orEmpty()
-                ViewSpec(o.optString("kind").takeIf { it == UPCOMING || it == INBOX } ?: TODAY, set("projects"), set("labels"))
+                ViewSpec(o.optString("kind").takeIf { it == UPCOMING || it == INBOX } ?: TODAY, set("projects"), set("labels"), o.optBoolean("hideHabits", false))
             } catch (e: Exception) {
                 ViewSpec()
             }
@@ -199,7 +203,13 @@ data class Row(
     val reminders: Int,
     /** Typed into quick add and not on the server yet ([Add]): shown, marked, and not to be ticked or opened. */
     val waiting: Boolean = false,
-)
+    /** In Upcoming, the heading it stands under: a day, or [OVERDUE]. */
+    val group: String? = null,
+) {
+    companion object {
+        const val OVERDUE = "overdue"
+    }
+}
 
 /**
  * What the last refresh fetched: every open task that carries a date of some kind or is in the
@@ -235,7 +245,7 @@ class Snapshot(
             .filter { it.projectId == null || projects[it.projectId]?.archived != true }
             .filter { spec.keeps(it) }
         return when (spec.kind) {
-            ViewSpec.UPCOMING -> upcoming(mine, today, now, zone)
+            ViewSpec.UPCOMING -> agenda(mine.toList(), today, now, zone)
             ViewSpec.INBOX -> mine.filter { it.inbox }.sortedWith(compareBy({ it.position }, { it.id })).map { row(it, null, false) }.toList()
             else -> today(mine, today, now, zone)
         }
@@ -273,7 +283,26 @@ class Snapshot(
     fun reminders(id: String): Int = reminderCounts[id] ?: 0
 
     /**
-     * Upcoming as the OpenTodo app lists it (web/src/lib/views.ts inUpcoming, upcomingDate): open
+     * Upcoming as Todoist has it: what is overdue, then today, then the days ahead, each row with
+     * its [Row.group]. A task due today whose time has passed stays under today. One that Today
+     * lists only because it has started is under the day it is due, when that is ahead.
+     */
+    private fun agenda(tasks: List<Task>, today: LocalDate, now: LocalTime, zone: ZoneId): List<Row> {
+        val day = today.toString()
+        val ahead = upcoming(tasks.asSequence(), today, now, zone)
+        val later = ahead.mapTo(HashSet()) { it.id }
+        val due = today(tasks.asSequence(), today, now, zone)
+            .filter { it.id !in later || (it.deadline != null && it.deadline <= day) }
+            .map { r ->
+                val late = if (r.date != null && r.date <= day) r.date < day else r.deadline != null && r.deadline < day
+                r.copy(group = if (late) Row.OVERDUE else day)
+            }
+        val here = due.mapTo(HashSet()) { it.id }
+        return due.filter { it.group == Row.OVERDUE } + due.filter { it.group != Row.OVERDUE } + ahead.filter { it.id !in here }
+    }
+
+    /**
+     * The days ahead as the OpenTodo app lists them (web/src/lib/views.ts inUpcoming, upcomingDate): open
      * tasks due after today, undated ones whose deadline is ahead, and tasks without a project that
      * wait for a start date, under that date; not those parked in Someday or waiting for a start
      * otherwise. By the day they are listed under, then time, priority, position.
@@ -293,7 +322,7 @@ class Snapshot(
             Triple(t, on, row(t, local, false))
         }
             .sortedWith(compareBy({ it.second }, { it.third.time ?: "99:99" }, { it.first.priority }, { it.first.position }, { it.first.id }))
-            .map { it.third }
+            .map { it.third.copy(group = it.second) }
             .toList()
     }
 

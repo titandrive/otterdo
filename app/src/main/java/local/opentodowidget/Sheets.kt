@@ -248,7 +248,7 @@ class MenuActivity : SheetActivity() {
         if (snapshot != null) {
             val projects = snapshot.projects.values.filter { !it.archived }.sortedBy { it.name.lowercase() }
             val labels = snapshot.labels.values.sortedBy { it.name.lowercase() }
-            if (spec.kind != ViewSpec.INBOX || labels.isNotEmpty()) rule()
+            rule()
             // Every Inbox task is without a project, so there is nothing to pick there.
             if (spec.kind != ViewSpec.INBOX) {
                 row(R.drawable.ic_hash, R.color.subtext1, getString(R.string.menu_projects), inset = 4.5f, arrow = projectsOpen,
@@ -278,6 +278,11 @@ class MenuActivity : SheetActivity() {
                     }
                 }
             }
+        }
+
+        // Says what a tap does.
+        if (snapshot != null) row(if (spec.hideHabits) R.drawable.ic_eye else R.drawable.ic_eye_off, R.color.subtext1, getString(if (spec.hideHabits) R.string.menu_show_habits else R.string.menu_hide_habits)) {
+            set(spec.copy(hideHabits = !spec.hideHabits)); render()
         }
 
         rule()
