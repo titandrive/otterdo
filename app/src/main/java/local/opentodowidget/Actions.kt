@@ -4,13 +4,8 @@ import android.app.Activity
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.os.VibrationAttributes
-import android.os.VibrationEffect
-import android.os.Vibrator
 import android.widget.Toast
 
 /** Opening things in the official OpenTodo app, which this widget sits beside. */
@@ -45,6 +40,9 @@ object RowAction {
     private const val ID = "id"
     const val OPEN = "open"
     const val COMPLETE = "complete"
+    /** The header's buttons that open no pane of this app: OpenTodo at the path in [ID], and a refresh. */
+    const val APP = "app"
+    const val REFRESH = "refresh"
 
     /**
      * The list's template is an activity, since only an activity started by the tap may open another
@@ -53,6 +51,17 @@ object RowAction {
     fun template(context: Context): PendingIntent =
         PendingIntent.getActivity(context, 10, Intent(context, RowActionActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
 
+    /** OpenTodo at [path], by way of this app so that the tap can be felt. */
+    fun app(context: Context, path: String): PendingIntent = header(context, 5, APP, path)
+
+    fun refresh(context: Context): PendingIntent = header(context, 4, REFRESH, "")
+
+    private fun header(context: Context, code: Int, kind: String, path: String): PendingIntent = PendingIntent.getActivity(
+        // The data Uri keeps one list's path from replacing another's.
+        context, code, Intent(context, RowActionActivity::class.java).setData(Uri.parse("header:" + Uri.encode(kind + path))).putExtra(KIND, kind).putExtra(ID, path),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
     fun fillOpen(id: String): Intent = Intent().putExtra(KIND, OPEN).putExtra(ID, id)
     fun fillComplete(id: String): Intent = Intent().putExtra(KIND, COMPLETE).putExtra(ID, id)
 
@@ -60,10 +69,11 @@ object RowAction {
     fun id(intent: Intent?): String? = intent?.getStringExtra(ID)?.takeIf { it.isNotEmpty() }
 }
 
-/** Row taps, with no window of its own: it acts and finishes before it would draw. */
+/** Taps on rows and on the header's own buttons, with no window of its own: it acts and finishes before it would draw. */
 class RowActionActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Haptics.click(this)
         Live.apply(this)
         val id = RowAction.id(intent)
         // A task still waiting to be sent has nothing on the server to open or tick.
@@ -75,6 +85,8 @@ class RowActionActivity : Activity() {
         when (RowAction.kind(intent)) {
             RowAction.OPEN -> if (id != null) startActivity(Intent(this, TaskActivity::class.java).putExtra(TaskActivity.ID, id))
             RowAction.COMPLETE -> if (id != null) Tick.task(this, id)
+            RowAction.APP -> if (id != null) OpenTodo.open(this, id)
+            RowAction.REFRESH -> TodayWidget.refresh(this)
         }
         finish()
     }
@@ -82,25 +94,6 @@ class RowActionActivity : Activity() {
 
 /** Completing from the widget, a task's pane or a reminder. */
 object Tick {
-    /**
-     * A click under the finger. Through the vibrator, since a tap on the widget has no view of this
-     * app's to ask; as touch feedback, so it follows the phone's setting for that.
-     */
-    private fun buzz(context: Context) {
-        try {
-            val click = VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
-            val vibrator = context.getSystemService(Vibrator::class.java) ?: return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                vibrator.vibrate(click, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
-            } else {
-                @Suppress("DEPRECATION")
-                vibrator.vibrate(click, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build())
-            }
-        } catch (e: Exception) {
-            // The tick matters, not the click.
-        }
-    }
-
     /** Hides the task at once, remembers the tick, and sends it: now if this process lives, else by the job. */
     /** [unlisted]: tick it even if no list or pane here holds it (a reminder's task without a date). [done] runs when it was sent or given up for now. */
     fun task(context: Context, id: String, unlisted: Boolean = false, done: (() -> Unit)? = null) {
@@ -111,7 +104,7 @@ object Tick {
             done?.invoke()
             return
         }
-        buzz(context)
+        Haptics.click(context)
         Store.addPending(context, Pending(id, task?.due?.date, task?.recurring == true, System.currentTimeMillis()))
         TodayWidget.redrawAll(context)
         // Its reminder, if one is showing, goes with it.

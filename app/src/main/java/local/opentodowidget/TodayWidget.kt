@@ -130,7 +130,7 @@ class TodayWidget : AppWidgetProvider() {
                 )
                 val settings = PendingIntent.getActivity(context, 1, Intent(context, SettingsActivity::class.java), immutable)
                 // OpenTodo at the list this widget shows.
-                val opentodo = PendingIntent.getActivity(context, 5, OpenTodo.intent(spec.path), immutable)
+                val opentodo = RowAction.app(context, spec.path)
                 v.setOnClickPendingIntent(R.id.open, opentodo)
                 v.setOnClickPendingIntent(
                     R.id.empty,
@@ -143,10 +143,7 @@ class TodayWidget : AppWidgetProvider() {
                     R.id.add,
                     if (prefs.configured) PendingIntent.getActivity(context, 3, Intent(context, AddActivity::class.java), immutable) else settings,
                 )
-                v.setOnClickPendingIntent(
-                    R.id.refresh,
-                    PendingIntent.getBroadcast(context, 4, Intent(context, TodayWidget::class.java).setAction(ACTION_REFRESH), immutable),
-                )
+                v.setOnClickPendingIntent(R.id.refresh, RowAction.refresh(context))
                 // Live updates refresh by themselves: no button for it.
                 v.setViewVisibility(R.id.refresh, if (prefs.live) View.GONE else View.VISIBLE)
                 v.setViewVisibility(R.id.refresh_icon, if (Sync.busy) View.GONE else View.VISIBLE)

@@ -374,6 +374,15 @@ class SettingsActivity : ComponentActivity() {
                     SectionCard("Appearance", R.drawable.ic_palette) {
                         SettingLabel("Background opacity", value = "$opacity%")
                         StepSlider(opacity, 0..100, step = 5) { opacity = it }
+                        var haptics by remember { mutableStateOf(prefs.haptics) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { SettingLabel("Haptics", "A light vibration when you tap the widget and its panes") }
+                            Switch(checked = haptics, onCheckedChange = {
+                                haptics = it
+                                prefs.haptics = it
+                                Haptics.click(this@SettingsActivity)
+                            })
+                        }
                     }
 
                     SectionCard("Updates", R.drawable.ic_refresh) {

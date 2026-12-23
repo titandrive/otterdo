@@ -31,6 +31,29 @@ abstract class SheetActivity : Activity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         Theme.apply(this)
         super.onCreate(savedInstanceState)
+        // Not when it is only redrawn.
+        if (savedInstanceState == null) Haptics.opened(this)
+    }
+
+    private var downX = 0f
+    private var downY = 0f
+
+    /** Every tap on something with a tap of its own is felt; not a scroll, nor the tap outside that closes the pane. */
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.rawX
+                downY = e.rawY
+            }
+            MotionEvent.ACTION_UP -> {
+                val slop = ViewConfiguration.get(this).scaledTouchSlop
+                if (abs(e.rawX - downX) < slop && abs(e.rawY - downY) < slop) {
+                    val v = Haptics.target(window.decorView, e.rawX, e.rawY)
+                    if (v != null && v.isEnabled && v.hasOnClickListeners() && v.id != R.id.scrim) Haptics.click(this)
+                }
+            }
+        }
+        return super.dispatchTouchEvent(e)
     }
 
     protected fun sheet(layout: Int) {

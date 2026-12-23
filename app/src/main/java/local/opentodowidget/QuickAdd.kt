@@ -601,8 +601,6 @@ class AddActivity : SheetActivity() {
         chips = findViewById(R.id.chips)
         send = findViewById(R.id.send)
         status = findViewById(R.id.status)
-        // A light tap under the finger as the pane opens, if the phone has touch vibration on; not when it is only redrawn.
-        if (savedInstanceState == null) root.post { root.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK) }
         font = resources.getFont(R.font.jetbrains_mono)
         Store.snapshot(this)?.let { s ->
             projects = s.projects.filterValues { !it.archived }

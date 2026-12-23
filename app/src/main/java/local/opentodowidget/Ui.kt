@@ -121,7 +121,7 @@ fun AppTheme(content: @Composable () -> Unit) {
 @Composable
 fun rememberHaptic(): () -> Unit {
     val view = LocalView.current
-    return { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+    return { if (Prefs(view.context).haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
 }
 
 /** Description text under a setting: softer than its label, so it never reads as a heading. */

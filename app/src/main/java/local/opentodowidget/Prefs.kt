@@ -62,6 +62,11 @@ class Prefs(context: Context) {
         get() = p.getBoolean("live", false)
         set(v) = p.edit().putBoolean("live", v).apply()
 
+    /** A click for every tap on the widget, in its panes and in Settings ([Haptics]). */
+    var haptics: Boolean
+        get() = p.getBoolean("haptics", true)
+        set(v) = p.edit().putBoolean("haptics", v).apply()
+
     /** Show the account's reminders as this app's own notifications (off unless turned on). */
     var notify: Boolean
         get() = p.getBoolean("notify", true)

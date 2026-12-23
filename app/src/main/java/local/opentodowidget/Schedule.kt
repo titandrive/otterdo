@@ -548,7 +548,10 @@ class MonthView(context: Context, private val month: YearMonth, from: LocalDate,
                 val column = ((event.x - side) / cell).toInt().coerceIn(0, 6)
                 val row = ((event.y - head) / rowHeight).toInt()
                 val day = corner.plusDays((row * 7 + column).toLong())
-                if (!day.isBefore(first) && !day.isAfter(last)) onPick?.invoke(day)
+                if (!day.isBefore(first) && !day.isAfter(last)) {
+                    Haptics.click(context)
+                    onPick?.invoke(day)
+                }
             }
         }
         return true
