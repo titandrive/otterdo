@@ -20,6 +20,7 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -83,6 +84,10 @@ class TaskActivity : SheetActivity() {
     /** Sub-tasks typed here that are on their way: shown as if they were there, until the refresh that sends them is over. */
     private val fresh = HashSet<String>()
 
+    private val changed: () -> Unit = { runOnUiThread { reload() } }
+    /** A sub-task's pane is over this one, or on its way. */
+    private var below = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sheet(R.layout.activity_task)
@@ -94,6 +99,8 @@ class TaskActivity : SheetActivity() {
         }
         id = wanted
         task = found
+        // Over its parent's pane the home screen is dimmed already.
+        if (intent.getBooleanExtra(NESTED, false)) window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         root = findViewById(R.id.scrim)
         sheet = findViewById(R.id.sheet)
         content = findViewById(R.id.content)
@@ -168,13 +175,39 @@ class TaskActivity : SheetActivity() {
 
     override fun onStart() {
         super.onStart()
-        Store.onChange = { runOnUiThread { reload() } }
+        Store.onChange = changed
         if (task != null) reload()
     }
 
+    /** Also back from a sub-task's pane, which took the listener; this one stayed started under it. */
+    override fun onResume() {
+        super.onResume()
+        below = false
+        if (task == null) return
+        sheet.visibility = View.VISIBLE
+        if (Store.onChange !== changed) {
+            Store.onChange = changed
+            reload()
+        }
+    }
+
+    /** Out of sight once the sub-task's pane is there: a taller one would stand out above it. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus && below) sheet.visibility = View.INVISIBLE
+    }
+
     override fun onStop() {
-        Store.onChange = null
+        // The pane under this one may have its own there by now.
+        if (Store.onChange === changed) Store.onChange = null
         super.onStop()
+    }
+
+    /** A sub-task's pane over this one; closing it comes back here. */
+    private fun openSub(sub: String) {
+        if (below || Store.snapshot(this)?.task(sub) == null) return
+        below = true
+        startActivity(Intent(this, TaskActivity::class.java).putExtra(ID, sub).putExtra(NESTED, true))
     }
 
     override fun onDestroy() {
@@ -299,7 +332,8 @@ class TaskActivity : SheetActivity() {
             contentDescription = getString(R.string.open_opentodo)
             setOnClickListener {
                 OpenTodo.open(this@TaskActivity, OpenTodo.taskPath(this@TaskActivity.id))
-                finish()
+                // And the panes under it.
+                finishAffinity()
             }
         }, LinearLayout.LayoutParams(px(40f), px(40f)))
         head.addView(glyph(R.drawable.ic_more, R.color.subtext1, 8f).apply { setOnClickListener { moreSheet() } }, LinearLayout.LayoutParams(px(40f), px(40f)))
@@ -421,10 +455,11 @@ class TaskActivity : SheetActivity() {
         val subs = snapshot?.children(id, hidden).orEmpty()
         val waiting = Store.adds(this).filter { it.parent == id }
         if (subs.isNotEmpty() || waiting.isNotEmpty()) content.addView(View(this), LinearLayout.LayoutParams(MATCH_PARENT, px(12f)))
-        fun sub(title: String, priority: Int, done: Boolean = false, tick: (() -> Unit)?) {
+        fun sub(title: String, priority: Int, done: Boolean = false, open: (() -> Unit)? = null, tick: (() -> Unit)?) {
             val s = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(px(16f), 0, px(24f), 0)
+                if (open != null && !done) setOnClickListener { open() }
             }
             s.addView(
                 glyph(if (done) R.drawable.ic_ring_done else if (priority == 4) R.drawable.ic_ring else R.drawable.ic_ring_priority, Palette.priority(priority), 11f).apply {
@@ -438,7 +473,7 @@ class TaskActivity : SheetActivity() {
             )
             content.addView(s, LinearLayout.LayoutParams(MATCH_PARENT, px(44f)))
         }
-        for (s in subs) sub(s.title, s.priority, s.id in crossed) {
+        for (s in subs) sub(s.title, s.priority, s.id in crossed, open = { openSub(s.id) }) {
             if (!Tick.undo(this, s.id)) {
                 Tick.task(this, s.id)
                 // Then it goes, as on the widget.
@@ -805,7 +840,7 @@ class TaskActivity : SheetActivity() {
             io.execute {
                 try {
                     api.delete("/tasks/${enc(id)}")
-                    Store.onChange = null
+                    if (Store.onChange === changed) Store.onChange = null
                     Store.removeTask(this, id)
                     TodayWidget.redrawAll(this)
                     Sync.runAsync(this)
@@ -973,5 +1008,6 @@ class TaskActivity : SheetActivity() {
     companion object {
         /** Intent extra: the id of the task to show. */
         const val ID = "id"
+        private const val NESTED = "nested"
     }
 }
