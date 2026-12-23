@@ -238,7 +238,9 @@ class RambleActivity : SheetActivity() {
             mic = ring
         }
         body.addView(circle, LinearLayout.LayoutParams(MATCH_PARENT, px(96f)))
-        val t = text(before.ifEmpty { "Say everything you need to do. Pauses are fine." }, if (before.isEmpty()) R.color.overlay1 else R.color.text, 17f, Int.MAX_VALUE)
+        val t = text(before, R.color.text, 17f, Int.MAX_VALUE)
+        // Only the heading until there are words.
+        t.visibility = if (before.isEmpty()) View.GONE else View.VISIBLE
         t.setLineSpacing(px(3f).toFloat(), 1f)
         body.addView(t, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         live = t
@@ -250,7 +252,7 @@ class RambleActivity : SheetActivity() {
                 if (step == Step.LISTEN && w.isNotBlank()) {
                     words = joined(w)
                     live?.text = words
-                    live?.setTextColor(getColor(R.color.text))
+                    live?.visibility = View.VISIBLE
                     scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
                 }
             },
