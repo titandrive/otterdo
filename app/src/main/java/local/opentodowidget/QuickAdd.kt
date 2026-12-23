@@ -381,6 +381,20 @@ class LocalParser(context: Context) {
         waiting.clear()
         web.destroy()
     }
+
+    companion object {
+        /** What [read] is told besides the line and the moment. The account's own date preferences are not in the API this app uses: the phone's stand in for them. */
+        fun setting(context: Context, projects: Collection<Named>, labels: Collection<Named>): JSONObject {
+            val locales = context.resources.configuration.locales
+            fun names(of: Collection<Named>) = JSONArray(of.map { JSONObject().put("id", it.id).put("name", it.name) })
+            return JSONObject()
+                .put("languages", JSONArray((0 until locales.size()).map { locales[it].toLanguageTag() } + "en"))
+                .put("projects", names(projects))
+                .put("labels", names(labels))
+                .put("dayMonthOrder", DateFormat.getDateFormatOrder(context).let { order -> if (order.indexOf('d') < order.indexOf('M')) "DM" else "MD" })
+                .put("weekStart", Calendar.getInstance().firstDayOfWeek - 1)
+        }
+    }
 }
 
 /**
@@ -463,8 +477,7 @@ class QuickLine(context: Context, attrs: AttributeSet) : EditText(context, attrs
  * tomorrow and today, see [QuickText.shorthand]) and are read without a network; what it
  * recognised is tiled in the line and shown on the chips. The chips' menus write
  * into the line rather than keep a state of their own, as OpenTodo's phone sheet does, so the line
- * always says what will be saved. A line that names no date is due today, since the widget shows
- * Today. The pane stays open after a task is added, ready for the next. A task typed while the
+ * always says what will be saved. The pane stays open after a task is added, ready for the next. A task typed while the
  * server cannot be reached is kept ([Add], [Store.addAdd]) and sent by the next refresh.
  */
 class AddActivity : SheetActivity() {
@@ -488,8 +501,6 @@ class AddActivity : SheetActivity() {
 
     /** The newest reading; it belongs to the line it was made from, which may no longer be the line. */
     private var parsed: Parsed? = null
-    /** Opened from a task's pane to add a sub-task to it. */
-    private val sub: Boolean get() = intent.getStringExtra(PARENT) != null
     /** The project a task goes to when the line names none, null for the Inbox: the one Settings says, until the Inbox is picked here. */
     private var home: String? = null
     private var sending = false
@@ -503,7 +514,7 @@ class AddActivity : SheetActivity() {
     /** The parser on the phone; null when this phone cannot run it, and the server reads the line instead. */
     private var parser: LocalParser? = null
     /** What the parser is told besides the line and the moment: the languages, projects, labels and date habits. */
-    private val setting = JSONObject()
+    private lateinit var setting: JSONObject
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -532,12 +543,7 @@ class AddActivity : SheetActivity() {
         }
         home = defaultHome()
 
-        // The account's own date preferences are not in the API this app uses: the phone's stand in for them.
-        setting.put("languages", JSONArray((0 until resources.configuration.locales.size()).map { resources.configuration.locales[it].toLanguageTag() } + "en"))
-        setting.put("projects", JSONArray(projects.values.map { JSONObject().put("id", it.id).put("name", it.name) }))
-        setting.put("labels", JSONArray(labels.map { JSONObject().put("id", it.id).put("name", it.name) }))
-        setting.put("dayMonthOrder", DateFormat.getDateFormatOrder(this).let { order -> if (order.indexOf('d') < order.indexOf('M')) "DM" else "MD" })
-        setting.put("weekStart", Calendar.getInstance().firstDayOfWeek - 1)
+        setting = LocalParser.setting(this, projects.values, labels)
         parser = try {
             LocalParser(this)
         } catch (e: Exception) {
@@ -556,9 +562,6 @@ class AddActivity : SheetActivity() {
         }
 
         // One line of text that wraps, with Send on the keyboard rather than a new line.
-        if (sub) {
-            line.setHint(R.string.subtask_name)
-        }
         line.setHorizontallyScrolling(false)
         line.maxLines = 5
         line.requestFocus()
@@ -686,7 +689,7 @@ class AddActivity : SheetActivity() {
 
     // ---- The chips --------------------------------------------------------------------------
 
-    private fun defaultHome(): String? = if (sub) intent.getStringExtra(PARENT_PROJECT) else Prefs(this).let { AddTo.project(it.addTo, it.addedTo, projects.keys) }
+    private fun defaultHome(): String? = Prefs(this).let { AddTo.project(it.addTo, it.addedTo, projects.keys) }
 
     private fun drawChips() {
         chips.removeAllViews()
@@ -935,7 +938,7 @@ class AddActivity : SheetActivity() {
         if (sign == '#') {
             if ("inbox".startsWith(typed)) items.add(Item(R.drawable.ic_inbox, R.color.muted, getString(R.string.inbox), 2.5f) {
                 // The Inbox is where a task goes without a #name, once the default is set aside for this one.
-                if (!sub) home = null
+                home = null
                 val (a, b, w) = QuickText.edit(text, Token("project", from, caret), null)
                 text.replace(a, b, w)
                 drawChips()
@@ -1019,10 +1022,10 @@ class AddActivity : SheetActivity() {
     private fun send(api: Api, text: String, known: Parsed?) {
         val add = Add(
             key, text, description.text.toString().trim(), LocalDate.now().toString(), clock(), known?.title, known?.fields, System.currentTimeMillis(),
-            intent.getStringExtra(PARENT), home,
+            null, home,
         )
         // For "Last used".
-        if (!sub) Prefs(this).addedTo = add.task().projectId.orEmpty()
+        Prefs(this).addedTo = add.task().projectId.orEmpty()
         // Without a network there is nothing to wait for: the task is kept and sent by the next refresh.
         if (getSystemService(ConnectivityManager::class.java)?.activeNetwork == null) return keep(add)
         io.execute {
@@ -1076,11 +1079,5 @@ class AddActivity : SheetActivity() {
         description.setText("")
         line.requestFocus()
         Toast.makeText(this, message, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
-    }
-
-    companion object {
-        /** Intent extras: the id of the task to add a sub-task to, and that task's project. */
-        const val PARENT = "parent"
-        const val PARENT_PROJECT = "parent_project"
     }
 }

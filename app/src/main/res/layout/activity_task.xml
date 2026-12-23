@@ -39,10 +39,76 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:paddingBottom="8dp" />
+                android:paddingBottom="8dp">
+
+                <LinearLayout
+                    android:id="@+id/upper"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+                <!-- A sub-task is typed here, in its place in the list. It stays put while the parts around it are drawn again, so it keeps the keyboard. -->
+                <LinearLayout
+                    android:id="@+id/entry"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:minHeight="48dp"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:importantForAccessibility="no"
+                        android:padding="11dp"
+                        android:src="@drawable/ic_ring"
+                        android:tint="@color/muted" />
+
+                    <local.opentodowidget.QuickLine
+                        android:id="@+id/entry_line"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="9.5dp"
+                        android:layout_weight="1"
+                        android:background="@null"
+                        android:fontFamily="@font/jetbrains_mono"
+                        android:hint="@string/subtask_name"
+                        android:imeOptions="actionSend"
+                        android:importantForAutofill="no"
+                        android:includeFontPadding="false"
+                        android:inputType="textCapSentences|textAutoCorrect"
+                        android:paddingVertical="8dp"
+                        android:textColor="@color/text"
+                        android:textColorHint="@color/overlay1"
+                        android:textSize="16sp" />
+
+                    <ImageView
+                        android:id="@+id/entry_send"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/send_bg"
+                        android:contentDescription="@string/add_task"
+                        android:padding="7dp"
+                        android:src="@drawable/ic_arrow_up"
+                        android:tint="@color/on_accent"
+                        android:visibility="invisible" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/lower"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </LinearLayout>
         </ScrollView>
 
         <LinearLayout
+            android:id="@+id/comment_bar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="8dp"

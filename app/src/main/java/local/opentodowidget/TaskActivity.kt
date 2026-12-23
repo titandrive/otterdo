@@ -14,11 +14,13 @@ import android.text.TextWatcher
 import android.text.format.DateFormat
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -73,6 +75,14 @@ class TaskActivity : SheetActivity() {
     private var over: List<View> = emptyList()
     private var editor: View? = null
 
+    private lateinit var entry: View
+    private lateinit var entryLine: QuickLine
+    private var parser: LocalParser? = null
+    private var reading: Parsed? = null
+    private var keyboard = 0
+    /** Sub-tasks typed here that are on their way: shown as if they were there, until the refresh that sends them is over. */
+    private val fresh = HashSet<String>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sheet(R.layout.activity_task)
@@ -88,6 +98,8 @@ class TaskActivity : SheetActivity() {
         sheet = findViewById(R.id.sheet)
         content = findViewById(R.id.content)
         comment = findViewById(R.id.comment)
+        entry = findViewById(R.id.entry)
+        entryLine = findViewById(R.id.entry_line)
         comment.typeface = mono
 
         root.setOnClickListener { leave() }
@@ -96,7 +108,8 @@ class TaskActivity : SheetActivity() {
         }
         // The pane runs to the bottom edge, behind the navigation bar; only the keyboard lifts it.
         root.setOnApplyWindowInsetsListener { v, insets ->
-            var keyboard = 0
+            val before = keyboard
+            keyboard = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom
                 val bars = insets.getInsets(WindowInsets.Type.systemBars())
@@ -107,6 +120,8 @@ class TaskActivity : SheetActivity() {
             }
             v.setPadding(0, 0, 0, keyboard)
             sheet.setPadding(0, 0, 0, if (keyboard > 0) 0 else bottom)
+            // The keyboard put away with nothing typed: no more sub-tasks.
+            if (before > 0 && keyboard == 0 && entry.visibility == View.VISIBLE && entryLine.text.isBlank()) v.post { closeEntry() }
             insets
         }
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> size() }
@@ -120,6 +135,30 @@ class TaskActivity : SheetActivity() {
             override fun afterTextChanged(s: Editable) { send.visibility = if (s.isBlank()) View.GONE else View.VISIBLE }
         })
         send.setOnClickListener { sendComment() }
+
+        val add = findViewById<View>(R.id.entry_send)
+        entryLine.setHorizontallyScrolling(false)
+        entryLine.maxLines = 4
+        entryLine.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable) {
+                add.visibility = if (s.isBlank()) View.INVISIBLE else View.VISIBLE
+                val typed = s.toString()
+                if (typed.isBlank()) entryLine.show(emptyList())
+                else readEntry(typed) { p ->
+                    if (p != null && entryLine.text.toString() == typed) {
+                        reading = p
+                        entryLine.show(p.tokens)
+                    }
+                }
+            }
+        })
+        entryLine.setOnEditorActionListener { _, action, event ->
+            val enter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
+            if (action == EditorInfo.IME_ACTION_SEND || enter) { addSub(); true } else false
+        }
+        add.setOnClickListener { addSub() }
 
         render()
         load()
@@ -137,6 +176,8 @@ class TaskActivity : SheetActivity() {
     }
 
     override fun onDestroy() {
+        parser?.close()
+        parser = null
         io.shutdown()
         super.onDestroy()
     }
@@ -155,6 +196,7 @@ class TaskActivity : SheetActivity() {
         when {
             over.isNotEmpty() -> closeSheet()
             editor != null -> closeEditor()
+            entry.visibility == View.VISIBLE -> closeEntry()
             else -> finish()
         }
     }
@@ -226,7 +268,12 @@ class TaskActivity : SheetActivity() {
         val t = task ?: return
         val snapshot = Store.snapshot(this)
         val today = LocalDate.now()
-        content.removeAllViews()
+        val upper = findViewById<LinearLayout>(R.id.upper)
+        val lower = findViewById<LinearLayout>(R.id.lower)
+        upper.removeAllViews()
+        lower.removeAllViews()
+        // What is added goes above the sub-task being typed, then below it.
+        var content: LinearLayout = upper
 
         // Where it is, and the menu.
         val project = t.projectId?.let { snapshot?.projects?.get(it) }
@@ -388,13 +435,13 @@ class TaskActivity : SheetActivity() {
             Tick.task(this, s.id)
             render()
         }
-        for (a in waiting) sub((a.title?.takeIf { it.isNotBlank() } ?: a.line.trim()) + " · " + getString(R.string.row_waiting), 4, null)
-        content.addView(
+        for (a in waiting) sub((a.title?.takeIf { it.isNotBlank() } ?: a.line.trim()) + (if (a.key in fresh) "" else " · " + getString(R.string.row_waiting)), a.task().priority, null)
+        content = lower
+        // While one is typed, its field stands where this was.
+        if (entry.visibility != View.VISIBLE) content.addView(
             text(getString(R.string.add_subtask), R.color.mauve, 16f).apply {
                 gravity = Gravity.CENTER
-                setOnClickListener {
-                    startActivity(Intent(this@TaskActivity, AddActivity::class.java).putExtra(AddActivity.PARENT, id).putExtra(AddActivity.PARENT_PROJECT, t.projectId))
-                }
+                setOnClickListener { openEntry() }
             },
             LinearLayout.LayoutParams(MATCH_PARENT, px(48f)).apply { topMargin = px(if (subs.isEmpty() && waiting.isEmpty()) 8f else 4f) },
         )
@@ -412,6 +459,77 @@ class TaskActivity : SheetActivity() {
                 content.addView(text(c.optString("body"), R.color.text, 15f, 40).apply { setPadding(px(24f), px(3f), px(24f), px(8f)) })
             }
         }
+    }
+
+    // ---- A sub-task, typed in place -----------------------------------------------------------
+
+    /** Has OpenTodo's parser read [typed], as in quick add; [done] gets null if it cannot, and the server reads the line when it is sent. */
+    private fun readEntry(typed: String, done: (Parsed?) -> Unit) {
+        val p = parser ?: return done(null)
+        val snapshot = Store.snapshot(this)
+        val setting = LocalParser.setting(this, snapshot?.projects?.values?.filter { !it.archived }.orEmpty(), snapshot?.labels?.values.orEmpty())
+            .put("today", LocalDate.now().toString()).put("now", clock())
+        val sent = QuickText.sent(typed)
+        p.read(sent.text, setting) { answer -> done(answer?.let { QuickText.parsed(typed, sent, it) }) }
+    }
+
+    private fun clock(): String = LocalTime.now().let { "%02d:%02d".format(it.hour, it.minute) }
+
+    /** The field in the list, ready to type in; the comment field makes room for it. */
+    private fun openEntry() {
+        if (parser == null) parser = try { LocalParser(this) } catch (e: Exception) { null }
+        entry.visibility = View.VISIBLE
+        findViewById<View>(R.id.comment_bar).visibility = View.GONE
+        render()
+        entryLine.requestFocus()
+        entryLine.post { getSystemService(InputMethodManager::class.java).showSoftInput(entryLine, 0) }
+        showEntry()
+    }
+
+    /** Words typed and not added stay in the field for the next time it is opened. */
+    private fun closeEntry() {
+        if (entry.visibility != View.VISIBLE) return
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(entryLine.windowToken, 0)
+        entryLine.clearFocus()
+        entry.visibility = View.GONE
+        findViewById<View>(R.id.comment_bar).visibility = View.VISIBLE
+        render()
+    }
+
+    /** Keeps the field in view as the list above it grows. */
+    private fun showEntry() {
+        val scroll = findViewById<ScrollView>(R.id.scroll)
+        scroll.post { if (entry.bottom > scroll.scrollY + scroll.height) scroll.smoothScrollTo(0, entry.bottom - scroll.height) }
+    }
+
+    /** Adds what is typed under this task and clears the field for the next one. It is kept first and sent by a refresh, so it is not lost without a network. */
+    private fun addSub() {
+        val typed = entryLine.text.toString()
+        if (typed.isBlank()) return
+        val known = reading?.takeIf { it.line == typed }
+        reading = null
+        entryLine.setText("")
+        val app = applicationContext
+        val parent = id
+        val project = task?.projectId
+        fun keep(p: Parsed?) {
+            val add = Add(UUID.randomUUID().toString(), typed, "", LocalDate.now().toString(), clock(), p?.title, p?.fields, System.currentTimeMillis(), parent, project)
+            fresh.add(add.key)
+            Store.addAdd(app, add)
+            TodayWidget.redrawAll(app)
+            Sync.runAsync(app) {
+                runOnUiThread {
+                    fresh.remove(add.key)
+                    if (!isFinishing && !isDestroyed) render()
+                }
+            }
+            SyncJob.soon(app)
+            if (!isFinishing && !isDestroyed) {
+                render()
+                showEntry()
+            }
+        }
+        if (known != null) keep(known) else readEntry(typed) { keep(it) }
     }
 
     // ---- Sheets over the pane ---------------------------------------------------------------
