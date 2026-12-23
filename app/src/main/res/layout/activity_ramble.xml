@@ -13,7 +13,7 @@
         android:layout_marginHorizontal="8dp"
         android:layout_marginTop="48dp"
         android:layout_marginBottom="8dp"
-        android:background="@drawable/quick_bg"
+        android:background="@drawable/ramble_bg"
         android:clickable="true"
         android:orientation="vertical">
 
@@ -36,43 +36,60 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="16dp"
-            android:paddingBottom="10dp">
+            android:paddingTop="4dp"
+            android:paddingBottom="16dp">
 
             <!-- Swells with the voice while the pane listens. -->
             <FrameLayout
                 android:id="@+id/mic"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:layout_marginEnd="10dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="14dp"
                 android:clipChildren="false"
                 android:visibility="gone">
 
                 <View
                     android:id="@+id/mic_ring"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
                     android:layout_gravity="center"
                     android:alpha="0.5"
                     android:background="@drawable/mic_bg" />
 
                 <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
                     android:layout_gravity="center"
                     android:importantForAccessibility="no"
                     android:src="@drawable/ic_mic"
                     android:tint="@color/mauve" />
             </FrameLayout>
 
-            <TextView
-                android:id="@+id/title"
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:fontFamily="@font/jetbrains_mono"
-                android:includeFontPadding="false"
-                android:textColor="@color/mauve"
-                android:textSize="17sp" />
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/jetbrains_mono"
+                    android:includeFontPadding="false"
+                    android:textColor="@color/mauve"
+                    android:textSize="17sp" />
+
+                <!-- The voice, while the pane listens. -->
+                <local.opentodowidget.Wave
+                    android:id="@+id/wave"
+                    android:layout_width="match_parent"
+                    android:layout_height="28dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginEnd="8dp"
+                    android:importantForAccessibility="no"
+                    android:visibility="gone" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/discard"

@@ -13,6 +13,10 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.transition.ChangeBounds
+import android.transition.Fade
+import android.transition.TransitionManager
+import android.transition.TransitionSet
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -81,6 +85,7 @@ class RambleActivity : SheetActivity() {
     private lateinit var foot: LinearLayout
     private lateinit var discard: View
     private lateinit var undo: View
+    private lateinit var wave: Wave
 
     private var step = Step.NOTE
     private var words = ""
@@ -140,6 +145,7 @@ class RambleActivity : SheetActivity() {
         mic = findViewById(R.id.mic)
         discard = findViewById(R.id.discard)
         undo = findViewById(R.id.undo)
+        wave = findViewById(R.id.wave)
         undo.setOnClickListener { Haptics.click(this); takeBack() }
         discard.setOnClickListener { Haptics.click(this); startOver() }
         findViewById<View>(R.id.close).setOnClickListener { Haptics.click(this); finish() }
@@ -216,12 +222,13 @@ class RambleActivity : SheetActivity() {
         step = to
         forming = null
         main.removeCallbacks(glance)
-        mic?.visibility = View.GONE
+        hearing(false)
         field = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         title.text = heading
         body.removeAllViews()
         foot.removeAllViews()
+        foot.visibility = View.GONE
         status.visibility = View.GONE
         // Moved on: what was discarded stays so.
         if (to != Step.LISTEN && to != Step.NOTE) {
@@ -229,6 +236,18 @@ class RambleActivity : SheetActivity() {
             main.removeCallbacks(forget)
         }
         offer()
+    }
+
+    /** The microphone and the voice in the heading while the pane listens. */
+    private fun hearing(on: Boolean) {
+        val v = if (on) View.VISIBLE else View.GONE
+        mic?.visibility = v
+        wave.visibility = v
+    }
+
+    /** What changes next in the size of the pane is a glide, not a jump. */
+    private fun glide() {
+        TransitionManager.beginDelayedTransition(root, TransitionSet().addTransition(ChangeBounds()).addTransition(Fade(Fade.IN)).setDuration(220))
     }
 
     private fun say(message: String?) {
@@ -246,6 +265,7 @@ class RambleActivity : SheetActivity() {
         }
         val p = if (main) LinearLayout.LayoutParams(0, MATCH_PARENT, 1f) else LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT)
         foot.addView(b, p.apply { if (foot.childCount > 0) marginStart = px(8f) })
+        foot.visibility = View.VISIBLE
     }
 
     private fun note(message: String, label: String, tap: () -> Unit) {
@@ -365,6 +385,7 @@ class RambleActivity : SheetActivity() {
                     } else {
                         missed++
                         say("$problem Your words are kept.")
+                        listenFoot()
                         if (missed < 3) heard()
                     }
                 }
@@ -414,12 +435,17 @@ class RambleActivity : SheetActivity() {
         if (now == shown) return
         val changed = now.indexOfFirst { it !in shown }
         shown = now
+        // The bar becomes a pane with the first task.
+        if (tasks.isNotEmpty() && foot.childCount == 0) {
+            glide()
+            listenFoot()
+        }
         f.removeAllViews()
         for (s in tasks) f.addView(card(s), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = px(8f) })
         scroll.post { f.getChildAt(changed)?.let { scroll.requestChildRectangleOnScreen(f, android.graphics.Rect(0, it.top, 1, it.bottom), false) } }
     }
 
-    /** What can be done once something was said. */
+    /** What can be done once there are tasks, or none could be made of what was said. */
     private fun listenFoot() {
         foot.removeAllViews()
         button("Review tasks", true) { finishListening() }
@@ -432,7 +458,8 @@ class RambleActivity : SheetActivity() {
         clear(Step.LISTEN, "Listening\u2026")
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         fun joined(w: String) = listOf(before, w).filter { it.isNotBlank() }.joinToString(" ")
-        mic?.visibility = View.VISIBLE
+        wave.rest()
+        hearing(true)
         forming = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { body.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
         shown = emptyList()
         (formed?.second ?: base).takeIf { it.isNotEmpty() }?.let { showForming(it) }
@@ -442,7 +469,6 @@ class RambleActivity : SheetActivity() {
         val now = clock()
         Prefs(this).claudeKey?.let { key -> liveIo.execute { runCatching { Claude(key, Claude.DEFAULT).warm(LocalDate.now(), now, boxes, tags) } } }
         if (before.isNotEmpty() && !same(formed?.first.orEmpty(), before)) heard()
-        if (before.isNotEmpty() || base.isNotEmpty()) listenFoot()
         missed = 0
         val ring = findViewById<View>(R.id.mic_ring)
         listener?.close()
@@ -452,13 +478,13 @@ class RambleActivity : SheetActivity() {
                 if (step == Step.LISTEN && w.isNotBlank()) {
                     val first = words.isBlank()
                     words = joined(w)
-                    if (first) listenFoot()
+                    if (first) offer()
                     firms.add(bare(joined(listener?.firm.orEmpty())))
                     keep()
                     heard()
                 }
             },
-            onLevel = { l -> ring.animate().scaleX(1f + 0.5f * l).scaleY(1f + 0.5f * l).setDuration(80).start() },
+            onLevel = { l -> wave.hear(l); ring.animate().scaleX(1f + 0.5f * l).scaleY(1f + 0.5f * l).setDuration(80).start() },
             onStop = { why -> if (step == Step.LISTEN) { if (why == null) settle() else { showWords(); say(why) } } },
         ).also { it.start() }
     }
@@ -821,6 +847,7 @@ class RambleActivity : SheetActivity() {
         afresh()
         main.removeCallbacks(forget)
         main.postDelayed(forget, UNDO_MS)
+        glide()
         begin()
     }
 
