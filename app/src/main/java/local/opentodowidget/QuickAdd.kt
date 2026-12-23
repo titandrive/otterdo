@@ -1045,7 +1045,7 @@ class AddActivity : SheetActivity() {
                     unreached -> keep(add)
                     error == null -> {
                         sending = false
-                        next(warning ?: getString(R.string.task_added), warning != null)
+                        next(warning)
                         Sync.runAsync(this)
                         SyncJob.soon(this)
                     }
@@ -1064,20 +1064,20 @@ class AddActivity : SheetActivity() {
     private fun keep(add: Add) {
         Store.addAdd(this, add)
         sending = false
-        next(getString(R.string.task_kept), true)
+        next(getString(R.string.task_kept))
         updateSend()
         TodayWidget.redrawAll(this)
         SyncJob.soon(this)
     }
 
-    /** Ready for the next task, as the reference's pane is. */
-    private fun next(message: String, long: Boolean) {
+    /** Ready for the next task, as the reference's pane is. The cleared line says the last one was added; [message] is for what did not go as usual. */
+    private fun next(message: String?) {
         key = UUID.randomUUID().toString()
         parsed = null
         home = defaultHome()
         line.setText("")
         description.setText("")
         line.requestFocus()
-        Toast.makeText(this, message, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+        if (message != null) Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 }

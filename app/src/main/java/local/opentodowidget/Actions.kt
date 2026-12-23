@@ -4,8 +4,13 @@ import android.app.Activity
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.widget.Toast
 
 /** Opening things in the official OpenTodo app, which this widget sits beside. */
@@ -75,8 +80,27 @@ class RowActionActivity : Activity() {
     }
 }
 
-/** Completing from the widget or a task's pane. */
+/** Completing from the widget, a task's pane or a reminder. */
 object Tick {
+    /**
+     * A click under the finger. Through the vibrator, since a tap on the widget has no view of this
+     * app's to ask; as touch feedback, so it follows the phone's setting for that.
+     */
+    private fun buzz(context: Context) {
+        try {
+            val click = VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+            val vibrator = context.getSystemService(Vibrator::class.java) ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                vibrator.vibrate(click, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(click, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build())
+            }
+        } catch (e: Exception) {
+            // The tick matters, not the click.
+        }
+    }
+
     /** Hides the task at once, remembers the tick, and sends it: now if this process lives, else by the job. */
     /** [unlisted]: tick it even if no list or pane here holds it (a reminder's task without a date). [done] runs when it was sent or given up for now. */
     fun task(context: Context, id: String, unlisted: Boolean = false, done: (() -> Unit)? = null) {
@@ -87,6 +111,7 @@ object Tick {
             done?.invoke()
             return
         }
+        buzz(context)
         Store.addPending(context, Pending(id, task?.due?.date, task?.recurring == true, System.currentTimeMillis()))
         TodayWidget.redrawAll(context)
         // Its reminder, if one is showing, goes with it.

@@ -67,8 +67,7 @@ class ScheduleActivity : SheetActivity() {
     private lateinit var typed: EditText
     private lateinit var options: LinearLayout
     private lateinit var caption: TextView
-    private lateinit var timeRow: LinearLayout
-    private lateinit var repeatLabel: TextView
+    private lateinit var extras: LinearLayout
     private val months = ArrayList<MonthView>()
     private var counts: Map<LocalDate, Int> = emptyMap()
     /** The field's text is being set here, not typed. */
@@ -217,8 +216,8 @@ class ScheduleActivity : SheetActivity() {
             marginEnd = px(8f)
         })
 
-        options = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        sheet.addView(options, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(16f) })
+        options = LinearLayout(this).apply { setPadding(px(16f), 0, px(16f), 0) }
+        sheet.addView(options, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(12f) })
 
         // The days of the week, from the one weeks begin with (Settings).
         val first = DayOfWeek.of(Prefs(this).weekStart)
@@ -256,37 +255,22 @@ class ScheduleActivity : SheetActivity() {
             addView(grid)
         }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = px(8f) })
 
-        // The time, the repeat, and Save.
-        timeRow = LinearLayout(this).apply {
+        // The time, the repeat and Save on one line, so the calendar has the rest.
+        val foot = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(px(24f), 0, px(24f), 0)
+            setPadding(px(16f), 0, px(8f), 0)
         }
-        sheet.addView(timeRow, LinearLayout.LayoutParams(MATCH_PARENT, px(50f)).apply { topMargin = px(6f) })
-
-        val again = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(px(24f), 0, px(24f), 0)
-            setBackgroundResource(ripple())
-            setOnClickListener { pickRepeat() }
-        }
-        again.addView(glyph(R.drawable.ic_repeat, R.color.subtext1), LinearLayout.LayoutParams(px(24f), px(24f)))
-        repeatLabel = text("", R.color.text, 16.5f)
-        again.addView(repeatLabel, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(16f) })
-        sheet.addView(again, LinearLayout.LayoutParams(MATCH_PARENT, px(50f)))
-
-        val foot = FrameLayout(this)
+        extras = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        foot.addView(extras, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
         foot.addView(
             text(getString(R.string.save), R.color.on_accent, 16.5f).apply {
                 gravity = Gravity.CENTER
                 setBackgroundResource(R.drawable.save_bg)
                 setOnClickListener { save() }
             },
-            FrameLayout.LayoutParams(px(78f), px(45f), Gravity.END or Gravity.TOP).apply {
-                marginEnd = px(8f)
-                topMargin = px(12.3f)
-            },
+            LinearLayout.LayoutParams(px(78f), px(44f)).apply { marginStart = px(8f) },
         )
-        sheet.addView(foot, LinearLayout.LayoutParams(MATCH_PARENT, px(79f)))
+        sheet.addView(foot, LinearLayout.LayoutParams(MATCH_PARENT, px(60f)))
     }
 
     /** Draws what is chosen: the field (unless it is being typed in), the quick choices, the calendar, the time and the repeat. */
@@ -299,37 +283,38 @@ class ScheduleActivity : SheetActivity() {
             writing = false
         }
 
+        // The quick choices: equal tiles that keep their places, the one that is the day chosen in colour.
         options.removeAllViews()
         fun choice(icon: Int, label: String, day: LocalDate?) {
-            val r = LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(px(24f), 0, px(24f), 0)
-                setBackgroundResource(ripple())
+            val on = date == day
+            val tone = if (on) R.color.mauve else R.color.subtext1
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setBackgroundResource(R.drawable.task_chip_bg)
+                setPadding(px(2f), px(9f), px(2f), 0)
                 setOnClickListener {
                     date = day
                     if (day == null) time = null
                     save()
                 }
             }
-            r.addView(glyph(icon, R.color.mauve), LinearLayout.LayoutParams(px(24f), px(24f)))
-            r.addView(text(label, R.color.text, 16.5f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(16f) })
-            if (day != null) {
-                r.addView(text(day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), R.color.subtext1, 16.5f))
-                time?.let { r.addView(text(clock(it), R.color.subtext1, 16.5f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(27f) }) }
+            fun line(words: String, color: Int) = text(words, color, 11f).apply {
+                gravity = Gravity.CENTER
+                setAutoSizeTextTypeUniformWithConfiguration(7, 11, 1, TypedValue.COMPLEX_UNIT_SP)
             }
-            options.addView(r, LinearLayout.LayoutParams(MATCH_PARENT, px(57f)))
+            tile.addView(glyph(icon, R.color.mauve), LinearLayout.LayoutParams(px(22f), px(22f)))
+            tile.addView(line(label, if (on) R.color.mauve else R.color.text), LinearLayout.LayoutParams(MATCH_PARENT, px(17f)).apply { topMargin = px(3f) })
+            tile.addView(line(day?.let { DateTimeFormatter.ofPattern("EEE d", Locale.ENGLISH).format(it) } ?: "\u2013", tone), LinearLayout.LayoutParams(MATCH_PARENT, px(16f)))
+            options.addView(tile, LinearLayout.LayoutParams(0, px(74f), 1f).apply { if (options.childCount > 0) marginStart = px(6f) })
         }
-        // As Todoist: a choice that is the day already chosen is left out. "Next week" is the next
-        // day weeks begin with; the weekend is this week's if its day is still to come, else next week's.
+        // "Next week" is the next day weeks begin with; the weekend is this week's if its day is still to come, else next week's.
         val prefs = Prefs(this)
-        val start = DayOfWeek.of(prefs.weekStart)
-        val week = today.with(TemporalAdjusters.next(start))
-        val weekend = today.with(TemporalAdjusters.next(DayOfWeek.of(prefs.weekend)))
-        if (date != today) choice(R.drawable.ic_cal, "Today", today)
-        if (date != today.plusDays(1)) choice(R.drawable.ic_sun, "Tomorrow", today.plusDays(1))
-        if (date != week) choice(R.drawable.ic_next_week, "Next week", week)
-        if (date != weekend) choice(R.drawable.ic_couch, if (weekend.isBefore(week)) "This weekend" else "Next weekend", weekend)
-        if (date != null) choice(R.drawable.ic_none, "No date", null)
+        choice(R.drawable.ic_cal, "Today", today)
+        choice(R.drawable.ic_sun, "Tomorrow", today.plusDays(1))
+        choice(R.drawable.ic_next_week, "Next week", today.with(TemporalAdjusters.next(DayOfWeek.of(prefs.weekStart))))
+        choice(R.drawable.ic_couch, "Weekend", today.with(TemporalAdjusters.next(DayOfWeek.of(prefs.weekend))))
+        choice(R.drawable.ic_none, "No date", null)
 
         val d = date
         caption.text = if (d == null) getString(R.string.no_date) else {
@@ -341,36 +326,35 @@ class ScheduleActivity : SheetActivity() {
             m.invalidate()
         }
 
-        timeRow.removeAllViews()
-        timeRow.addView(glyph(R.drawable.ic_clock, R.color.subtext1), LinearLayout.LayoutParams(px(24f), px(24f)))
-        val t = time
-        if (t == null) {
-            timeRow.addView(text("Time", R.color.muted, 16.5f).apply {
+        extras.removeAllViews()
+        fun chip(icon: Int, label: String, set: Boolean, clear: (() -> Unit)?, tap: () -> Unit) {
+            val c = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                setOnClickListener { pickTime() }
-            }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = px(16f) })
-        } else {
-            val chip = LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setBackgroundResource(R.drawable.time_chip_bg)
-                setPadding(px(18f), 0, px(7.5f), 0)
-                setOnClickListener { pickTime() }
+                setBackgroundResource(R.drawable.task_chip_bg)
+                setPadding(px(10f), 0, px(if (clear == null) 12f else 4f), 0)
+                setOnClickListener { tap() }
             }
-            chip.addView(text(clock(t), R.color.text, 15f))
-            chip.addView(glyph(R.drawable.ic_x, R.color.subtext1, 1f).apply {
-                setOnClickListener {
-                    time = null
-                    show()
-                }
-            }, LinearLayout.LayoutParams(px(22f), px(22f)).apply { marginStart = px(7.5f) })
-            timeRow.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, px(36f)).apply { marginStart = px(16f) })
+            val tone = if (set) R.color.mauve else R.color.subtext1
+            c.addView(glyph(icon, tone), LinearLayout.LayoutParams(px(20f), px(20f)))
+            c.addView(text(label, tone, 14f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(7f) })
+            if (clear != null) c.addView(glyph(R.drawable.ic_x, R.color.subtext1, 7f).apply {
+                contentDescription = "Clear"
+                setOnClickListener { clear() }
+            }, LinearLayout.LayoutParams(px(32f), MATCH_PARENT))
+            extras.addView(c, LinearLayout.LayoutParams(WRAP_CONTENT, px(44f)).apply { if (extras.childCount > 0) marginStart = px(8f) })
         }
-
-        repeatLabel.text = when {
-            repeat == null -> if (task?.recurring == true) "Repeats" else "Repeat"
-            repeat!!.isEmpty() -> "No repeat"
-            else -> repeat!!.replaceFirstChar { it.uppercase() }
-        }
+        val t = time
+        chip(R.drawable.ic_clock, if (t == null) "Time" else clock(t), t != null, if (t == null) null else ({
+            time = null
+            show()
+        })) { pickTime() }
+        val rule = repeat
+        val again = if (rule == null) task?.recurring == true else rule.isNotEmpty()
+        chip(R.drawable.ic_repeat, when {
+            rule == null -> if (again) "Repeats" else "Repeat"
+            rule.isEmpty() -> "No repeat"
+            else -> rule.replaceFirstChar { it.uppercase() }
+        }, again, null) { pickRepeat() }
     }
 
     private fun pickTime() {

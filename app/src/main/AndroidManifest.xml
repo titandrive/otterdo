@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- The widget talks to your OpenTodo server and to nothing else. -->
+    <!-- The click when a task is completed. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Background refreshes wait for a network, and are kept across a reboot. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
