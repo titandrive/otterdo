@@ -14,6 +14,7 @@ import android.text.TextWatcher
 import android.text.format.DateFormat
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -21,7 +22,6 @@ import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -44,7 +44,7 @@ import org.json.JSONObject
 
 /**
  * A task's pane over the home screen, after Todoist's: where the task is, its ring and name, its
- * date, a row of chips for the rest, its sub-tasks and comments, and a comment field. A tap on a
+ * date, a row of tiles for the rest, its sub-tasks and comments, and a comment field. A tap on a
  * part changes it there, in a sheet over the pane; the name and description are edited on a page
  * of their own.
  *
@@ -159,11 +159,14 @@ class TaskActivity : SheetActivity() {
         }
     }
 
-    /** About three fifths of the screen, as the reference; the whole of it after a tap on the handle, and never more than the keyboard leaves. */
+    /** As high as what is in it, up to three fifths of the screen; the whole of it after a tap on the handle, and never more than the keyboard leaves. */
     private fun size() {
         val room = root.height - root.paddingBottom - top - px(8f)
         if (room <= 0) return
-        val want = if (expanded) room else minOf(room, (resources.displayMetrics.heightPixels * 0.62f).toInt())
+        // The parts around the scrolling one, and all that scrolls.
+        val scroll = findViewById<View>(R.id.scroll)
+        val full = sheet.height - scroll.height + content.height
+        val want = if (expanded) room else minOf(room, full, (resources.displayMetrics.heightPixels * 0.62f).toInt())
         if (sheet.layoutParams.height != want) {
             sheet.layoutParams.height = want
             sheet.requestLayout()
@@ -293,39 +296,74 @@ class TaskActivity : SheetActivity() {
             LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(17.5f) },
         )
         if (t.recurring) day.addView(glyph(R.drawable.ic_repeat, R.color.muted, 2f), LinearLayout.LayoutParams(px(22f), px(22f)).apply { marginStart = px(6f) })
-        content.addView(day, LinearLayout.LayoutParams(MATCH_PARENT, px(56f)))
+        // What changes the buttons below sits over their right edge.
+        day.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
+        day.addView(glyph(R.drawable.ic_sliders, R.color.muted, 10f).apply {
+            contentDescription = getString(R.string.edit_buttons)
+            setOnClickListener { buttonsSheet() }
+        }, LinearLayout.LayoutParams(px(40f), px(40f)).apply { marginEnd = -px(10f) })
+        content.addView(day, LinearLayout.LayoutParams(MATCH_PARENT, px(48f)))
 
-        // The chips.
-        val chips = LinearLayout(this)
-        fun chip(icon: Int, tint: Int, label: String, color: Int = R.color.text, inset: Float = 0f, tap: () -> Unit) {
+        // The buttons, all in view: equal tiles in the order chosen. One that holds something is in colour and says what.
+        val prefs = Prefs(this)
+        val hiddenButtons = TaskButtons.hidden(prefs.taskButtonsHidden)
+        // A description that is there is shown above, and tapped there.
+        val shown = TaskButtons.order(prefs.taskButtons).filter { it !in hiddenButtons && !(it == TaskButtons.DESCRIPTION && description.isNotBlank()) }
+        fun tile(icon: Int, label: String, set: Int? = null, inset: Float = 0f, tap: () -> Unit): View {
             val c = LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
                 setBackgroundResource(R.drawable.task_chip_bg)
-                setPadding(px(11f), 0, px(11f), 0)
+                setPadding(px(2f), px(10f), px(2f), 0)
                 setOnClickListener { tap() }
             }
-            c.addView(glyph(icon, tint, inset), LinearLayout.LayoutParams(px(20f), px(20f)))
-            c.addView(text(label, color, 16f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(7f) })
-            chips.addView(c, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT).apply { if (chips.childCount > 0) marginStart = px(8f) })
+            c.addView(glyph(icon, set ?: R.color.subtext1, inset), LinearLayout.LayoutParams(px(22f), px(22f)))
+            // Words too long for the tile are set smaller rather than cut.
+            c.addView(text(label, set ?: R.color.subtext1, 11.5f).apply {
+                gravity = Gravity.CENTER
+                setAutoSizeTextTypeUniformWithConfiguration(7, 11, 1, TypedValue.COMPLEX_UNIT_SP)
+            }, LinearLayout.LayoutParams(MATCH_PARENT, px(18f)).apply { topMargin = px(3f) })
+            return c
         }
-        if (description.isBlank()) chip(R.drawable.ic_lines, R.color.subtext1, "Description") { edit(true) }
-        if (t.priority == 4) chip(R.drawable.ic_flag_outline, R.color.subtext1, "Priority") { prioritySheet() }
-        else chip(R.drawable.ic_flag, Palette.priority(t.priority), "P${t.priority}", Palette.priority(t.priority)) { prioritySheet() }
-        val alarms = snapshot?.reminders(id) ?: 0
-        chip(R.drawable.ic_alarm, R.color.subtext1, when (alarms) { 0 -> "Reminders"; 1 -> "1 reminder"; else -> "$alarms reminders" }, inset = 1.5f) { reminderSheet() }
-        val names = t.labels.mapNotNull { snapshot?.labels?.get(it)?.name }
-        chip(R.drawable.ic_tag, R.color.subtext1, when (names.size) { 0 -> "Labels"; 1, 2 -> names.joinToString(", "); else -> "${names.size} labels" }) { labelSheet() }
-        val deadline = t.deadline?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        if (deadline == null) chip(R.drawable.ic_hourglass, R.color.subtext1, "Deadline") { pickDeadline() }
-        else chip(R.drawable.ic_hourglass, if (deadline < today) R.color.red else R.color.subtext1, QuickText.dueLabel(deadline, null, today, true)) { deadlineSheet() }
-        chip(R.drawable.ic_hash, R.color.subtext1, "Move to…", inset = 3f) { projectSheet() }
-        val row = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            clipToPadding = false
-            setPadding(px(24f), 0, px(24f), 0)
-            addView(chips, FrameLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
+        fun button(name: String): View = when (name) {
+            TaskButtons.DESCRIPTION -> tile(R.drawable.ic_lines, "Details") { edit(true) }
+            TaskButtons.PRIORITY ->
+                if (t.priority == 4) tile(R.drawable.ic_flag_outline, "Priority") { prioritySheet() }
+                else tile(R.drawable.ic_flag, "P${t.priority}", Palette.priority(t.priority)) { prioritySheet() }
+            TaskButtons.REMINDERS -> {
+                val alarms = snapshot?.reminders(id) ?: 0
+                tile(R.drawable.ic_alarm, if (alarms == 0) "Remind" else "$alarms set", if (alarms == 0) null else R.color.mauve, inset = 1.5f) { reminderSheet() }
+            }
+            TaskButtons.LABELS -> {
+                val names = t.labels.mapNotNull { snapshot?.labels?.get(it)?.name }
+                val label = when {
+                    names.isEmpty() -> "Labels"
+                    names.size == 1 -> names[0].takeIf { it.length <= 9 } ?: "1 label"
+                    else -> "${names.size} labels"
+                }
+                tile(R.drawable.ic_tag, label, if (names.isEmpty()) null else R.color.mauve) { labelSheet() }
+            }
+            TaskButtons.DEADLINE -> {
+                val deadline = t.deadline?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                if (deadline == null) tile(R.drawable.ic_hourglass, "Deadline") { pickDeadline() }
+                else {
+                    val label = QuickText.dueLabel(deadline, null, today, true).takeIf { it.length <= 9 } ?: DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH).format(deadline)
+                    tile(R.drawable.ic_hourglass, label, if (deadline < today) R.color.red else R.color.mauve) { deadlineSheet() }
+                }
+            }
+            else -> tile(R.drawable.ic_hash, "Move", inset = 3f) { projectSheet() }
         }
-        content.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, px(36f)).apply { topMargin = px(12f) })
+        if (shown.isNotEmpty()) {
+            val gap = px(6f)
+            val columns = TaskButtons.columns(shown.size, (resources.displayMetrics.widthPixels - px(48f) + gap) / (px(64f) + gap))
+            for (names in shown.chunked(columns)) {
+                val line = LinearLayout(this).apply { setPadding(px(24f), 0, px(24f), 0) }
+                for (k in 0 until columns) {
+                    line.addView(names.getOrNull(k)?.let { button(it) } ?: View(this), LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { if (k > 0) marginStart = gap })
+                }
+                content.addView(line, LinearLayout.LayoutParams(MATCH_PARENT, px(60f)).apply { topMargin = gap })
+            }
+        }
 
         // Its sub-tasks, and one more.
         val hidden = Store.pending(this).mapTo(HashSet()) { it.id }
@@ -358,7 +396,7 @@ class TaskActivity : SheetActivity() {
                     startActivity(Intent(this@TaskActivity, AddActivity::class.java).putExtra(AddActivity.PARENT, id).putExtra(AddActivity.PARENT_PROJECT, t.projectId))
                 }
             },
-            LinearLayout.LayoutParams(MATCH_PARENT, px(48f)).apply { topMargin = px(if (subs.isEmpty() && waiting.isEmpty()) 20f else 4f) },
+            LinearLayout.LayoutParams(MATCH_PARENT, px(48f)).apply { topMargin = px(if (subs.isEmpty() && waiting.isEmpty()) 8f else 4f) },
         )
 
         // The comments, oldest first.
@@ -429,6 +467,93 @@ class TaskActivity : SheetActivity() {
         r.addView(text(label, color, 16f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(16f) })
         if (ticked) r.addView(glyph(R.drawable.ic_check, R.color.mauve), LinearLayout.LayoutParams(px(24f), px(24f)))
         into.addView(r, LinearLayout.LayoutParams(MATCH_PARENT, px(52f)))
+    }
+
+    /** The pane's buttons in their order: a tap shows or hides one, its grip drags it to another place. Each change is kept at once. */
+    private fun buttonsSheet(): Unit = openSheet(getString(R.string.edit_buttons)) { body ->
+        val prefs = Prefs(this)
+        val order = TaskButtons.order(prefs.taskButtons).toMutableList()
+        val hidden = TaskButtons.hidden(prefs.taskButtonsHidden).toMutableSet()
+        fun keep() {
+            prefs.taskButtons = order.joinToString(",")
+            prefs.taskButtonsHidden = hidden.joinToString(",")
+            render()
+        }
+        val high = px(52f)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (name in order.toList()) {
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(16f), 0, px(8f), 0)
+                setBackgroundResource(ripple())
+            }
+            val eye = glyph(R.drawable.ic_eye, R.color.mauve)
+            val label = text(TaskButtons.ALL.getValue(name), R.color.text, 16f)
+            fun mark() {
+                val off = name in hidden
+                eye.setImageResource(if (off) R.drawable.ic_eye_off else R.drawable.ic_eye)
+                eye.imageTintList = android.content.res.ColorStateList.valueOf(getColor(if (off) R.color.muted else R.color.mauve))
+                label.setTextColor(getColor(if (off) R.color.muted else R.color.text))
+                row.contentDescription = "${label.text}, ${if (off) "hidden" else "shown"}"
+            }
+            mark()
+            row.setOnClickListener {
+                if (!hidden.remove(name)) hidden.add(name)
+                mark()
+                keep()
+            }
+            val grip = glyph(R.drawable.ic_grip, R.color.muted, 12f)
+            var from = 0f
+            grip.setOnTouchListener { _, e ->
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        list.parent.requestDisallowInterceptTouchEvent(true)
+                        from = e.rawY
+                        row.translationZ = px(4f).toFloat()
+                        row.setBackgroundColor(getColor(R.color.surface0))
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        var at = order.indexOf(name)
+                        // Past half of a neighbour, that one changes places with it; the row under the finger stays attached.
+                        while (e.rawY - from > high / 2 && at < order.lastIndex) {
+                            val other = list.getChildAt(at + 1)
+                            list.removeViewAt(at + 1)
+                            list.addView(other, at)
+                            order.add(at + 1, order.removeAt(at))
+                            at++
+                            from += high
+                        }
+                        while (from - e.rawY > high / 2 && at > 0) {
+                            val other = list.getChildAt(at - 1)
+                            list.removeViewAt(at - 1)
+                            list.addView(other, at)
+                            order.add(at - 1, order.removeAt(at))
+                            at--
+                            from -= high
+                        }
+                        row.translationY = (e.rawY - from).coerceIn(if (at == 0) 0f else -high.toFloat(), if (at == order.lastIndex) 0f else high.toFloat())
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        row.translationY = 0f
+                        row.translationZ = 0f
+                        row.setBackgroundResource(ripple())
+                        keep()
+                    }
+                }
+                true
+            }
+            row.addView(eye, LinearLayout.LayoutParams(px(24f), px(24f)))
+            row.addView(label, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(16f) })
+            row.addView(grip, LinearLayout.LayoutParams(px(48f), px(48f)))
+            list.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, high))
+        }
+        body.addView(list)
+        item(body, R.drawable.ic_repeat, R.color.subtext1, "Reset") {
+            prefs.taskButtons = ""
+            prefs.taskButtonsHidden = ""
+            render()
+            buttonsSheet()
+        }
     }
 
     private fun prioritySheet() = openSheet("Priority") { body ->

@@ -52,6 +52,7 @@
     <string name="comment_send">Send comment</string>
     <string name="add_subtask">+ Add sub-task</string>
     <string name="edit_task">Edit task</string>
+    <string name="edit_buttons">Edit buttons</string>
     <string name="save">Save</string>
     <string name="edit_kept">Saved on the phone. It will be sent when the server can be reached.</string>
     <string name="unreachable">Can\u2019t reach the server.</string>

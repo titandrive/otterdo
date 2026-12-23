@@ -688,6 +688,16 @@ class AddActivity : SheetActivity() {
     private fun drawChips() {
         chips.removeAllViews()
         val f = parsed?.fields
+        // Where it goes comes first.
+        val project = f?.str("project_id")?.let { projects[it] }
+        val pick = {
+            // A second #name would stay in the title: the one the line has makes way first.
+            current()?.token("project")?.let { write("project", null) }
+            start("#")
+        }
+        if (project != null) chip(R.drawable.ic_hash, Palette.nearest(project.color), project.name, R.color.text, 4.5f, pick)
+        else chip(R.drawable.ic_inbox, R.color.muted, getString(R.string.inbox), R.color.text, 2.5f, pick)
+
         val today = LocalDate.now()
         val due = f?.optJSONObject("due")
         val date = due?.str("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
@@ -709,15 +719,6 @@ class AddActivity : SheetActivity() {
 
         val priority = f?.optInt("priority", 4) ?: 4
         if (priority in 1..3) chip(R.drawable.ic_flag, Palette.priority(priority), "P$priority", Palette.priority(priority)) { priorityMenu() }
-
-        val project = f?.str("project_id")?.let { projects[it] }
-        val pick = {
-            // A second #name would stay in the title: the one the line has makes way first.
-            current()?.token("project")?.let { write("project", null) }
-            start("#")
-        }
-        if (project != null) chip(R.drawable.ic_hash, Palette.nearest(project.color), project.name, R.color.text, 4.5f, pick)
-        else chip(R.drawable.ic_inbox, R.color.muted, getString(R.string.inbox), R.color.text, 2.5f, pick)
     }
 
     private fun icon(icon: Int, tint: Int, inset: Float): ImageView = ImageView(this).apply {

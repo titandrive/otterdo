@@ -110,6 +110,15 @@ class Prefs(context: Context) {
         get() = p.getString("snoozed", null) ?: "[]"
         set(v) = p.edit().putString("snoozed", v).apply()
 
+    /** The buttons of a task's pane in their order, and those left out ([TaskButtons]), as names with commas. */
+    var taskButtons: String
+        get() = p.getString("taskButtons", null).orEmpty()
+        set(v) = p.edit().putString("taskButtons", v).apply()
+
+    var taskButtonsHidden: String
+        get() = p.getString("taskButtonsHidden", null).orEmpty()
+        set(v) = p.edit().putString("taskButtonsHidden", v).apply()
+
     /** The day weeks begin with and "Next week" means, 1 (Monday) to 7 (Sunday); the phone's own until chosen. */
     var weekStart: Int
         get() = p.getInt("weekStart", java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek.value)
