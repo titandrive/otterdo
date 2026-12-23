@@ -428,6 +428,13 @@ class SettingsActivity : ComponentActivity() {
                         }
                     }
 
+                    var addTo by remember { mutableStateOf(prefs.addTo) }
+                    val boxes = remember(version) { Store.snapshot(this@SettingsActivity)?.projects?.values?.filter { !it.archived }?.sortedBy { it.name.lowercase() }.orEmpty() }
+                    AddCard(addTo, boxes) {
+                        addTo = it
+                        prefs.addTo = it
+                    }
+
                     SectionCard("Dates", R.drawable.ic_cal) {
                         val days = listOf(1, 2, 3, 4, 5, 6, 7)
                         val name = { d: Int -> java.time.DayOfWeek.of(d).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).take(2) }

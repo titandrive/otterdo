@@ -255,27 +255,29 @@ class ModelTest {
     @Test
     fun aTaskWaitingToBeSentShowsWhereItWillBe() {
         var typed = 10L
-        fun add(key: String, fields: String?, undated: Boolean = false) =
-            Add(key, "line $key", "", "2026-12-20", "12:00", undated, fields?.let { "title $key" }, fields?.let { JSONObject(it) }, typed++)
+        fun add(key: String, fields: String?) =
+            Add(key, "line $key", "", "2026-12-20", "12:00", fields?.let { "title $key" }, fields?.let { JSONObject(it) }, typed++)
         val s = snapshot(task("there", "due" to due("2026-12-20")), projects = JSONArray().put(JSONObject().put("id", "p").put("name", "P")))
             .with(listOf(
                 add("plain", "{}"),
                 add("tomorrow", """{"due":{"date":"2026-12-21","time":"15:00"},"priority":1,"project_id":"p","labels":[{"id":"l1","name":"a"},{"name":"new"}]}"""),
-                add("undated", "{}", undated = true),
+                add("today", """{"due":{"date":"2026-12-20"}}"""),
                 add("unread", null),
                 add("deadline", """{"deadline":"2026-12-30"}"""),
             ).map { it.task() })
-        // No date named: due the day it was typed. Unread by the phone: its line is the title. In the order typed.
         val today = s.rows(ViewSpec(), today, noon, zone, null)
-        assertEquals(listOf("there", "add:plain", "add:unread"), today.map { it.id })
-        assertEquals(listOf(false, true, true), today.map { it.waiting })
-        assertEquals("line unread", today.last().title)
+        assertEquals(listOf("there", "add:today"), today.map { it.id })
+        assertEquals(listOf(false, true), today.map { it.waiting })
         val upcoming = s.rows(ViewSpec(ViewSpec.UPCOMING), today = this.today, now = noon, zone = zone, me = null)
         assertEquals(listOf("add:tomorrow", "add:deadline"), upcoming.map { it.id })
         assertEquals("title tomorrow", upcoming[0].title)
         assertEquals(1, upcoming[0].priority)
         assertEquals("P", upcoming[0].project?.name)
-        assertEquals(listOf("add:undated", "add:deadline"), rows(s, ViewSpec(ViewSpec.INBOX)))
+        // No date named: no due date, so it waits in the Inbox. Unread by the phone: its line is the title. In the order typed.
+        val inbox = s.rows(ViewSpec(ViewSpec.INBOX), this.today, noon, zone, null)
+        assertEquals(listOf("add:plain", "add:unread", "add:deadline"), inbox.map { it.id })
+        assertEquals("line unread", inbox[1].title)
+        assertNull(add("plain", "{}").task().due)
         assertEquals(listOf("add:tomorrow"), rows(s, ViewSpec(ViewSpec.UPCOMING, projects = setOf("p"))))
 
         val kept = Add.parse(add("tomorrow", """{"due":{"date":"2026-12-21"}}""").toJson())!!
@@ -312,8 +314,8 @@ class ModelTest {
         assertNull(gone.task("parent"))
         assertTrue(gone.children("parent").isEmpty())
 
-        // A sub-task typed offline: under its parent, in its project, and not due today by default.
-        val sub = Add("k", "buy screws", "", "2026-12-20", "12:00", false, "buy screws", JSONObject(), 1, "parent", "p")
+        // A sub-task typed offline: under its parent, in its project, and without a date.
+        val sub = Add("k", "buy screws", "", "2026-12-20", "12:00", "buy screws", JSONObject(), 1, "parent", "p")
         assertEquals("parent", sub.task().parentId)
         assertEquals("p", sub.task().projectId)
         assertNull(sub.task().due)
@@ -554,5 +556,24 @@ class ModelTest {
         assertEquals(3, TaskButtons.columns(5, 4))
         assertEquals(2, TaskButtons.columns(6, 2))
         assertEquals(1, TaskButtons.columns(1, 6))
+    }
+
+    @Test
+    fun aTaskGoesToTheDefaultLocationUnlessItsLineNamesOne() {
+        val there = setOf("p", "q")
+        assertNull(AddTo.project(AddTo.INBOX, "p", there))
+        assertEquals("q", AddTo.project("q", "p", there))
+        assertEquals("p", AddTo.project(AddTo.LAST, "p", there))
+        assertNull(AddTo.project(AddTo.LAST, "", there))
+        assertNull(AddTo.project("gone", "p", there))
+
+        fun add(fields: String) = Add("k", "buy screws", "", "2026-12-20", "12:00", "buy screws", JSONObject(fields), 1, null, "p")
+        assertEquals("p", add("{}").task().projectId)
+        assertFalse(add("{}").task().inbox)
+        assertEquals("q", add("""{"project_id":"q"}""").task().projectId)
+        assertNull(add("""{"sector":"s"}""").task().projectId)
+        // Kept for later it still goes there; refused by the server, it goes to the Inbox.
+        assertEquals("p", Add.parse(add("{}").toJson())!!.task().projectId)
+        assertNull(add("{}").plain().task().projectId)
     }
 }

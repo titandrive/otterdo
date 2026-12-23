@@ -488,10 +488,10 @@ class AddActivity : SheetActivity() {
 
     /** The newest reading; it belongs to the line it was made from, which may no longer be the line. */
     private var parsed: Parsed? = null
-    /** "No date" was picked: the line names no date and none is to be assumed. */
-    private var noDate = false
-    /** Opened from a task's pane to add a sub-task to it: no date is assumed for one. */
+    /** Opened from a task's pane to add a sub-task to it. */
     private val sub: Boolean get() = intent.getStringExtra(PARENT) != null
+    /** The project a task goes to when the line names none, null for the Inbox: the one Settings says, until the Inbox is picked here. */
+    private var home: String? = null
     private var sending = false
     private var asked = 0
     /** When the last readings were asked for: the server allows 60 a minute. */
@@ -523,11 +523,14 @@ class AddActivity : SheetActivity() {
         chips = findViewById(R.id.chips)
         send = findViewById(R.id.send)
         status = findViewById(R.id.status)
+        // A light tap under the finger as the pane opens, if the phone has touch vibration on; not when it is only redrawn.
+        if (savedInstanceState == null) root.post { root.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK) }
         font = resources.getFont(R.font.jetbrains_mono)
         Store.snapshot(this)?.let { s ->
             projects = s.projects.filterValues { !it.archived }
             labels = s.labels.values.sortedBy { it.name.lowercase() }
         }
+        home = defaultHome()
 
         // The account's own date preferences are not in the API this app uses: the phone's stand in for them.
         setting.put("languages", JSONArray((0 until resources.configuration.locales.size()).map { resources.configuration.locales[it].toLanguageTag() } + "en"))
@@ -554,7 +557,6 @@ class AddActivity : SheetActivity() {
 
         // One line of text that wraps, with Send on the keyboard rather than a new line.
         if (sub) {
-            noDate = true
             line.setHint(R.string.subtask_name)
         }
         line.setHorizontallyScrolling(false)
@@ -652,7 +654,6 @@ class AddActivity : SheetActivity() {
 
     private fun show(p: Parsed) {
         parsed = p
-        if (p.fields.optJSONObject("due") != null) noDate = false
         line.show(p.tokens)
         drawChips()
     }
@@ -685,11 +686,13 @@ class AddActivity : SheetActivity() {
 
     // ---- The chips --------------------------------------------------------------------------
 
+    private fun defaultHome(): String? = if (sub) intent.getStringExtra(PARENT_PROJECT) else Prefs(this).let { AddTo.project(it.addTo, it.addedTo, projects.keys) }
+
     private fun drawChips() {
         chips.removeAllViews()
         val f = parsed?.fields
         // Where it goes comes first.
-        val project = f?.str("project_id")?.let { projects[it] }
+        val project = (f?.str("project_id") ?: home.takeIf { f?.str("sector") == null })?.let { projects[it] }
         val pick = {
             // A second #name would stay in the title: the one the line has makes way first.
             current()?.token("project")?.let { write("project", null) }
@@ -701,15 +704,14 @@ class AddActivity : SheetActivity() {
         val today = LocalDate.now()
         val due = f?.optJSONObject("due")
         val date = due?.str("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        val elsewhere = f != null && listOf("start", "deadline").any { f.has(it) && !f.isNull(it) }
         when {
             date != null -> {
                 val time = due.str("time")?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
                 val tone = QuickText.dueTone(date, today)
                 chip(R.drawable.ic_cal, tone, QuickText.dueLabel(date, time, today, DateFormat.is24HourFormat(this)), tone) { dateMenu() }
             }
-            noDate || elsewhere -> chip(R.drawable.ic_cal, R.color.text, "No date", R.color.text) { dateMenu() }
-            else -> chip(R.drawable.ic_cal, R.color.green, getString(R.string.today), R.color.green) { dateMenu() }
+            // Without one the task has no due date.
+            else -> chip(R.drawable.ic_cal, R.color.muted, "Date", R.color.muted) { dateMenu() }
         }
 
         val names = f?.optJSONArray("labels")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.str("name") } }.orEmpty()
@@ -843,9 +845,7 @@ class AddActivity : SheetActivity() {
                     Item(R.drawable.ic_cal, R.color.peach, "Tomorrow · ${day(today.plusDays(1))}") { write("due", "tomorrow") },
                     Item(R.drawable.ic_cal, R.color.mauve, "Next week") { write("due", "next week") },
                     Item(R.drawable.ic_none, R.color.muted, "No date") {
-                        noDate = true
                         write("due", null)
-                        drawChips()
                     },
                     Item(R.drawable.ic_cal, R.color.text, "Pick a date…") {
                         closeMenu()
@@ -934,9 +934,11 @@ class AddActivity : SheetActivity() {
         val items = ArrayList<Item>()
         if (sign == '#') {
             if ("inbox".startsWith(typed)) items.add(Item(R.drawable.ic_inbox, R.color.muted, getString(R.string.inbox), 2.5f) {
-                // The Inbox is where a task goes without a #name.
+                // The Inbox is where a task goes without a #name, once the default is set aside for this one.
+                if (!sub) home = null
                 val (a, b, w) = QuickText.edit(text, Token("project", from, caret), null)
                 text.replace(a, b, w)
+                drawChips()
             })
             projects.values.filter { fits(it.name) < 2 }.sortedWith(compareBy({ fits(it.name) }, { it.name.lowercase() })).forEach { p ->
                 items.add(Item(R.drawable.ic_hash, Palette.nearest(p.color), p.name, 4.5f) { put("#" + p.name.filterNot { it.isWhitespace() } + " ") })
@@ -1016,9 +1018,11 @@ class AddActivity : SheetActivity() {
 
     private fun send(api: Api, text: String, known: Parsed?) {
         val add = Add(
-            key, text, description.text.toString().trim(), LocalDate.now().toString(), clock(), noDate, known?.title, known?.fields, System.currentTimeMillis(),
-            intent.getStringExtra(PARENT), intent.getStringExtra(PARENT_PROJECT),
+            key, text, description.text.toString().trim(), LocalDate.now().toString(), clock(), known?.title, known?.fields, System.currentTimeMillis(),
+            intent.getStringExtra(PARENT), home,
         )
+        // For "Last used".
+        if (!sub) Prefs(this).addedTo = add.task().projectId.orEmpty()
         // Without a network there is nothing to wait for: the task is kept and sent by the next refresh.
         if (getSystemService(ConnectivityManager::class.java)?.activeNetwork == null) return keep(add)
         io.execute {
@@ -1067,7 +1071,7 @@ class AddActivity : SheetActivity() {
     private fun next(message: String, long: Boolean) {
         key = UUID.randomUUID().toString()
         parsed = null
-        noDate = sub
+        home = defaultHome()
         line.setText("")
         description.setText("")
         line.requestFocus()

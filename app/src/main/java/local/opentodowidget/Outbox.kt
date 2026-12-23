@@ -20,27 +20,25 @@ class Add(
     val notes: String,
     val today: String,
     val now: String,
-    /** "No date" was picked: no due date is assumed. */
-    val undated: Boolean,
     /** Null when the phone could not read the line: the server reads it when it is sent. */
     val title: String?,
     val fields: JSONObject?,
     /** When it was typed, unix ms: the order the waiting ones are sent in. */
     val at: Long,
-    /** The task this is a sub-task of, and that task's project, which a sub-task shares. */
+    /** The task this is a sub-task of; and the project it goes to when its line names none: its parent's, or quick add's default. */
     val parent: String? = null,
     val parentProject: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
-        .put("key", key).put("line", line).put("notes", notes).put("today", today).put("now", now).put("undated", undated)
+        .put("key", key).put("line", line).put("notes", notes).put("today", today).put("now", now)
         .put("title", title ?: JSONObject.NULL).put("fields", fields ?: JSONObject.NULL).put("at", at)
         .put("parent", parent ?: JSONObject.NULL).put("parent_project", parentProject ?: JSONObject.NULL)
 
     /** The line alone as the title: what is sent when the server refuses the task as it was read. */
-    fun plain(): Add = Add("$key-plain", line, notes, today, now, undated, line.trim(), JSONObject(), at, parent, parentProject)
+    fun plain(): Add = Add("$key-plain", line, notes, today, now, line.trim(), JSONObject(), at, parent, parentProject.takeIf { parent != null })
 
-    /** A line that names no date is due the day it was typed, since the widget shows Today; a sub-task is not. */
-    private fun dueByDefault(f: JSONObject): Boolean = !undated && parent == null && listOf("due", "start", "deadline").none { f.has(it) && !f.isNull(it) }
+    /** [parentProject] unless the line itself says where the task goes. */
+    private fun home(f: JSONObject): String? = parentProject.takeIf { f.str("project_id") == null && (parent != null || f.str("sector") == null) }
 
     /**
      * How the task will stand once sent, for the widget's lists while it waits: the fields the
@@ -48,8 +46,8 @@ class Add(
      */
     fun task(): Task {
         val f = fields ?: JSONObject()
-        val due = f.optJSONObject("due")?.let { d -> d.str("date")?.let { Due(it, d.str("time"), null) } } ?: if (dueByDefault(f)) Due(today, null, null) else null
-        val project = f.str("project_id") ?: parentProject
+        val due = f.optJSONObject("due")?.let { d -> d.str("date")?.let { Due(it, d.str("time"), null) } }
+        val project = f.str("project_id") ?: home(f)
         val start = f.str("start")
         return Task(
             id = ID + key,
@@ -90,8 +88,8 @@ class Add(
         if (notes.isNotEmpty()) body.put("description", notes)
         if (parent != null) {
             body.put("parent_id", parent)
-            if (!body.has("project_id") && parentProject != null) body.put("project_id", parentProject)
         }
+        home(f)?.let { body.put("project_id", it) }
         f.optJSONArray("labels")?.let { labels ->
             val ids = JSONArray()
             for (i in 0 until labels.length()) {
@@ -102,7 +100,6 @@ class Add(
             }
             if (ids.length() > 0) body.put("labels", ids)
         }
-        if (dueByDefault(f)) body.put("due", JSONObject().put("date", today))
 
         // Reminders the line asks for are saved after the task; without any, the account's default one applies.
         val reminders = f.optJSONArray("reminders")?.takeIf { it.length() > 0 }
@@ -143,7 +140,7 @@ class Add(
             val key = o.str("key") ?: return null
             val line = o.str("line") ?: return null
             return Add(
-                key, line, o.optString("notes"), o.str("today") ?: return null, o.str("now") ?: "09:00", o.optBoolean("undated", false),
+                key, line, o.optString("notes"), o.str("today") ?: return null, o.str("now") ?: "09:00",
                 o.str("title"), o.optJSONObject("fields"), o.optLong("at", 0), o.str("parent"), o.str("parent_project"),
             )
         }

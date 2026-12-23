@@ -110,6 +110,15 @@ class Prefs(context: Context) {
         get() = p.getString("snoozed", null) ?: "[]"
         set(v) = p.edit().putString("snoozed", v).apply()
 
+    /** Where quick add puts a task whose line names no project ([AddTo]), and the project the last one went to (empty: the Inbox). */
+    var addTo: String
+        get() = p.getString("addTo", null).orEmpty()
+        set(v) = p.edit().putString("addTo", v).apply()
+
+    var addedTo: String
+        get() = p.getString("addedTo", null).orEmpty()
+        set(v) = p.edit().putString("addedTo", v).apply()
+
     /** The buttons of a task's pane in their order, and those left out ([TaskButtons]), as names with commas. */
     var taskButtons: String
         get() = p.getString("taskButtons", null).orEmpty()
