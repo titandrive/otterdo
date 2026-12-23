@@ -67,6 +67,11 @@ class Prefs(context: Context) {
         get() = p.getBoolean("notify", true)
         set(v) = p.edit().putBoolean("notify", v).apply()
 
+    /** How many minutes Snooze on a notification puts a reminder off. */
+    var snoozeMinutes: Int
+        get() = p.getInt("snoozeMinutes", 10).takeIf { it in Reminders.SNOOZES } ?: 10
+        set(v) = p.edit().putInt("snoozeMinutes", v).apply()
+
     /** When [notify] was turned on, unix ms: reminders from before it are not this app's to show. */
     var notifySince: Long
         get() = p.getLong("notifySince", 0)

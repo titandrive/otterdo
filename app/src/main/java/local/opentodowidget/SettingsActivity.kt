@@ -426,6 +426,17 @@ class SettingsActivity : ComponentActivity() {
                             }
                             Switch(checked = notify.value, onCheckedChange = { setNotify(it) })
                         }
+                        if (notify.value) {
+                            var snooze by remember { mutableIntStateOf(prefs.snoozeMinutes) }
+                            var picking by remember { mutableStateOf(false) }
+                            val length = { m: Int -> if (m < 60) "$m minutes" else if (m == 60) "1 hour" else "${m / 60} hours" }
+                            NavRow(title = length(snooze), subtitle = "Snooze for") { picking = true }
+                            if (picking) PickerSheet(title = "Snooze for", options = Reminders.SNOOZES, selected = snooze, name = length, onDismiss = { picking = false }) {
+                                picking = false
+                                snooze = it
+                                prefs.snoozeMinutes = it
+                            }
+                        }
                     }
 
                     var addTo by remember { mutableStateOf(prefs.addTo) }

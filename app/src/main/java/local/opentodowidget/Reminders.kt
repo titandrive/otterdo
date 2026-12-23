@@ -41,8 +41,8 @@ object Reminders {
     private const val PREFIX = "r:"
     /** A reminder whose time passed while the phone was off still shows, up to this late. */
     private const val GRACE_MS = 12 * 3_600_000L
-    /** How long Snooze puts a reminder off. */
-    private const val SNOOZE_MS = 10 * 60_000L
+    /** The minutes Snooze can put a reminder off, to choose from in Settings. */
+    val SNOOZES = listOf(5, 10, 15, 30, 60, 120, 180)
     const val EXTRA_TASK = "task"
     const val EXTRA_TAG = "tag"
     const val EXTRA_NID = "nid"
@@ -66,7 +66,7 @@ object Reminders {
     }
 
     /**
-     * Snooze on a reminder's notification: it goes, and comes back in ten minutes. On this phone
+     * Snooze on a reminder's notification: it goes, and comes back after [Prefs.snoozeMinutes]. On this phone
      * only: the API this app uses cannot move a reminder that counts from the due time.
      */
     fun snooze(context: Context, intent: Intent) {
@@ -77,7 +77,7 @@ object Reminders {
         // The reminder as the server holds it now names the firing this snooze belongs to.
         val of = Store.snapshot(app)?.alarms?.firstOrNull { it.id == id }?.fireAt ?: intent.getLongExtra(EXTRA_AT, 0)
         synchronized(this) {
-            keep(prefs, snoozed(prefs).filter { it.alarm.id != id } + ReminderPlan.Snoozed(Alarm(id, task, System.currentTimeMillis() + SNOOZE_MS, intent.getStringExtra(EXTRA_TITLE).orEmpty()), of))
+            keep(prefs, snoozed(prefs).filter { it.alarm.id != id } + ReminderPlan.Snoozed(Alarm(id, task, System.currentTimeMillis() + prefs.snoozeMinutes * 60_000L, intent.getStringExtra(EXTRA_TITLE).orEmpty()), of))
         }
         cancel(app, intent)
         arm(app)
