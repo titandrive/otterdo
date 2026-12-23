@@ -243,6 +243,13 @@ class TaskActivity : SheetActivity() {
         where.addView(glyph(R.drawable.ic_chevron_right, R.color.subtext1), LinearLayout.LayoutParams(px(22f), px(22f)))
         head.addView(where, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
         head.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
+        head.addView(glyph(R.drawable.ic_external, R.color.subtext1, 8f).apply {
+            contentDescription = getString(R.string.open_opentodo)
+            setOnClickListener {
+                OpenTodo.open(this@TaskActivity, OpenTodo.taskPath(this@TaskActivity.id))
+                finish()
+            }
+        }, LinearLayout.LayoutParams(px(40f), px(40f)))
         head.addView(glyph(R.drawable.ic_more, R.color.subtext1, 8f).apply { setOnClickListener { moreSheet() } }, LinearLayout.LayoutParams(px(40f), px(40f)))
         // The pill's strip is thin: the line under it drags the pane too, where it is not a button.
         drag(head, sheet, down = { close() }, up = { expanded = true; size() })
@@ -527,10 +534,6 @@ class TaskActivity : SheetActivity() {
             body.addView(View(this).apply { setBackgroundColor(getColor(R.color.surface0)) }, LinearLayout.LayoutParams(MATCH_PARENT, px(1f)))
         }
         item(body, R.drawable.ic_pencil, R.color.subtext1, getString(R.string.edit_task)) { edit(false) }
-        item(body, R.drawable.ic_external, R.color.subtext1, "Open in OpenTodo") {
-            OpenTodo.open(this, OpenTodo.taskPath(id))
-            finish()
-        }
         item(body, R.drawable.ic_link, R.color.subtext1, "Copy link to task") {
             closeSheet()
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("OpenTodo task", Prefs(this).server.trimEnd('/') + OpenTodo.taskPath(id)))

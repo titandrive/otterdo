@@ -545,6 +545,11 @@ private class WidgetPreview(context: Context, private val shown: Int) : FrameLay
             widget.findViewById<View>(R.id.empty).visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
             addView(widget, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
-        findViewById<ImageView>(R.id.background)?.imageAlpha = opacity * 255 / 100
+        // As the widget does it: the colour carries the opacity.
+        findViewById<ImageView>(R.id.background)?.apply {
+            visibility = View.VISIBLE
+            imageAlpha = 255
+            imageTintList = android.content.res.ColorStateList.valueOf((context.getColor(R.color.base) and 0x00ffffff) or ((opacity * 255 / 100) shl 24))
+        }
     }
 }

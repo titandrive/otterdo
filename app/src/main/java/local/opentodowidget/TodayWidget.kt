@@ -89,7 +89,10 @@ class TodayWidget : AppWidgetProvider() {
                 // The background's colour carries the opacity itself: a tint laid over the picture's own
                 // alpha was drawn solid. Before Android 12 there is no tint, and the picture's alpha does it.
                 val alpha = prefs.opacity * 255 / 100
+                // Fully transparent is no background at all, whatever the launcher makes of a clear one.
+                v.setViewVisibility(R.id.background, if (alpha == 0) View.INVISIBLE else View.VISIBLE)
                 val back = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Theme.both(context, R.color.base) else null
+                android.util.Log.i("OpenTodoWidget", "widget: background %d%%, light %08x, dark %08x".format(prefs.opacity, back?.first ?: 0, back?.second ?: 0))
                 if (back != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     fun faded(c: Int) = android.content.res.ColorStateList.valueOf((c and 0x00ffffff) or (alpha shl 24))
                     v.setInt(R.id.background, "setImageAlpha", 255)
@@ -101,6 +104,7 @@ class TodayWidget : AppWidgetProvider() {
                 v.textColor(context, R.id.title, R.color.mauve)
                 v.tint(context, R.id.chevron, R.color.mauve)
                 v.paint(context, R.id.refresh_busy, "setIndeterminateTintList", R.color.mauve)
+                v.tint(context, R.id.open, R.color.mauve)
                 v.tint(context, R.id.add, R.color.mauve)
                 v.textColor(context, R.id.empty, R.color.subtext1)
 
@@ -125,9 +129,12 @@ class TodayWidget : AppWidgetProvider() {
                     },
                 )
                 val settings = PendingIntent.getActivity(context, 1, Intent(context, SettingsActivity::class.java), immutable)
+                // OpenTodo at the list this widget shows.
+                val opentodo = PendingIntent.getActivity(context, 5, OpenTodo.intent(spec.path), immutable)
+                v.setOnClickPendingIntent(R.id.open, opentodo)
                 v.setOnClickPendingIntent(
                     R.id.empty,
-                    if (prefs.configured && Store.snapshot(context) != null) PendingIntent.getActivity(context, 5, OpenTodo.intent(spec.path), immutable) else settings,
+                    if (prefs.configured && Store.snapshot(context) != null) opentodo else settings,
                 )
                 // The menu is told which widget it is for; the data Uri keeps one widget's intent from replacing another's.
                 val menu = Intent(context, MenuActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).setData(Uri.parse("widget:$id"))

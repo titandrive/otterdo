@@ -6,6 +6,7 @@
     <string name="today">Today</string>
     <string name="yesterday">Yesterday</string>
     <string name="refresh">Refresh</string>
+    <string name="open_opentodo">Open OpenTodo</string>
     <string name="add_task">Add task</string>
     <string name="complete">Complete task</string>
     <string name="empty_today">Nothing due today</string>
