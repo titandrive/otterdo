@@ -213,6 +213,8 @@ data class Row(
     val sameProject: Boolean = false,
     /** A sub-task without a day of its own, shown for its parent: not one of the tasks the list counts. */
     val along: Boolean = false,
+    /** Tracked as a habit: without a project it is named that, not Inbox, where it never is. */
+    val habit: Boolean = false,
 ) {
     companion object {
         const val OVERDUE = "overdue"
@@ -307,6 +309,7 @@ class Snapshot(
         project = t.projectId?.let { projects[it] }, labels = t.labels.mapNotNull { labels[it] },
         reminders = reminderCounts[t.id] ?: 0,
         waiting = t.id.startsWith(Add.ID),
+        habit = t.habit,
     )
 
     /** This snapshot with [extra] tasks among its own: the ones waiting to be sent, so the lists show them where they will be. */

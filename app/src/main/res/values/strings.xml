@@ -28,6 +28,7 @@
     <string name="menu_all">All</string>
     <string name="not_set_up">Tap to connect to your OpenTodo server</string>
     <string name="inbox">Inbox</string>
+    <string name="habit">Habit</string>
 
     <string name="settings_title">OpenTodo Widget</string>
     <string name="server_label">Server address</string>

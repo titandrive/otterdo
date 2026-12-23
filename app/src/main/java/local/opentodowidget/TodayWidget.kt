@@ -295,8 +295,8 @@ object RowViews {
             v.setViewVisibility(name, shown)
             v.setViewVisibility(icon, shown)
             v.textColor(context, name, R.color.subtext1)
-            v.setTextViewText(name, r.project?.name ?: context.getString(R.string.inbox))
-            v.setImageViewResource(icon, if (r.project == null) R.drawable.ic_inbox else R.drawable.ic_hash)
+            v.setTextViewText(name, r.project?.name ?: context.getString(if (r.habit) R.string.habit else R.string.inbox))
+            v.setImageViewResource(icon, if (r.project != null) R.drawable.ic_hash else if (r.habit) R.drawable.ic_habit else R.drawable.ic_inbox)
             v.tint(context, icon, if (r.project == null) R.color.mauve else Palette.nearest(r.project.color))
         }
 

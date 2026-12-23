@@ -283,6 +283,7 @@ class ModelTest {
         val h = snapshot(task("run", "due" to due("2026-12-20"), "recurrence" to "every day", "habit" to true), task("bins", "due" to due("2026-12-20"), "recurrence" to "every day"))
         val hiding = ViewSpec(hideHabits = true)
         assertEquals(setOf("run", "bins"), rows(h, ViewSpec()).toSet())
+        assertEquals(mapOf("run" to true, "bins" to false), h.rows(ViewSpec(), today, noon, zone, null).associate { it.id to it.habit })
         assertEquals(listOf("bins"), rows(h, hiding))
         assertEquals(listOf("bins"), rows(Snapshot.parse(h.toJson().toString())!!, hiding))
         assertEquals(hiding, ViewSpec.parse(hiding.toJson().toString()))
