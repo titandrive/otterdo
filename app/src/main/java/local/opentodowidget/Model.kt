@@ -273,8 +273,8 @@ class Snapshot(
     fun today(today: LocalDate, now: LocalTime, zone: ZoneId, me: String?, hidden: Set<String> = emptySet()): List<Row> =
         rows(ViewSpec(), today, now, zone, me, hidden)
 
-    /** The list [spec] names, narrowed to its projects and labels. */
-    fun rows(spec: ViewSpec, today: LocalDate, now: LocalTime, zone: ZoneId, me: String?, hidden: Set<String> = emptySet()): List<Row> {
+    /** The list [spec] names, narrowed to its projects and labels. Upcoming ends [ahead] days after today; 0 is no end. */
+    fun rows(spec: ViewSpec, today: LocalDate, now: LocalTime, zone: ZoneId, me: String?, hidden: Set<String> = emptySet(), ahead: Int = 0): List<Row> {
         val open = tasks.asSequence()
             .filter { it.id !in hidden }
             .filter { me == null || it.assigneeId == null || it.assigneeId == me }
@@ -285,7 +285,10 @@ class Snapshot(
             .filter { it.parentId != null && it.due == null && it.deadline == null && it.start == null && !(spec.hideHabits && it.habit) }
             .sortedWith(compareBy({ it.position }, { it.id })).toList()
         return nested(steps, when (spec.kind) {
-            ViewSpec.UPCOMING -> agenda(mine.toList(), today, now, zone)
+            ViewSpec.UPCOMING -> agenda(mine.toList(), today, now, zone).let { rows ->
+                val last = today.plusDays(ahead.toLong()).toString()
+                if (ahead <= 0) rows else rows.filter { it.group == Row.OVERDUE || it.group == null || it.group <= last }
+            }
             ViewSpec.INBOX -> mine.filter { it.inbox }.sortedWith(compareBy({ it.position }, { it.id })).map { row(it, null, false) }.toList()
             else -> today(mine, today, now, zone)
         })
@@ -334,7 +337,7 @@ class Snapshot(
         val out = ArrayList<Task>()
         var next = task.parentId?.let { task(it) }
         // Not for ever with tasks that are each other's parent.
-        while (next != null && next.id != task.id && out.none { it.id == next?.id }) {
+        while (next != null && next.id != task.id && out.none { it.id == next.id }) {
             out.add(0, next)
             next = next.parentId?.let { task(it) }
         }

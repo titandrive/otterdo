@@ -873,4 +873,18 @@ class ModelTest {
         val loop = snapshot(task("a", "parent_id" to "b"), task("b", "parent_id" to "a"))
         assertEquals(listOf("b"), loop.above(loop.task("a")!!).map { it.id })
     }
+
+    @Test fun upcomingEndsTheDaysAheadThatAreSet() {
+        val s = snapshot(
+            task("late", "due" to due("2026-12-10")),
+            task("today", "due" to due("2026-12-20")),
+            task("third", "due" to due("2026-12-23")),
+            task("fourth", "due" to due("2026-12-24")),
+            task("deadline", "deadline" to "2027-01-10"),
+        )
+        fun upcoming(ahead: Int) = s.rows(ViewSpec(ViewSpec.UPCOMING), today, noon, zone, null, ahead = ahead).map { it.id }
+        assertEquals(listOf("late", "today", "third", "fourth", "deadline"), upcoming(0))
+        assertEquals(listOf("late", "today", "third"), upcoming(3))
+        assertEquals(listOf("late", "today", "third", "fourth", "deadline"), upcoming(30))
+    }
 }

@@ -10,6 +10,9 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** The choices for [Prefs.daysAhead]; 0 is no limit. */
+val AHEAD = listOf(0, 1, 3, 7, 14, 30, 90)
+
 /**
  * The app's settings. The API token never leaves the phone except as the Authorization header to
  * the configured server; at rest it is encrypted with a key held in the Android Keystore.
@@ -86,6 +89,11 @@ class Prefs(context: Context) {
     var snoozeMinutes: Int
         get() = p.getInt("snoozeMinutes", 10).takeIf { it in Reminders.SNOOZES } ?: 10
         set(v) = p.edit().putInt("snoozeMinutes", v).apply()
+
+    /** How many days after today Upcoming goes; 0 for all there are. */
+    var daysAhead: Int
+        get() = p.getInt("daysAhead", 0).takeIf { it in AHEAD } ?: 0
+        set(v) = p.edit().putInt("daysAhead", v).apply()
 
     /** When [notify] was turned on, unix ms: reminders from before it are not this app's to show. */
     var notifySince: Long

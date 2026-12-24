@@ -398,6 +398,20 @@ class SettingsActivity : ComponentActivity() {
                         }
                     }
 
+                    SectionCard("Upcoming", R.drawable.ic_upcoming) {
+                        var ahead by remember { mutableIntStateOf(prefs.daysAhead) }
+                        var picking by remember { mutableStateOf(false) }
+                        val name = { d: Int -> if (d == 0) "No limit" else if (d == 1) "1 day" else "$d days" }
+                        NavRow(title = name(ahead), subtitle = "Days ahead to show. Overdue and today always show") { picking = true }
+                        if (picking) PickerSheet(title = "Days ahead", options = AHEAD, selected = ahead, name = name, onDismiss = { picking = false }) {
+                            picking = false
+                            ahead = it
+                            prefs.daysAhead = it
+                            TodayWidget.redrawAll(this@SettingsActivity)
+                            version++
+                        }
+                    }
+
                     SectionCard("Updates", R.drawable.ic_refresh) {
                         SettingLabel(
                             "Check for changes",

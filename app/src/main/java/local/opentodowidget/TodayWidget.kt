@@ -323,7 +323,7 @@ object Lists {
         val hidden = gone.mapTo(HashSet()) { it.id }
         val crossed = held.mapTo(HashSet()) { it.id }
         return snapshot.with(Store.adds(context).map { it.task() })
-            .rows(spec, LocalDate.now(), LocalTime.now(), ZoneId.systemDefault(), Prefs(context).userId, hidden).take(MOST).map { if (it.id in crossed) it.copy(done = true) else it }
+            .rows(spec, LocalDate.now(), LocalTime.now(), ZoneId.systemDefault(), Prefs(context).userId, hidden, Prefs(context).daysAhead).take(MOST).map { if (it.id in crossed) it.copy(done = true) else it }
     }
 
     fun name(context: Context, kind: String): String = context.getString(
