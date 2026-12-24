@@ -37,17 +37,20 @@ abstract class SheetActivity : Activity() {
 
     private var downX = 0f
     private var downY = 0f
+    /** The finger that is down was felt already, by a long press: letting go is no tap. */
+    protected var held = false
 
     /** Every tap on something with a tap of its own is felt; not a scroll, nor the tap outside that closes the pane. */
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                held = false
                 downX = e.rawX
                 downY = e.rawY
             }
             MotionEvent.ACTION_UP -> {
                 val slop = ViewConfiguration.get(this).scaledTouchSlop
-                if (abs(e.rawX - downX) < slop && abs(e.rawY - downY) < slop) {
+                if (!held && abs(e.rawX - downX) < slop && abs(e.rawY - downY) < slop) {
                     val v = Haptics.target(window.decorView, e.rawX, e.rawY)
                     if (v != null && v.isEnabled && v.hasOnClickListeners() && v.id != R.id.scrim) Haptics.click(this)
                 }

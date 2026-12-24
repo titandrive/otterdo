@@ -773,8 +773,8 @@ class AddActivity : SheetActivity() {
             current()?.token("project")?.let { write("project", null) }
             start("#")
         }
-        if (project != null) chip(R.drawable.ic_hash, Palette.nearest(project.color), project.name, R.color.text, 4.5f, pick)
-        else chip(R.drawable.ic_inbox, R.color.muted, getString(R.string.inbox), R.color.text, 2.5f, pick)
+        if (project != null) chip(R.drawable.ic_hash, Palette.nearest(project.color), project.name, R.color.text, 4.5f, tap = pick)
+        else chip(R.drawable.ic_inbox, R.color.muted, getString(R.string.inbox), R.color.text, 2.5f, tap = pick)
 
         val today = LocalDate.now()
         val due = f?.optJSONObject("due")
@@ -783,10 +783,10 @@ class AddActivity : SheetActivity() {
             date != null -> {
                 val time = due.str("time")?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
                 val tone = QuickText.dueTone(date, today)
-                chip(R.drawable.ic_cal, tone, QuickText.dueLabel(date, time, today, DateFormat.is24HourFormat(this)), tone) { dateMenu() }
+                chip(R.drawable.ic_cal, tone, QuickText.dueLabel(date, time, today, DateFormat.is24HourFormat(this)), tone, hold = { setToday() }) { dateMenu() }
             }
             // Without one the task has no due date.
-            else -> chip(R.drawable.ic_cal, R.color.muted, "Date", R.color.muted) { dateMenu() }
+            else -> chip(R.drawable.ic_cal, R.color.muted, "Date", R.color.muted, hold = { setToday() }) { dateMenu() }
         }
 
         val names = f?.optJSONArray("labels")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.str("name") } }.orEmpty()
@@ -814,13 +814,23 @@ class AddActivity : SheetActivity() {
         ellipsize = TextUtils.TruncateAt.END
     }
 
-    private fun chip(icon: Int, tint: Int, text: String, color: Int, inset: Float = 0f, tap: () -> Unit) {
+    private fun chip(icon: Int, tint: Int, text: String, color: Int, inset: Float = 0f, hold: (() -> Unit)? = null, tap: () -> Unit) {
         val v = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundResource(R.drawable.chip_bg)
             setPadding(dp(8f), 0, dp(8f), 0)
             setOnClickListener { tap() }
+            if (hold != null) {
+                // The app's own click instead, which its setting can turn off.
+                isHapticFeedbackEnabled = false
+                setOnLongClickListener {
+                    held = true
+                    Haptics.click(this@AddActivity)
+                    hold()
+                    true
+                }
+            }
         }
         v.addView(icon(icon, tint, inset), LinearLayout.LayoutParams(dp(24f), dp(24f)))
         v.addView(words(text, color, 14f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(6f) })
@@ -909,6 +919,12 @@ class AddActivity : SheetActivity() {
 
     /** How far the bottom of the screen's free part is below [y], a height inside the pane. */
     private fun above(y: Int): Int = root.height - root.paddingBottom - (sheet.top + y)
+
+    /** A long press on the date: today, at the time the line has, if any. */
+    private fun setToday() {
+        val time = current()?.fields?.optJSONObject("due")?.str("time")
+        write("due", if (time == null) "today" else "today $time")
+    }
 
     private fun dateMenu() {
         val today = LocalDate.now()
