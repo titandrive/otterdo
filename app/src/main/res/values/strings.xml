@@ -50,6 +50,7 @@
     <string name="live_channel">Live updates</string>
     <string name="live_running">Listening for changes on your OpenTodo server</string>
     <string name="shortcut_add_long">Add a task to OpenTodo</string>
+    <string name="shortcut_ramble">Ramble</string>
     <string name="task_name">Task name</string>
     <string name="task_description">Description</string>
     <string name="subtask_name">Sub-task name</string>

@@ -52,7 +52,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
-            <!-- A long press on the app's icon offers quick add. -->
+            <!-- A long press on the app's icon offers quick add and Ramble. -->
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
