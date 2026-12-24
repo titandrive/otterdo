@@ -31,6 +31,18 @@ object AllDone {
         "You're all caught up." to "Enjoy the quiet.",
         "Every last one!" to "Take the win.",
         "Off the clock." to "Go do something fun.",
+        "Sea you tomorrow." to "Nothing left today.",
+        "Whatever floats your boat." to "The rest of today is yours.",
+        "Water you still doing here?" to "You're finished.",
+        "Current status: done." to "Drift accordingly.",
+        "Tide's out, tasks are too." to "Go relax.",
+        "Your list is empty." to "Your day doesn't have to be.",
+        "Smooth waters ahead." to "Nothing on the horizon.",
+        "Go with the float." to "You've got nowhere to be.",
+        "The coast is clear." to "So is your list.",
+        "You're off the hook." to "Nothing left to catch.",
+        "Dive into something fun." to "The work's all done.",
+        "Still waters." to "Still nothing to do.",
     )
 
     /** The otters to choose from ([Prefs.otter]): in its own brown, in the theme's colours, or as an outline in the accent. */
