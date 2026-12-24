@@ -887,4 +887,22 @@ class ModelTest {
         assertEquals(listOf("late", "today", "third"), upcoming(3))
         assertEquals(listOf("late", "today", "third", "fourth", "deadline"), upcoming(30))
     }
+
+    @Test fun eachSayingComesOnceBeforeAnyComesAgain() {
+        val n = AllDone.SAYINGS.size
+        assertEquals(n, (0 until n).map { AllDone.saying(today.plusDays(it.toLong())) }.toSet().size)
+    }
+
+    @Test fun finishedTodayIsMineNotSkippedAndNotFromBefore() {
+        fun newest(vararg t: JSONObject) = AllDone.newest(JSONArray(t.toList()), 100, "me")
+        assertEquals(0, newest())
+        assertEquals(0, newest(task("open"), task("before", "completed_at" to 99L)))
+        assertEquals(0, newest(task("skipped", "completed_at" to 150L, "skipped" to true)))
+        assertEquals(0, newest(task("theirs", "completed_at" to 150L, "completed_by" to "you")))
+        assertEquals(160, newest(task("a", "completed_at" to 150L, "completed_by" to "me"), task("b", "completed_at" to 160L)))
+        val noonMs = today.atTime(noon).atZone(zone).toInstant().toEpochMilli()
+        assertTrue(AllDone.on(today, zone, listOf(0, noonMs)))
+        assertFalse(AllDone.on(today.plusDays(1), zone, listOf(0, noonMs)))
+        assertFalse(AllDone.on(today, zone, listOf(0)))
+    }
 }

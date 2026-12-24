@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -409,6 +410,25 @@ class SettingsActivity : ComponentActivity() {
                             prefs.daysAhead = it
                             TodayWidget.redrawAll(this@SettingsActivity)
                             version++
+                        }
+                    }
+
+                    SectionCard("All done", R.drawable.ic_check) {
+                        var otter by remember { mutableStateOf(prefs.otter) }
+                        SettingLabel("Otter", "Shows once everything for today is finished")
+                        // The very view the widget gets, so the choice can be seen with tasks still open.
+                        androidx.compose.runtime.key(otter, version) {
+                            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                                AndroidView(
+                                    factory = { c -> FrameLayout(c).apply { addView(AllDone.otter(c, otter).apply(c, this)) } },
+                                    modifier = Modifier.size(104.dp),
+                                )
+                            }
+                        }
+                        PillSegmented(AllDone.OTTERS, otter, { if (it == AllDone.THEME) "Theme" else if (it == AllDone.OUTLINE) "Outline" else "Brown" }) {
+                            otter = it
+                            prefs.otter = it
+                            TodayWidget.redrawAll(this@SettingsActivity)
                         }
                     }
 

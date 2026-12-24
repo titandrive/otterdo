@@ -32,6 +32,10 @@ class TodayWidget : AppWidgetProvider() {
         SyncJob.schedule(context)
     }
 
+    /** Resized: the "all done" screen has a shape for a low widget. */
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) =
+        draw(context, manager, intArrayOf(id))
+
     override fun onEnabled(context: Context) {
         SyncJob.schedule(context)
         if (Prefs(context).configured) SyncJob.soon(context)
@@ -80,6 +84,19 @@ class TodayWidget : AppWidgetProvider() {
             for (id in ids) manager.updateAppWidget(id, frame(context, id))
         }
 
+        /** An empty Today is one that was finished: all of Today, with something ticked today, here or on another device. */
+        private fun finished(context: Context, prefs: Prefs, spec: ViewSpec): Boolean =
+            prefs.configured && spec.kind == ViewSpec.TODAY && !spec.filtered && Store.snapshot(context) != null &&
+                AllDone.on(LocalDate.now(), ZoneId.systemDefault(), Store.pending(context).map { it.at } + prefs.lastFinished)
+
+        /** Too low for the otter over its lines. A launcher that does not say how high the widget is gets the full one. */
+        private fun low(context: Context, id: Int): Boolean {
+            val upright = context.resources.configuration.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            val height = AppWidgetManager.getInstance(context).getAppWidgetOptions(id)
+                .getInt(if (upright) AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+            return height in 1 until 230
+        }
+
         /** The widget without its rows: background, header and its taps, and what an empty list says. */
         fun frame(context: Context, id: Int): RemoteViews {
             val prefs = Prefs(context)
@@ -109,7 +126,9 @@ class TodayWidget : AppWidgetProvider() {
                 v.tint(context, R.id.open, R.color.mauve)
                 v.tint(context, R.id.add, R.color.mauve)
                 v.tint(context, R.id.ramble, R.color.mauve)
-                v.textColor(context, R.id.empty, R.color.subtext1)
+                v.textColor(context, R.id.empty_text, R.color.subtext1)
+                for (line in listOf(R.id.done_title, R.id.done_low_title)) v.textColor(context, line, R.color.text)
+                for (line in listOf(R.id.done_note, R.id.done_low_note)) v.textColor(context, line, R.color.subtext1)
 
                 // One adapter per widget: the data Uri makes the intents distinct.
                 val rows = Intent(context, RowsService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
@@ -119,8 +138,20 @@ class TodayWidget : AppWidgetProvider() {
                 v.setEmptyView(R.id.list, R.id.empty)
                 v.setPendingIntentTemplate(R.id.list, RowAction.template(context))
 
+                val done = finished(context, prefs, spec)
+                val low = low(context, id)
+                v.setViewVisibility(R.id.empty_text, if (done) View.GONE else View.VISIBLE)
+                v.setViewVisibility(R.id.done, if (done && !low) View.VISIBLE else View.GONE)
+                v.setViewVisibility(R.id.done_low, if (done && low) View.VISIBLE else View.GONE)
+                for (art in listOf(R.id.done_art, R.id.done_low_art)) {
+                    v.removeAllViews(art)
+                    if (done) v.addView(art, AllDone.otter(context, prefs.otter))
+                }
+                val (line, note) = AllDone.saying(LocalDate.now())
+                for (t in listOf(R.id.done_title, R.id.done_low_title)) v.setTextViewText(t, line)
+                for (t in listOf(R.id.done_note, R.id.done_low_note)) v.setTextViewText(t, note)
                 v.setTextViewText(
-                    R.id.empty,
+                    R.id.empty_text,
                     when {
                         !prefs.configured -> context.getString(R.string.not_set_up)
                         Store.snapshot(context) == null && error != null -> error

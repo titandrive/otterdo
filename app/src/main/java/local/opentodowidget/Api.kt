@@ -23,7 +23,10 @@ class Api(server: String, private val token: String) {
     fun delete(path: String): JSONObject = call("DELETE", path, null)
 
     /** A collection's items: `GET /tasks` answers `{tasks:[…]}`, and so on for projects and labels. */
-    fun list(collection: String): JSONArray = get("/$collection").optJSONArray(collection) ?: JSONArray()
+    fun list(collection: String): JSONArray = list(collection, collection)
+
+    /** The items under [key] in the answer of [path], which may carry a query. */
+    fun list(path: String, key: String): JSONArray = get("/$path").optJSONArray(key) ?: JSONArray()
 
     /**
      * The server's wake-up channel (docs/sync.md "Live updates"): a server-sent event stream that

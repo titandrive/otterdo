@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The flat otter in parts, for the theme's colours: far leg and paw, tinted. Microsoft Fluent Emoji (MIT, see app/Fluent-Emoji-LICENSE.txt) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="104dp"
+    android:height="104dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <path android:fillColor="#ffffff" android:pathData="M12.96 19.3a1.36 1.36 0 1 0 0-2.72a1.36 1.36 0 0 0 0 2.72" />
+    <path android:fillColor="#ffffff" android:pathData="M23.28 12.08c-.62 0-1.12.5-1.12 1.12v1.12h-.79a5.93 5.93 0 0 0-5.93 5.93v1.91h8.96V13.2c0-.62-.5-1.12-1.12-1.12" />
+</vector>

@@ -50,6 +50,11 @@ class Prefs(context: Context) {
         get() = p.getBoolean("keepSteps", false)
         set(v) = p.edit().putBoolean("keepSteps", v).apply()
 
+    /** When the last task finished today was, unix ms, as of the last refresh; 0 for none. */
+    var lastFinished: Long
+        get() = p.getLong("lastFinished", 0)
+        set(v) = p.edit().putLong("lastFinished", v).apply()
+
     /** When the last refresh succeeded, unix ms; 0 before the first. */
     var lastSync: Long
         get() = p.getLong("lastSync", 0)
@@ -94,6 +99,11 @@ class Prefs(context: Context) {
     var daysAhead: Int
         get() = p.getInt("daysAhead", 0).takeIf { it in AHEAD } ?: 0
         set(v) = p.edit().putInt("daysAhead", v).apply()
+
+    /** Which otter an all-finished Today shows, of [AllDone.OTTERS]. */
+    var otter: String
+        get() = p.getString("otter", null)?.takeIf { it in AllDone.OTTERS } ?: AllDone.BROWN
+        set(v) = p.edit().putString("otter", v).apply()
 
     /** When [notify] was turned on, unix ms: reminders from before it are not this app's to show. */
     var notifySince: Long
@@ -191,7 +201,7 @@ class Prefs(context: Context) {
     }
 
     fun signOut() {
-        p.edit().remove("token").remove("userId").remove("userName").remove("lastSync").remove("lastError").apply()
+        p.edit().remove("token").remove("userId").remove("userName").remove("lastSync").remove("lastFinished").remove("lastError").apply()
     }
 }
 

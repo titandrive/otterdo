@@ -12,7 +12,7 @@
     <string name="ramble">Ramble into tasks</string>
     <string name="complete">Complete task</string>
     <string name="undo_complete">Undo</string>
-    <string name="empty_today">Nothing due today</string>
+    <string name="empty_today">Nothing on the list today</string>
     <string name="empty_upcoming">Nothing coming up</string>
     <string name="empty_inbox">The Inbox is empty</string>
     <string name="empty_filtered">Nothing here for this filter</string>

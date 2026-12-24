@@ -50,6 +50,13 @@ object Sync {
                     prefs.userName = u.str("name") ?: u.str("email")
                 }
                 val snapshot = Snapshot.fromServer(System.currentTimeMillis(), api.list("tasks"), api.list("projects"), api.list("labels"), api.list("reminders"))
+                // Only the "all done" screen wants it: a server that will not say does not fail the refresh.
+                try {
+                    val since = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    prefs.lastFinished = AllDone.newest(api.list("tasks?completed_after=$since", "tasks"), since, prefs.userId)
+                } catch (e: ApiException) {
+                    android.util.Log.i("OpenTodoWidget", "finished today: HTTP ${e.status}")
+                }
                 Store.save(app, snapshot)
                 prefs.lastSync = snapshot.fetchedAt
                 null
