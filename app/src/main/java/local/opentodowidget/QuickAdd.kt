@@ -23,6 +23,7 @@ import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -650,6 +651,17 @@ class AddActivity : SheetActivity() {
         updateSend()
     }
 
+    /** The field the caret was in when the finger went down. */
+    private var typing: View? = null
+
+    /** A long press on a chip leaves the caret in the field it was in. */
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) typing = currentFocus
+        val taken = super.dispatchTouchEvent(e)
+        if (held && (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL)) typing?.requestFocus()
+        return taken
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() = leave()
 
@@ -828,6 +840,7 @@ class AddActivity : SheetActivity() {
                     held = true
                     Haptics.click(this@AddActivity)
                     hold()
+                    typing?.requestFocus()
                     true
                 }
             }
