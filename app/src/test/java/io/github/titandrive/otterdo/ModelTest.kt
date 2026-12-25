@@ -714,18 +714,12 @@ class ModelTest {
     }
 
     @Test
-    fun theTaskPanesButtonsKeepTheirOrderAndFillTheirRows() {
+    fun theTaskPanesButtonsKeepTheirOrder() {
         val all = TaskButtons.ALL.keys.toList()
         assertEquals(all, TaskButtons.order(""))
         // Kept order first, unknown and repeated names dropped, the rest behind.
         assertEquals(listOf("move", "labels") + (all - setOf("move", "labels")), TaskButtons.order("move,gone,labels,move"))
         assertEquals(setOf("deadline"), TaskButtons.hidden("deadline,gone"))
-        // All in one row where they fit, else two even ones.
-        assertEquals(6, TaskButtons.columns(6, 6))
-        assertEquals(3, TaskButtons.columns(6, 4))
-        assertEquals(3, TaskButtons.columns(5, 4))
-        assertEquals(2, TaskButtons.columns(6, 2))
-        assertEquals(1, TaskButtons.columns(1, 6))
     }
 
     @Test

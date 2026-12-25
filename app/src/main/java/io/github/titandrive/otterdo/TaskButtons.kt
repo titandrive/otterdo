@@ -26,14 +26,4 @@ object TaskButtons {
     }
 
     fun hidden(saved: String): Set<String> = saved.split(',').filterTo(LinkedHashSet()) { it in ALL }
-
-    /**
-     * How many of [count] tiles stand in a row where [fit] have room: all of them if they do, else
-     * half, so two rows come out even. Every tile is as wide as the others; a short last row leaves a gap.
-     */
-    fun columns(count: Int, fit: Int): Int = when {
-        count <= fit -> maxOf(1, count)
-        (count + 1) / 2 <= fit -> (count + 1) / 2
-        else -> maxOf(1, fit)
-    }
 }

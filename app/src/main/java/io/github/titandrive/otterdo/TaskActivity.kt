@@ -45,7 +45,7 @@ import org.json.JSONObject
 
 /**
  * A task's pane over the home screen, after Todoist's: where the task is, its ring and name, its
- * date, a row of tiles for the rest, its sub-tasks and comments, and a comment field. A tap on a
+ * date, a grid of buttons for the rest, its sub-tasks and comments, and a comment field. A tap on a
  * part changes it there, in a sheet over the pane; the name and description are edited on a page
  * of their own.
  *
@@ -418,35 +418,30 @@ class TaskActivity : PickerActivity() {
         }, LinearLayout.LayoutParams(px(40f), px(40f)).apply { marginEnd = -px(10f) })
         content.addView(day, LinearLayout.LayoutParams(MATCH_PARENT, px(48f)))
 
-        // The buttons, all in view: equal tiles in the order chosen. One that holds something is in colour and says what.
+        // The buttons, all in view: an even grid in the order chosen, the name beside the icon. One that holds something is in colour and says what.
         val prefs = Prefs(this)
         val hiddenButtons = TaskButtons.hidden(prefs.taskButtonsHidden)
         // A description that is there is shown above, and tapped there.
         val shown = TaskButtons.order(prefs.taskButtons).filter { it !in hiddenButtons && !(it == TaskButtons.DESCRIPTION && description.isNotBlank()) }
-        fun tile(icon: Int, label: String, set: Int? = null, inset: Float = 0f, tap: () -> Unit): View {
+        fun chip(icon: Int, label: String, set: Int? = null, inset: Float = 0f, tap: () -> Unit): View {
             val c = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
+                gravity = Gravity.CENTER
                 setBackgroundResource(R.drawable.task_chip_bg)
-                setPadding(px(2f), px(10f), px(2f), 0)
+                setPadding(px(8f), 0, px(8f), 0)
                 setOnClickListener { tap() }
             }
-            c.addView(glyph(icon, set ?: R.color.subtext1, inset), LinearLayout.LayoutParams(px(22f), px(22f)))
-            // Words too long for the tile are set smaller rather than cut.
-            c.addView(text(label, set ?: R.color.subtext1, 11.5f).apply {
-                gravity = Gravity.CENTER
-                setAutoSizeTextTypeUniformWithConfiguration(7, 11, 1, TypedValue.COMPLEX_UNIT_SP)
-            }, LinearLayout.LayoutParams(MATCH_PARENT, px(18f)).apply { topMargin = px(3f) })
+            c.addView(glyph(icon, set ?: R.color.subtext1, inset), LinearLayout.LayoutParams(px(18f), px(18f)))
+            c.addView(text(label, set ?: R.color.subtext1, 13f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(8f) })
             return c
         }
         fun button(name: String): View = when (name) {
-            TaskButtons.DESCRIPTION -> tile(R.drawable.ic_lines, "Details") { edit(true) }
+            TaskButtons.DESCRIPTION -> chip(R.drawable.ic_lines, "Details") { edit(true) }
             TaskButtons.PRIORITY ->
-                if (t.priority == 4) tile(R.drawable.ic_flag_outline, "Priority") { prioritySheet() }
-                else tile(R.drawable.ic_flag, "P${t.priority}", Palette.priority(t.priority)) { prioritySheet() }
+                if (t.priority == 4) chip(R.drawable.ic_flag_outline, "Priority") { prioritySheet() }
+                else chip(R.drawable.ic_flag, "P${t.priority}", Palette.priority(t.priority)) { prioritySheet() }
             TaskButtons.REMINDERS -> {
                 val alarms = snapshot?.reminders(id) ?: 0
-                tile(R.drawable.ic_alarm, if (alarms == 0) "Remind" else "$alarms set", if (alarms == 0) null else R.color.mauve, inset = 1.5f) { reminderSheet() }
+                chip(R.drawable.ic_alarm, if (alarms == 0) "Remind" else "$alarms set", if (alarms == 0) null else R.color.mauve, inset = 1.5f) { reminderSheet() }
             }
             TaskButtons.LABELS -> {
                 val names = t.labels.mapNotNull { snapshot?.labels?.get(it)?.name }
@@ -455,27 +450,29 @@ class TaskActivity : PickerActivity() {
                     names.size == 1 -> names[0].takeIf { it.length <= 9 } ?: "1 label"
                     else -> "${names.size} labels"
                 }
-                tile(R.drawable.ic_tag, label, if (names.isEmpty()) null else R.color.mauve) { labelSheet() }
+                chip(R.drawable.ic_tag, label, if (names.isEmpty()) null else R.color.mauve) { labelSheet() }
             }
             TaskButtons.DEADLINE -> {
                 val deadline = t.deadline?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                if (deadline == null) tile(R.drawable.ic_hourglass, "Deadline") { pickDeadline() }
+                if (deadline == null) chip(R.drawable.ic_hourglass, "Deadline") { pickDeadline() }
                 else {
                     val label = QuickText.dueLabel(deadline, null, today, true).takeIf { it.length <= 9 } ?: DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH).format(deadline)
-                    tile(R.drawable.ic_hourglass, label, if (deadline < today) R.color.red else R.color.mauve) { deadlineSheet() }
+                    chip(R.drawable.ic_hourglass, label, if (deadline < today) R.color.red else R.color.mauve) { deadlineSheet() }
                 }
             }
-            else -> tile(R.drawable.ic_hash, "Move", inset = 3f) { projectSheet() }
+            else -> chip(R.drawable.ic_hash, "Move", inset = 3f) { projectSheet() }
         }
         if (shown.isNotEmpty()) {
             val gap = px(6f)
-            val columns = TaskButtons.columns(shown.size, (resources.displayMetrics.widthPixels - px(48f) + gap) / (px(64f) + gap))
+            // Three to a row, or two where that is too narrow for the names or leaves four of them even.
+            val wide = (resources.displayMetrics.widthPixels - px(48f) - 2 * gap) / 3 >= px(118f)
+            val columns = if (wide && shown.size != 4) 3 else 2
             for (names in shown.chunked(columns)) {
                 val line = LinearLayout(this).apply { setPadding(px(24f), 0, px(24f), 0) }
                 for (k in 0 until columns) {
                     line.addView(names.getOrNull(k)?.let { button(it) } ?: View(this), LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { if (k > 0) marginStart = gap })
                 }
-                content.addView(line, LinearLayout.LayoutParams(MATCH_PARENT, px(60f)).apply { topMargin = gap })
+                content.addView(line, LinearLayout.LayoutParams(MATCH_PARENT, px(38f)).apply { topMargin = gap })
             }
         }
 
