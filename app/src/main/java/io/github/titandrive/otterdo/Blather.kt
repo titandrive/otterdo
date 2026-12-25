@@ -419,7 +419,7 @@ class BlatherActivity : SheetActivity() {
             list.addView(v, LinearLayout.LayoutParams(MATCH_PARENT, px(46f)))
         }
         item(null)
-        projects.values.sortedBy { it.name.lowercase() }.forEach { item(it) }
+        ProjectOrder.sorted(this, projects.values).forEach { item(it) }
         val card = ScrollView(this).apply {
             setBackgroundResource(R.drawable.popup_raised_bg)
             clipToOutline = true

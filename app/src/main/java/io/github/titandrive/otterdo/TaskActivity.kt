@@ -305,6 +305,7 @@ class TaskActivity : SheetActivity() {
     private fun change(patch: JSONObject, local: (Task) -> Task) {
         if (task == null) return
         Edits.change(this, id, patch, local)?.let { task = it }
+        if (!patch.isNull("project_id")) Prefs(this).used(patch.optString("project_id"))
         render()
     }
 
@@ -781,7 +782,7 @@ class TaskActivity : SheetActivity() {
 
     private fun projectSheet() {
         val t = task ?: return
-        val projects = Store.snapshot(this)?.projects?.values?.filter { !it.archived }?.sortedBy { it.name.lowercase() }.orEmpty()
+        val projects = ProjectOrder.sorted(this, Store.snapshot(this)?.projects?.values?.filter { !it.archived }.orEmpty())
         fun move(to: String?) {
             closeSheet()
             if (to != t.projectId) change(JSONObject().put("project_id", to ?: JSONObject.NULL)) { it.copy(projectId = to) }

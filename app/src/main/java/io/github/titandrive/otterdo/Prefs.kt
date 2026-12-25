@@ -168,7 +168,30 @@ class Prefs(context: Context) {
 
     var addedTo: String
         get() = p.getString("addedTo", null).orEmpty()
-        set(v) = p.edit().putString("addedTo", v).apply()
+        set(v) {
+            p.edit().putString("addedTo", v).apply()
+            used(v)
+        }
+
+    /** The order projects are listed in. */
+    var projectOrder: ProjectOrder
+        get() = ProjectOrder.of(p.getString("projectOrder", null))
+        set(v) = p.edit().putString("projectOrder", v.name).apply()
+
+    /** When a task was last put in each project on this phone, unix ms. */
+    val projectsUsed: Map<String, Long>
+        get() = try {
+            val o = org.json.JSONObject(p.getString("projectsUsed", null) ?: "{}")
+            o.keys().asSequence().associateWith { o.optLong(it, 0) }
+        } catch (e: org.json.JSONException) {
+            emptyMap()
+        }
+
+    /** A task went to [project] just now. */
+    fun used(project: String?) {
+        if (project.isNullOrEmpty()) return
+        p.edit().putString("projectsUsed", org.json.JSONObject(projectsUsed + (project to System.currentTimeMillis())).toString()).apply()
+    }
 
     /** The buttons of a task's pane in their order, and those left out ([TaskButtons]), as names with commas. */
     var taskButtons: String

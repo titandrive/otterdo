@@ -89,7 +89,11 @@ data class Task(
 }
 
 /** A project or label; [note] is what a project's note tells Blather of what belongs in it ([Notes.forBlather]). */
-data class Named(val id: String, val name: String, val color: String?, val archived: Boolean = false, val note: String = "")
+data class Named(
+    val id: String, val name: String, val color: String?, val archived: Boolean = false, val note: String = "",
+    /** Of a project: its place among those under the same [parent], and when a task was last added to it, unix ms (0: never). */
+    val position: Double = 0.0, val parent: String? = null, val used: Long = 0,
+)
 
 /** An open sub-task, as much as its parent's pane shows of it. */
 data class Sub(val id: String, val parentId: String, val title: String, val priority: Int)
@@ -489,7 +493,12 @@ class Snapshot(
         .put("alarms", JSONArray(alarms.map { JSONObject().put("id", it.id).put("task", it.taskId).put("at", it.fireAt).put("title", it.title).put("notes", it.notes) }))
 
     companion object {
-        private fun named(n: Named) = JSONObject().put("id", n.id).put("name", n.name).put("color", n.color ?: JSONObject.NULL).put("archived", n.archived).apply { if (n.note.isNotEmpty()) put("note", n.note) }
+        private fun named(n: Named) = JSONObject().put("id", n.id).put("name", n.name).put("color", n.color ?: JSONObject.NULL).put("archived", n.archived).apply {
+            if (n.note.isNotEmpty()) put("note", n.note)
+            if (n.position != 0.0) put("position", n.position)
+            if (n.parent != null) put("parent_id", n.parent)
+            if (n.used != 0L) put("used", n.used)
+        }
 
         private fun names(a: JSONArray?): Map<String, Named> {
             val out = LinkedHashMap<String, Named>()
@@ -497,7 +506,8 @@ class Snapshot(
                 val o = a.optJSONObject(i) ?: continue
                 if (!o.isNull("deleted_at")) continue
                 val id = o.str("id") ?: continue
-                out[id] = Named(id, o.str("name").orEmpty(), o.str("color"), o.optBoolean("archived", false), o.str("note") ?: Notes.forBlather(o.str("description").orEmpty()))
+                out[id] = Named(id, o.str("name").orEmpty(), o.str("color"), o.optBoolean("archived", false), o.str("note") ?: Notes.forBlather(o.str("description").orEmpty()),
+                    o.optDouble("position", 0.0).takeIf { it.isFinite() } ?: 0.0, o.str("parent_id"), o.optLong("used", 0))
             }
             return out
         }
@@ -553,7 +563,10 @@ class Snapshot(
             val subs = all.mapNotNull { o -> Task.parseOpen(o)?.takeIf { it.parentId != null } }
                 .sortedWith(compareBy({ it.position }, { it.id }))
                 .map { Sub(it.id, it.parentId!!, it.title, it.priority) }
-            return Snapshot(now, dated, names(projects), names(labels), counts, subs, alarms.sortedWith(compareBy({ it.fireAt }, { it.id })))
+            // Done ones too: what counts is when something was put there.
+            val used = HashMap<String, Long>()
+            for (o in all) o.str("project_id")?.let { used.merge(it, o.optLong("created_at", 0), ::maxOf) }
+            return Snapshot(now, dated, names(projects).mapValues { (id, p) -> p.copy(used = used[id] ?: 0) }, names(labels), counts, subs, alarms.sortedWith(compareBy({ it.fireAt }, { it.id })))
         }
 
         /** From the cache; null when there is none or it does not parse. */

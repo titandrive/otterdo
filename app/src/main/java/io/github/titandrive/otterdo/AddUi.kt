@@ -23,10 +23,13 @@ object AddTo {
     fun project(setting: String, last: String, projects: Set<String>): String? = (if (setting == LAST) last else setting).takeIf { it in projects }
 }
 
-/** The Quick add card: the location a new task starts with. */
+/** The Quick add card: the location a new task starts with, and the order projects are listed in. */
 @Composable
-fun AddCard(setting: String, projects: List<Named>, onChoose: (String) -> Unit) {
-    SectionCard("Quick add", R.drawable.ic_plus) { LocationRow(setting, projects, smart = false, onChoose = onChoose) }
+fun AddCard(setting: String, projects: List<Named>, order: ProjectOrder, onOrder: (ProjectOrder) -> Unit, onChoose: (String) -> Unit) {
+    SectionCard("Quick add", R.drawable.ic_plus) {
+        LocationRow(setting, projects, smart = false, onChoose = onChoose)
+        ProjectOrderRow(order, onOrder)
+    }
 }
 
 /** The default location, with a sheet to choose another; [projects] are the ones to choose from, in order, and [smart] offers [AddTo.SMART] too. */

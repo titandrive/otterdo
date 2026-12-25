@@ -31,6 +31,26 @@ class ModelTest {
 
     private fun ids(s: Snapshot, me: String? = null, hidden: Set<String> = emptySet()) = s.today(today, noon, zone, me, hidden).map { it.id }
 
+    @Test fun projectsInEachOrder() {
+        fun project(id: String, position: Double, parent: String? = null) =
+            JSONObject().put("id", id).put("name", id).put("position", position).put("parent_id", parent ?: JSONObject.NULL)
+        val sent = JSONArray().put(project("work", 1.0)).put(project("Home", 2.0)).put(project("garden", 2.0, "Home")).put(project("attic", 1.0, "Home"))
+            .put(project("books", 0.5, "gone")).put(project("x", 1.0, "y")).put(project("y", 1.0, "x"))
+        val fresh = snapshot(
+            task("1", "project_id" to "garden", "created_at" to 10), task("2", "project_id" to "work", "created_at" to 30, "completed_at" to 40),
+            task("3", "project_id" to "garden", "created_at" to 20), projects = sent,
+        )
+        // The cache keeps what the orders need.
+        for (s in listOf(fresh, Snapshot.parse(fresh.toJson().toString())!!)) {
+            val all = s.projects.values
+            assertEquals(listOf("attic", "books", "garden", "Home", "work", "x", "y"), ProjectOrder.ALPHA.sort(all).map { it.id })
+            assertEquals(listOf("books", "work", "Home", "attic", "garden", "x", "y"), ProjectOrder.SERVER.sort(all).map { it.id })
+            assertEquals(listOf("work", "garden", "attic", "books", "Home", "x", "y"), ProjectOrder.RECENT.sort(all).map { it.id })
+            assertEquals(listOf("Home", "work", "garden"), ProjectOrder.RECENT.sort(all, mapOf("Home" to 50L, "garden" to 5L)).map { it.id }.take(3))
+        }
+        assertEquals(ProjectOrder.ALPHA, ProjectOrder.of(null))
+    }
+
     @Test fun todayHoldsDueTodayOrEarlierDeadlinesAndStartsThatHaveCome() {
         val s = snapshot(
             task("today", "due" to due("2026-12-20")),

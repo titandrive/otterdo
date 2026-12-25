@@ -299,7 +299,7 @@ class MenuActivity : SheetActivity() {
         }
 
         if (snapshot != null) {
-            val projects = snapshot.projects.values.filter { !it.archived }.sortedBy { it.name.lowercase() }
+            val projects = ProjectOrder.sorted(this, snapshot.projects.values.filter { !it.archived })
             val labels = snapshot.labels.values.sortedBy { it.name.lowercase() }
             rule()
             // Every Inbox task is without a project, so there is nothing to pick there.

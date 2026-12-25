@@ -506,8 +506,12 @@ class SettingsActivity : ComponentActivity() {
                     }
 
                     var addTo by remember { mutableStateOf(prefs.addTo) }
-                    val boxes = remember(version) { Store.snapshot(this@SettingsActivity)?.projects?.values?.filter { !it.archived }?.sortedBy { it.name.lowercase() }.orEmpty() }
-                    AddCard(addTo, boxes) {
+                    var order by remember { mutableStateOf(prefs.projectOrder) }
+                    val boxes = remember(version, order) { ProjectOrder.sorted(this@SettingsActivity, Store.snapshot(this@SettingsActivity)?.projects?.values?.filter { !it.archived }.orEmpty()) }
+                    AddCard(addTo, boxes, order, onOrder = {
+                        prefs.projectOrder = it
+                        order = it
+                    }) {
                         addTo = it
                         prefs.addTo = it
                     }

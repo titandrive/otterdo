@@ -1045,7 +1045,7 @@ class AddActivity : SheetActivity() {
                 text.replace(a, b, w)
                 drawChips()
             })
-            projects.values.filter { fits(it.name) < 2 }.sortedWith(compareBy({ fits(it.name) }, { it.name.lowercase() })).forEach { p ->
+            ProjectOrder.sorted(this, projects.values.filter { fits(it.name) < 2 }).sortedBy { fits(it.name) }.forEach { p ->
                 items.add(Item(R.drawable.ic_hash, Palette.nearest(p.color), p.name, 4.5f) { put("#" + p.name.filterNot { it.isWhitespace() } + " ") })
             }
         } else {
