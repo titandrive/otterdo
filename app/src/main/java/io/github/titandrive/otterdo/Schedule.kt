@@ -348,13 +348,12 @@ class ScheduleActivity : SheetActivity() {
             time = null
             show()
         })) { pickTime() }
-        val rule = repeat
-        val again = if (rule == null) task?.recurring == true else rule.isNotEmpty()
+        val rule = rule()
         chip(R.drawable.ic_repeat, when {
-            rule == null -> if (again) "Repeats" else "Repeat"
-            rule.isEmpty() -> "No repeat"
-            else -> rule.replaceFirstChar { it.uppercase() }
-        }, again, null) { pickRepeat() }
+            rule == null -> "Repeats"
+            rule.isEmpty() -> if (repeat == null) "Repeat" else "No repeat"
+            else -> Repeat.words(rule)
+        }, rule != "", null) { pickRepeat() }
     }
 
     private fun pickTime() {
@@ -369,8 +368,13 @@ class ScheduleActivity : SheetActivity() {
         }, from.hour, from.minute, DateFormat.is24HourFormat(this)).show()
     }
 
+    /** The rule as it stands, chosen here or the task's own: empty for no repeat, null for one that is not known. */
+    private fun rule(): String? = repeat ?: task.let { if (it?.recurring == true) it.rule else "" }
+
     private fun pickRepeat() {
-        val rules = listOf("every day", "every weekday", "every week", "every 2 weeks", "every month", "every year", "")
+        val now = rule()
+        // One of OpenTodo's many others, set there or typed, is listed first.
+        val rules = listOfNotNull(now?.takeIf { it.isNotEmpty() && it !in Repeat.CHOICES }) + Repeat.CHOICES + ""
         closeOver()
         val root = findViewById<FrameLayout>(R.id.scrim)
         val dim = View(this).apply {
@@ -392,7 +396,14 @@ class ScheduleActivity : SheetActivity() {
                 bottomMargin = px(8f)
             },
         )
-        card.addView(text("Repeat", R.color.text, 18f).apply { setPadding(px(16f), px(6f), px(16f), px(12f)) })
+        val head = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(16f), px(6f), px(16f), px(12f))
+        }
+        head.addView(text("Repeat", R.color.text, 18f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        // Every time is at the same time.
+        time?.let { head.addView(text("at " + clock(it), R.color.subtext1, 14f)) }
+        card.addView(head)
         for (rule in rules) {
             val r = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -407,8 +418,9 @@ class ScheduleActivity : SheetActivity() {
                 }
             }
             r.addView(glyph(if (rule.isEmpty()) R.drawable.ic_none else R.drawable.ic_repeat, R.color.mauve), LinearLayout.LayoutParams(px(24f), px(24f)))
-            r.addView(text(if (rule.isEmpty()) "No repeat" else rule.replaceFirstChar { c -> c.uppercase() }, R.color.text, 16f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(16f) })
-            if (repeat == rule) r.addView(glyph(R.drawable.ic_check, R.color.mauve), LinearLayout.LayoutParams(px(24f), px(24f)))
+            r.addView(text(if (rule.isEmpty()) "No repeat" else Repeat.words(rule), if (rule == now) R.color.mauve else R.color.text, 16f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(16f) })
+            Repeat.on(rule, date ?: today)?.let { r.addView(text(it, R.color.subtext1, 14f)) }
+            r.addView(if (rule == now) glyph(R.drawable.ic_check, R.color.mauve) else View(this), LinearLayout.LayoutParams(px(24f), px(24f)).apply { marginStart = px(10f) })
             card.addView(r, LinearLayout.LayoutParams(MATCH_PARENT, px(52f)))
         }
         root.addView(dim, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -461,10 +473,11 @@ class ScheduleActivity : SheetActivity() {
         val moved = was?.date != day?.toString() || was?.time != at
         val patch = JSONObject()
         if (moved) patch.put("due", Edits.dueJson(due))
-        val rule = repeat
+        // The one it has already is no change.
+        val rule = repeat?.takeIf { it != task.let { t -> if (t?.recurring == true) t.rule else "" } }
         if (rule != null) patch.put("recurrence", if (rule.isEmpty()) JSONObject.NULL else rule)
         if (patch.length() > 0) {
-            Edits.change(this, id, patch) { it.copy(due = if (moved) due else it.due, recurring = rule?.isNotEmpty() ?: it.recurring) }
+            Edits.change(this, id, patch) { it.copy(due = if (moved) due else it.due, recurring = rule?.isNotEmpty() ?: it.recurring, rule = if (rule != null) rule.ifEmpty { null } else it.rule) }
             // Scheduled: the reminder that asked is answered.
             Reminders.cancel(this, intent)
         }

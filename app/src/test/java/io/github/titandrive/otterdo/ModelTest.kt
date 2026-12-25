@@ -31,6 +31,24 @@ class ModelTest {
 
     private fun ids(s: Snapshot, me: String? = null, hidden: Set<String> = emptySet()) = s.today(today, noon, zone, me, hidden).map { it.id }
 
+    @Test fun aRepeatSaysHow() {
+        val fresh = snapshot(task("r", "due" to due("2026-12-20"), "recurrence" to "every 2 weeks"), task("once", "due" to due("2026-12-20")), task("old", "due" to due("2026-12-20"), "recurrence" to "x"))
+        // Kept in the cache; one from before rules were kept still repeats.
+        for (s in listOf(fresh, Snapshot.parse(fresh.toJson().toString())!!)) {
+            assertEquals(listOf("every 2 weeks", null, null), listOf("r", "once", "old").map { s.task(it)!!.rule })
+            assertEquals(listOf(true, false, true), listOf("r", "once", "old").map { s.task(it)!!.recurring })
+        }
+        assertEquals("Every 2nd Tuesday until Dec 31, 2026", Repeat.words("every 2nd tuesday until 2026-12-31"))
+        assertEquals("Every 3 days after completion", Repeat.words("every 3 days after completion"))
+        val friday = LocalDate.parse("2026-12-25")
+        assertEquals(
+            listOf(null, null, "on Friday", "on Friday", "on the 25th", "on Dec 25", null),
+            (Repeat.CHOICES + "every monday").map { Repeat.on(it, friday) },
+        )
+        assertEquals("on the 1st", Repeat.on("every 6 months", LocalDate.parse("2027-01-01")))
+        assertEquals("on the 12th", Repeat.on("every month", LocalDate.parse("2027-01-12")))
+    }
+
     @Test fun projectsInEachOrder() {
         fun project(id: String, position: Double, parent: String? = null) =
             JSONObject().put("id", id).put("name", id).put("position", position).put("parent_id", parent ?: JSONObject.NULL)

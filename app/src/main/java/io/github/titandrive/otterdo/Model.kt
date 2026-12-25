@@ -41,16 +41,20 @@ data class Task(
     val inbox: Boolean = false,
     /** A repeating task tracked as a habit. */
     val habit: Boolean = false,
+    /** How it repeats, as OpenTodo words it (`every 2 weeks`); null when it does not, or when that is not known yet. */
+    val rule: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("title", title).put("project_id", projectId ?: JSONObject.NULL).put("parent_id", parentId ?: JSONObject.NULL)
         .put("priority", priority)
         .put("due", due?.let { JSONObject().put("date", it.date).put("time", it.time ?: JSONObject.NULL).put("tz", it.tz ?: JSONObject.NULL) } ?: JSONObject.NULL)
         .put("deadline", deadline ?: JSONObject.NULL).put("start", start ?: JSONObject.NULL).put("start_time", startTime ?: JSONObject.NULL)
-        .put("labels", JSONArray(labels)).put("recurrence", if (recurring) "x" else JSONObject.NULL)
+        .put("labels", JSONArray(labels)).put("recurrence", if (recurring) rule ?: UNKNOWN else JSONObject.NULL)
         .put("assignee_id", assigneeId ?: JSONObject.NULL).put("position", position).put("inbox", inbox).put("habit", habit)
 
     companion object {
+        /** Stands in the cache for a rule that was not kept. */
+        private const val UNKNOWN = "x"
         private val DATE = Regex("""\d{4}-\d\d-\d\d""")
         private val TIME = Regex("""\d\d:\d\d""")
 
@@ -83,6 +87,7 @@ data class Task(
                 position = o.optDouble("position", 0.0),
                 inbox = o.optBoolean("inbox", false),
                 habit = o.optBoolean("habit", false),
+                rule = o.str("recurrence")?.takeIf { it != UNKNOWN },
             )
         }
     }

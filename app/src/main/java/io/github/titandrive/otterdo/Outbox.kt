@@ -68,6 +68,7 @@ class Add(
             // A new task's place in a list is the moment it was made, as the server has it.
             position = at.toDouble(),
             inbox = parent == null && project == null && due == null && start == null && f.str("sector") == null,
+            rule = f.str("recurrence"),
         )
     }
 

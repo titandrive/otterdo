@@ -69,7 +69,7 @@ object TitleEdit {
         val all = (task.labels + named).distinct()
         if (all != task.labels) patch.put("labels", JSONArray(all))
         return Change(patch) {
-            it.copy(title = title, due = due, recurring = it.recurring || rule != null, priority = priority, projectId = project, deadline = deadline, labels = all)
+            it.copy(title = title, due = due, recurring = it.recurring || rule != null, rule = rule?.toString() ?: it.rule, priority = priority, projectId = project, deadline = deadline, labels = all)
         }
     }
 }
