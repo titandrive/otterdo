@@ -90,6 +90,7 @@ class TaskActivity : SheetActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (twice) return
         sheet(R.layout.activity_task)
         val wanted = intent.getStringExtra(ID)
         val found = wanted?.let { Store.snapshot(this)?.task(it) }
@@ -208,14 +209,14 @@ class TaskActivity : SheetActivity() {
         if (below || Store.snapshot(this)?.task(sub) == null) return
         below = true
         @Suppress("DEPRECATION")
-        startActivityForResult(Intent(this, TaskActivity::class.java).putExtra(ID, sub).putExtra(NESTED, true), 0)
+        startActivityForResult(Haptics.inside(Intent(this, TaskActivity::class.java).putExtra(ID, sub).putExtra(NESTED, true)), 0)
     }
 
     /** To the pane of [up], a task this one is under: the one below this if it is that, else in place of this. */
     private fun goUp(up: String) {
         val to = Intent().putExtra(ID, up)
         if (intent.getBooleanExtra(NESTED, false)) setResult(RESULT_OK, to)
-        else startActivity(to.setClass(this, TaskActivity::class.java))
+        else startActivity(Haptics.inside(to.setClass(this, TaskActivity::class.java)))
         finish()
     }
 
@@ -776,7 +777,7 @@ class TaskActivity : SheetActivity() {
     }
 
     /** The date has a pane of its own, the one a reminder's Schedule opens. */
-    private fun dateSheet() = startActivity(Intent(this, ScheduleActivity::class.java).putExtra(ID, id))
+    private fun dateSheet() = startActivity(Haptics.inside(Intent(this, ScheduleActivity::class.java).putExtra(ID, id)))
 
     private fun projectSheet() {
         val t = task ?: return

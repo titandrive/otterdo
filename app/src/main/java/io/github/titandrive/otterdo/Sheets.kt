@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.os.Build
+import android.os.SystemClock
 import android.os.Bundle
 import android.text.TextUtils
 import android.text.format.DateFormat
@@ -22,6 +23,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.lang.ref.WeakReference
 import java.util.Date
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -32,7 +34,31 @@ abstract class SheetActivity : Activity() {
         Theme.apply(this)
         super.onCreate(savedInstanceState)
         // Not when it is only redrawn.
-        if (savedInstanceState == null) Haptics.opened(this)
+        if (savedInstanceState != null) return
+        val now = SystemClock.uptimeMillis()
+        val before = latest?.get()
+        twice = before != null && now - latestAt < TWICE_MS && !before.isFinishing && before.javaClass == javaClass &&
+            before.intent.getStringExtra(TaskActivity.ID) == intent.getStringExtra(TaskActivity.ID)
+        if (twice) {
+            finish()
+            return
+        }
+        latest = WeakReference(this)
+        latestAt = now
+        Haptics.opened(this)
+    }
+
+    /**
+     * The same pane is opening already: a second tap got in before it was there, as the first one
+     * after an update takes a moment. This one closes unseen and unfelt, and sets nothing up.
+     */
+    protected var twice = false
+        private set
+
+    private companion object {
+        const val TWICE_MS = 1000L
+        var latest: WeakReference<SheetActivity>? = null
+        var latestAt = 0L
     }
 
     private var downX = 0f
@@ -173,6 +199,7 @@ class MenuActivity : SheetActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (twice) return
         sheet(R.layout.activity_menu)
         prefs = Prefs(this)
         items = findViewById(R.id.items)

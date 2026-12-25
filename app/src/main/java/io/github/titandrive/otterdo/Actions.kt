@@ -85,7 +85,7 @@ class RowActionActivity : Activity() {
             return
         }
         when (RowAction.kind(intent)) {
-            RowAction.OPEN -> if (id != null) startActivity(Intent(this, TaskActivity::class.java).putExtra(TaskActivity.ID, id))
+            RowAction.OPEN -> if (id != null) startActivity(Haptics.inside(Intent(this, TaskActivity::class.java).putExtra(TaskActivity.ID, id)))
             // The ring of a task crossed out a moment ago takes that back.
             RowAction.COMPLETE -> if (id != null && !Tick.undo(this, id)) Tick.task(this, id)
             RowAction.APP -> if (id != null) OpenTodo.open(this, id)

@@ -586,6 +586,7 @@ class AddActivity : SheetActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (twice) return
         // Opened from the shortcut before the app is connected: there is nowhere to add a task to yet.
         if (!Prefs(this).configured) {
             startActivity(android.content.Intent(this, SettingsActivity::class.java))

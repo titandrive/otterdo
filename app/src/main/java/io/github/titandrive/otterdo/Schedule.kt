@@ -80,6 +80,7 @@ class ScheduleActivity : SheetActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (twice) return
         // The pane slides itself up and down; the window's own animation would run on top of that.
         if (Build.VERSION.SDK_INT >= 34) {
             overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
