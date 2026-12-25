@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     Quick add, laid out after Todoist's quick-add pane as measured on the phone at 420 dpi: a card
-    8dp from the edges and the keyboard with 32dp corners, a 24x4dp handle, the task name at 20sp,
+    a little off the edges and the keyboard, a 24x4dp handle, the task name at 20sp,
     the description at 16sp, then a row of 32dp chips between a fixed + and a 40dp send button.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -14,7 +14,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:layout_margin="8dp"
+        android:layout_margin="@dimen/pane_gap"
         android:background="@drawable/quick_bg"
         android:clickable="true"
         android:orientation="vertical">

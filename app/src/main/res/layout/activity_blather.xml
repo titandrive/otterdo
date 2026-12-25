@@ -10,9 +10,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:layout_marginHorizontal="8dp"
+        android:layout_marginHorizontal="@dimen/pane_gap"
         android:layout_marginTop="48dp"
-        android:layout_marginBottom="8dp"
+        android:layout_marginBottom="@dimen/pane_gap"
         android:background="@drawable/quick_bg"
         android:clickable="true"
         android:orientation="vertical">
