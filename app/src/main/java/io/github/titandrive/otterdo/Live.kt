@@ -207,7 +207,7 @@ class LiveService : Service() {
         manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.live_channel), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         val open = PendingIntent.getActivity(this, 20, Intent(this, SettingsActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_refresh)
+            .setSmallIcon(R.drawable.ic_otter_face)
             .setContentTitle(getString(R.string.live_label))
             .setContentText(getString(R.string.live_running))
             .setContentIntent(open)

@@ -193,7 +193,7 @@ object Reminders {
         // The description stands where the due date would; one still ahead goes up beside the project.
         val ahead = text?.takeIf { notes.isNotEmpty() && it != app.getString(R.string.notif_due_now) }
         return Notification.Builder(app, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notify)
+            .setSmallIcon(R.drawable.ic_otter_face)
             .setColor(app.getColor(R.color.mauve))
             .setContentTitle(a.title)
             .setContentText(if (notes.isEmpty()) text else Notes.firstLine(notes))

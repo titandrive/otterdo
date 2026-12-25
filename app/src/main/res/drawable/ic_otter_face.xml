@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The otter's face with a tick for a smile: this app's own drawing, for the status bar. White so it can be tinted; the face is cut out. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#ffffffff" android:pathData="M0.30,6.2 a2.3,2.3 0 1 0 4.60,0 a2.3,2.3 0 1 0 -4.60,0 Z M19.10,6.2 a2.3,2.3 0 1 0 4.60,0 a2.3,2.3 0 1 0 -4.60,0 Z" />
+    <path android:fillColor="#ffffffff" android:fillType="evenOdd" android:pathData="M12,2 C17.8,2 21.2,5 22,10 C23,17 19,22 12,22 C5,22 1,17 2,10 C2.8,5 6.2,2 12,2 Z M5.45,8.6 a1.75,1.75 0 1 0 3.50,0 a1.75,1.75 0 1 0 -3.50,0 Z M15.05,8.6 a1.75,1.75 0 1 0 3.50,0 a1.75,1.75 0 1 0 -3.50,0 Z M9,11.6 C10,10.5 14,10.5 15,11.6 C15.3,13.2 13.1,14.6 12,14.6 C10.9,14.6 8.7,13.2 9,11.6 Z M8.48,17.47 L11.30,19.68 L15.72,16.27 A0.85,0.85 0 0 0 14.68,14.93 L11.30,17.52 L9.52,16.13 A0.85,0.85 0 0 0 8.48,17.47 Z M3.31,14.39 L6.11,14.89 A0.5,0.5 0 0 0 6.29,13.91 L3.49,13.41 A0.5,0.5 0 0 0 3.31,14.39 Z M4.01,17.59 L6.61,16.99 A0.5,0.5 0 0 0 6.39,16.01 L3.79,16.61 A0.5,0.5 0 0 0 4.01,17.59 Z M20.51,13.41 L17.71,13.91 A0.5,0.5 0 0 0 17.89,14.89 L20.69,14.39 A0.5,0.5 0 0 0 20.51,13.41 Z M20.21,16.61 L17.61,16.01 A0.5,0.5 0 0 0 17.39,16.99 L19.99,17.59 A0.5,0.5 0 0 0 20.21,16.61 Z" />
+</vector>
