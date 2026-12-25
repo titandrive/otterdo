@@ -108,3 +108,7 @@ node themes.mjs /path/to/OpenTodo
 - [Lucide](https://lucide.dev): the icons ([license](app/Lucide-LICENSE.txt))
 - [Fluent Emoji](https://github.com/microsoft/fluentui-emoji): the otter, MIT ([license](app/Fluent-Emoji-LICENSE.txt))
 - [JetBrains Mono](https://www.jetbrains.com/lp/mono/): the font, SIL Open Font License ([license](app/JetBrainsMono-OFL.txt))
+
+## License
+
+[AGPL-3.0](LICENSE), as it includes code from OpenTodo.
