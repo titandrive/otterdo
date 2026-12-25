@@ -398,6 +398,9 @@ class Snapshot(
         alarms.map { if (it.taskId == task.id) it.copy(title = task.title) else it },
     )
 
+    /** This snapshot with [label], just made here. */
+    fun with(label: Named): Snapshot = Snapshot(fetchedAt, tasks, projects, labels + (label.id to label), reminderCounts, subs, alarms)
+
     /** This snapshot without the task [id], deleted here. */
     fun without(id: String): Snapshot =
         Snapshot(fetchedAt, tasks.filter { it.id != id }, projects, labels, reminderCounts, subs.filter { it.id != id && it.parentId != id }, alarms.filter { it.taskId != id })

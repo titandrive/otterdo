@@ -282,12 +282,14 @@ object Edits {
             try {
                 api.patch(path(id, patch), patch)
                 Sync.runAsync(app)
-            } catch (e: IOException) {
-                keep()
             } catch (e: ApiException) {
+                // A token or server problem can pass: kept, as without a network.
+                if (e.status == 401 || e.status == 429 || e.status >= 500 || e.code == "insufficient_scope") return@execute keep()
                 // Refused: say why, and let a refresh put back what the server has.
                 say(app, e.message ?: "HTTP ${e.status}")
                 Sync.runAsync(app)
+            } catch (e: IOException) {
+                keep()
             }
         }
     }

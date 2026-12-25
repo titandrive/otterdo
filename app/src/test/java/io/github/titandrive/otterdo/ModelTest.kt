@@ -44,6 +44,11 @@ class ModelTest {
         assertEquals(listOf(true, true, true, false, false), listOf("9pm", "9:00 PM", "21:00", "tomorrow 9pm", "29 Dec").map { TitleEdit.clock(it) })
     }
 
+    @Test fun aLabelMadeHereIsKept() {
+        val s = Snapshot(1, emptyList(), emptyMap(), emptyMap(), emptyMap()).with(Named("l1", "errands", "#f59e0b"))
+        assertEquals("errands", Snapshot.parse(s.toJson().toString())?.labels?.get("l1")?.name)
+    }
+
     @Test fun aRepeatSaysHow() {
         val fresh = snapshot(task("r", "due" to due("2026-12-20"), "recurrence" to "every 2 weeks"), task("once", "due" to due("2026-12-20")), task("old", "due" to due("2026-12-20"), "recurrence" to "x"))
         // Kept in the cache; one from before rules were kept still repeats.

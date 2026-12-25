@@ -616,6 +616,8 @@ class TaskActivity : SheetActivity() {
     // ---- Sheets over the pane ---------------------------------------------------------------
 
     private fun closeSheet() {
+        // A field in the sheet takes its keyboard with it.
+        over.firstNotNullOfOrNull { it.findFocus() }?.let { getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0) }
         over.forEach { root.removeView(it) }
         over = emptyList()
     }
@@ -797,7 +799,7 @@ class TaskActivity : SheetActivity() {
         val t = task ?: return
         val labels = Store.snapshot(this)?.labels?.values?.sortedBy { it.name.lowercase() }.orEmpty()
         openSheet("Labels") { body ->
-            if (labels.isEmpty()) body.addView(text("No labels yet. Type @name in quick add to make one.", R.color.muted, 15f, 3).apply { setPadding(px(16f), px(4f), px(16f), px(16f)) })
+            newLabel(body, labels)
             for (l in labels) item(body, R.drawable.ic_tag, Palette.nearest(l.color), l.name, ticked = l.id in t.labels) {
                 val next = if (l.id in t.labels) t.labels - l.id else t.labels + l.id
                 change(JSONObject().put("labels", JSONArray(next))) { it.copy(labels = next) }
@@ -805,6 +807,84 @@ class TaskActivity : SheetActivity() {
                 labelSheet()
             }
         }
+    }
+
+    /** The line of the label sheet that makes a label and puts it on the task; ready to type in when there is none to pick. */
+    private fun newLabel(into: LinearLayout, labels: List<Named>) {
+        val field = EditText(this).apply {
+            typeface = mono
+            textSize = 16f
+            hint = getString(R.string.new_label)
+            setTextColor(getColor(R.color.text))
+            setHintTextColor(getColor(R.color.muted))
+            background = null
+            setPadding(0, 0, 0, 0)
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT
+            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        }
+        val done = glyph(R.drawable.ic_check, R.color.mauve, 12f).apply {
+            contentDescription = getString(R.string.new_label)
+            visibility = View.INVISIBLE
+            setBackgroundResource(ripple())
+        }
+        fun make() {
+            val name = field.text.toString().trim().removePrefix("@").trim()
+            if (name.isEmpty() || !field.isEnabled) return
+            labels.find { it.name.equals(name, ignoreCase = true) }?.let { return wear(it, true) }
+            val api = Prefs(this).api() ?: return
+            field.isEnabled = false
+            done.visibility = View.INVISIBLE
+            fun failed(words: String) = runOnUiThread {
+                toast(words)
+                field.isEnabled = true
+                done.visibility = View.VISIBLE
+            }
+            io.execute {
+                try {
+                    val o = api.post("/labels", JSONObject().put("name", name), UUID.randomUUID().toString()).let { it.optJSONObject("label") ?: it }
+                    val made = Named(o.str("id") ?: throw IOException("no id"), o.str("name") ?: name, o.str("color"))
+                    Store.addLabel(applicationContext, made)
+                    // Put on the task even if the sheet was closed meanwhile; opened again only if it was not.
+                    runOnUiThread { wear(made, field.isAttachedToWindow) }
+                } catch (e: ApiException) {
+                    failed(e.message ?: "HTTP ${e.status}")
+                } catch (e: IOException) {
+                    failed(getString(R.string.unreachable) + " The label was not made.")
+                }
+            }
+        }
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable) { done.visibility = if (s.isBlank()) View.INVISIBLE else View.VISIBLE }
+        })
+        field.setOnEditorActionListener { _, action, event ->
+            val enter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
+            if (action == EditorInfo.IME_ACTION_DONE || enter) { make(); true } else false
+        }
+        done.setOnClickListener { make() }
+        val r = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(16f), 0, px(4f), 0)
+        }
+        r.addView(glyph(R.drawable.ic_plus, R.color.subtext1), LinearLayout.LayoutParams(px(24f), px(24f)))
+        r.addView(field, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = px(16f) })
+        r.addView(done, LinearLayout.LayoutParams(px(48f), px(48f)))
+        into.addView(r, LinearLayout.LayoutParams(MATCH_PARENT, px(52f)))
+        if (labels.isEmpty()) field.postDelayed({
+            if (field.isAttachedToWindow && field.requestFocus()) getSystemService(InputMethodManager::class.java).showSoftInput(field, 0)
+        }, 100)
+    }
+
+    /** Puts [label] on the task, and with [open] shows the sheet again with it ticked. */
+    private fun wear(label: Named, open: Boolean) {
+        val t = task ?: return
+        if (label.id !in t.labels) {
+            val next = t.labels + label.id
+            change(JSONObject().put("labels", JSONArray(next))) { it.copy(labels = next) }
+        }
+        if (open && !isFinishing && !isDestroyed) labelSheet()
     }
 
     private fun reminderSheet() {
@@ -819,10 +899,10 @@ class TaskActivity : SheetActivity() {
                     api.post("/reminders", JSONObject().put("task_id", id).put("kind", "relative").put("offset_minutes", offset), key)
                     runOnUiThread { toast("Reminder added") }
                     Sync.runAsync(this)
-                } catch (e: IOException) {
-                    runOnUiThread { toast(getString(R.string.unreachable) + " The reminder was not added.") }
                 } catch (e: ApiException) {
                     runOnUiThread { toast(e.message ?: "HTTP ${e.status}") }
+                } catch (e: IOException) {
+                    runOnUiThread { toast(getString(R.string.unreachable) + " The reminder was not added.") }
                 }
             }
         }
@@ -878,10 +958,10 @@ class TaskActivity : SheetActivity() {
                     TodayWidget.redrawAll(this)
                     Sync.runAsync(this)
                     runOnUiThread { finish() }
-                } catch (e: IOException) {
-                    runOnUiThread { toast(getString(R.string.unreachable) + " The task was not deleted.") }
                 } catch (e: ApiException) {
                     runOnUiThread { toast(e.message ?: "HTTP ${e.status}") }
+                } catch (e: IOException) {
+                    runOnUiThread { toast(getString(R.string.unreachable) + " The task was not deleted.") }
                 }
             }
         }
@@ -1019,10 +1099,10 @@ class TaskActivity : SheetActivity() {
         io.execute {
             val result = try {
                 api.post("/tasks/${enc(id)}/comments", JSONObject().put("body", words), key)
-            } catch (e: IOException) {
-                getString(R.string.unreachable) + " The comment was not saved."
             } catch (e: ApiException) {
                 e.message ?: "HTTP ${e.status}"
+            } catch (e: IOException) {
+                getString(R.string.unreachable) + " The comment was not saved."
             }
             runOnUiThread {
                 comment.isEnabled = true

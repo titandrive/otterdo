@@ -58,6 +58,8 @@ object Store {
     /** Shows a change made here at once, ahead of the refresh that brings the server's word. */
     fun replaceTask(context: Context, task: Task) = synchronized(lock) { snapshot(context)?.let { save(context, it.replace(task)) } }
 
+    fun addLabel(context: Context, label: Named) = synchronized(lock) { snapshot(context)?.let { save(context, it.with(label)) } }
+
     fun removeTask(context: Context, id: String) = synchronized(lock) { snapshot(context)?.let { save(context, it.without(id)) } }
 
     /** The changes waiting to be sent, oldest first. */
