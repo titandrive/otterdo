@@ -31,7 +31,7 @@ class Prefs(context: Context) {
 
     val configured: Boolean get() = server.isNotEmpty() && p.contains("token")
 
-    /** The user's own Anthropic API key, for Ramble: kept as the token is, and sent to Anthropic alone. */
+    /** The user's own Anthropic API key, for Blather: kept as the token is, and sent to Anthropic alone. */
     var claudeKey: String?
         get() = p.getString("claudeKey", null)?.let { Sealed.open(it) }
         set(v) = p.edit().putString("claudeKey", v?.takeIf { it.isNotBlank() }?.let { Sealed.seal(it.trim()) }).apply()
@@ -161,10 +161,10 @@ class Prefs(context: Context) {
         get() = p.getString("addTo", null).orEmpty()
         set(v) = p.edit().putString("addTo", v).apply()
 
-    /** The same for Ramble, which can also go by the projects' notes, as it does until another is chosen. */
-    var rambleTo: String
-        get() = p.getString("rambleTo", null) ?: AddTo.SMART
-        set(v) = p.edit().putString("rambleTo", v).apply()
+    /** The same for Blather, which can also go by the projects' notes, as it does until another is chosen. */
+    var blatherTo: String
+        get() = p.getString("blatherTo", null) ?: AddTo.SMART
+        set(v) = p.edit().putString("blatherTo", v).apply()
 
     var addedTo: String
         get() = p.getString("addedTo", null).orEmpty()

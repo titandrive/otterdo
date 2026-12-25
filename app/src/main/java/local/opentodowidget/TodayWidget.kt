@@ -125,7 +125,7 @@ class TodayWidget : AppWidgetProvider() {
                 v.paint(context, R.id.refresh_busy, "setIndeterminateTintList", R.color.mauve)
                 v.tint(context, R.id.open, R.color.mauve)
                 v.tint(context, R.id.add, R.color.mauve)
-                v.tint(context, R.id.ramble, R.color.mauve)
+                v.tint(context, R.id.blather, R.color.mauve)
                 v.textColor(context, R.id.empty_text, R.color.subtext1)
                 for (line in listOf(R.id.done_title, R.id.done_low_title)) v.textColor(context, line, R.color.text)
                 for (line in listOf(R.id.done_note, R.id.done_low_note)) v.textColor(context, line, R.color.subtext1)
@@ -178,8 +178,8 @@ class TodayWidget : AppWidgetProvider() {
                     if (prefs.configured) PendingIntent.getActivity(context, 3, Intent(context, AddActivity::class.java), immutable) else settings,
                 )
                 v.setOnClickPendingIntent(
-                    R.id.ramble,
-                    if (prefs.configured) PendingIntent.getActivity(context, 6, Intent(context, RambleActivity::class.java), immutable) else settings,
+                    R.id.blather,
+                    if (prefs.configured) PendingIntent.getActivity(context, 6, Intent(context, BlatherActivity::class.java), immutable) else settings,
                 )
                 v.setOnClickPendingIntent(R.id.refresh, RowAction.refresh(context))
                 // Live updates refresh by themselves: no button for it.

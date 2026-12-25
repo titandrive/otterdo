@@ -832,7 +832,7 @@ class ModelTest {
     }
 
     @Test
-    fun aProjectsNoteIsKeptForRamble() {
+    fun aProjectsNoteIsKeptForBlather() {
         fun list(json: String) = org.json.JSONArray(json)
         val s = Snapshot.fromServer(
             0, list("[]"),
@@ -852,21 +852,21 @@ class ModelTest {
     }
 
     @Test
-    fun onlyWhatFollowsRambleIsReadOfANote() {
+    fun onlyWhatFollowsBlatherIsReadOfANote() {
         val old = "x".repeat(3_000)
-        assertEquals("Repairs and guests.", Notes.forRamble("Links and plans\n$old\n\nRamble: Repairs and **guests**.\n\n- [ ] sell the car"))
-        for (mark in listOf("ramble:", "RAMBLE :", "**Ramble:**", "**Ramble**:", "## Ramble:", "- Ramble:", "  ramble:")) {
-            assertEquals(mark, "Work things", Notes.forRamble("a\n\n$mark Work things\n\nb"))
+        assertEquals("Repairs and guests.", Notes.forBlather("Links and plans\n$old\n\nBlather: Repairs and **guests**.\n\n- [ ] sell the car"))
+        for (mark in listOf("blather:", "BLATHER :", "**Blather:**", "**Blather**:", "## Blather:", "- Blather:", "  blather:")) {
+            assertEquals(mark, "Work things", Notes.forBlather("a\n\n$mark Work things\n\nb"))
         }
         // On the lines below it, up to an empty line or a heading.
-        assertEquals("Work • Clients • Taxes", Notes.forRamble("Ramble:\r\n\r\nWork\r\n- Clients\r\n- Taxes\r\n\r\nother"))
-        assertEquals("Work", Notes.forRamble("Ramble: Work\n## Log\nother"))
-        assertEquals("One Two", Notes.forRamble("Ramble: One\nramble: Two\n\nthree"))
+        assertEquals("Work • Clients • Taxes", Notes.forBlather("Blather:\r\n\r\nWork\r\n- Clients\r\n- Taxes\r\n\r\nother"))
+        assertEquals("Work", Notes.forBlather("Blather: Work\n## Log\nother"))
+        assertEquals("One Two", Notes.forBlather("Blather: One\nblather: Two\n\nthree"))
         // Only at the start of a line; without it, or with nothing after it.
-        assertEquals("Notes on Ramble: how it works", Notes.forRamble("Notes on Ramble: how it works"))
-        assertEquals("Anything for my job.", Notes.forRamble("Anything for my job."))
-        assertEquals("", Notes.forRamble("My plans\n\nRamble:\n"))
-        assertEquals(2_000, Notes.forRamble("Ramble: $old").length)
+        assertEquals("Notes on Blather: how it works", Notes.forBlather("Notes on Blather: how it works"))
+        assertEquals("Anything for my job.", Notes.forBlather("Anything for my job."))
+        assertEquals("", Notes.forBlather("My plans\n\nBlather:\n"))
+        assertEquals(2_000, Notes.forBlather("Blather: $old").length)
     }
 
     @Test

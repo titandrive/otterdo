@@ -9,7 +9,7 @@
     <string name="refresh">Refresh</string>
     <string name="open_opentodo">Open OpenTodo</string>
     <string name="add_task">Add task</string>
-    <string name="ramble">Ramble into tasks</string>
+    <string name="blather">Blather into tasks</string>
     <string name="complete">Complete task</string>
     <string name="undo_complete">Undo</string>
     <string name="empty_today">Nothing on the list today</string>
@@ -50,7 +50,7 @@
     <string name="live_channel">Live updates</string>
     <string name="live_running">Listening for changes on your OpenTodo server</string>
     <string name="shortcut_add_long">Add a task to OpenTodo</string>
-    <string name="shortcut_ramble">Ramble</string>
+    <string name="shortcut_blather">Blather</string>
     <string name="task_name">Task name</string>
     <string name="task_description">Description</string>
     <string name="subtask_name">Sub-task name</string>

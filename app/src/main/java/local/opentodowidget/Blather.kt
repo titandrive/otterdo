@@ -48,13 +48,13 @@ import org.json.JSONObject
  * parser as quick add's, so what a tile marks is what will be set.
  * Added tasks go the way of quick add's: kept on the phone and sent by the refresh that follows.
  */
-class RambleActivity : SheetActivity() {
+class BlatherActivity : SheetActivity() {
     private enum class Step { LISTEN, THINK, NOTE }
 
     /** One task of the list. */
     private inner class Entry(var said: Said) {
         val key: String = UUID.randomUUID().toString()
-        val line = QuickLine(this@RambleActivity)
+        val line = QuickLine(this@BlatherActivity)
         var parsed: Parsed? = null
         lateinit var view: View
         /** Its sub-tasks: plain titles, not read as quick-add lines. */
@@ -154,7 +154,7 @@ class RambleActivity : SheetActivity() {
         super.onCreate(savedInstanceState)
         @Suppress("DEPRECATION")
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        sheet(R.layout.activity_ramble)
+        sheet(R.layout.activity_blather)
         root = findViewById(R.id.scrim)
         sheet = findViewById(R.id.sheet)
         title = findViewById(R.id.title)
@@ -186,17 +186,17 @@ class RambleActivity : SheetActivity() {
         }
         setting = LocalParser.setting(this, projects.values, labels)
         parser = try { LocalParser(this) } catch (e: Exception) {
-            Log.w("OpenTodoWidget", "ramble: no web view for the parser; the server reads the lines", e)
+            Log.w("OpenTodoWidget", "blather: no web view for the parser; the server reads the lines", e)
             null
         }
 
         val prefs = Prefs(this)
         home = if (savedInstanceState?.containsKey("home") == true) savedInstanceState.getString("home")?.takeIf { it in projects }
-            else AddTo.project(prefs.rambleTo, prefs.addedTo, projects.keys)
+            else AddTo.project(prefs.blatherTo, prefs.addedTo, projects.keys)
         words = savedInstanceState?.getString("words").orEmpty()
         when {
             !prefs.configured -> note(getString(R.string.not_set_up), "Open settings") { settings() }
-            prefs.claudeKey == null -> note("Ramble turns what you say into tasks with Claude. Add your Anthropic API key in the widget\u2019s settings first.", "Open settings") { settings() }
+            prefs.claudeKey == null -> note("Blather turns what you say into tasks with Claude. Add your Anthropic API key in the widget\u2019s settings first.", "Open settings") { settings() }
             savedInstanceState?.getString("list") != null -> restore(savedInstanceState)
             else -> begin()
         }
@@ -443,7 +443,7 @@ class RambleActivity : SheetActivity() {
     }
 
     private fun note(message: String, label: String, tap: () -> Unit) {
-        clear(Step.NOTE, "Ramble")
+        clear(Step.NOTE, "Blather")
         body.addView(text(message, R.color.subtext1, 15f, 12), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         foot("note") { button(label, true, tap) }
     }
@@ -452,7 +452,7 @@ class RambleActivity : SheetActivity() {
 
     private fun begin() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            note("Ramble needs the microphone to hear you.", "Allow the microphone") { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1) }
+            note("Blather needs the microphone to hear you.", "Allow the microphone") { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1) }
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
             return
         }
@@ -559,7 +559,7 @@ class RambleActivity : SheetActivity() {
     }
 
     /** The projects as Claude is told of them: without their notes, and so only for tasks they are named for, unless the setting is to go by those. */
-    private fun told(): List<Named> = projects.values.map { if (Prefs(this).rambleTo == AddTo.SMART) it else it.copy(note = "") }
+    private fun told(): List<Named> = projects.values.map { if (Prefs(this).blatherTo == AddTo.SMART) it else it.copy(note = "") }
 
     private fun said(o: JSONObject): Said? = Claude.said(o, LocalDate.now(), projects.values.map { it.name }, labels.map { it.name })
 
@@ -593,7 +593,7 @@ class RambleActivity : SheetActivity() {
             runOnUiThread {
                 flying--
                 if (asking == said) asking = null
-                Log.i("OpenTodoWidget", "ramble: ${if (tasks == null) "no answer (${(wrong as? ClaudeException)?.status ?: wrong?.javaClass?.simpleName})" else "${list.size} to ${tasks.size} tasks, ${tasks.sumOf { it.subs.size }} sub-tasks"} after ${SystemClock.elapsedRealtime() - from} ms")
+                Log.i("OpenTodoWidget", "blather: ${if (tasks == null) "no answer (${(wrong as? ClaudeException)?.status ?: wrong?.javaClass?.simpleName})" else "${list.size} to ${tasks.size} tasks, ${tasks.sumOf { it.subs.size }} sub-tasks"} after ${SystemClock.elapsedRealtime() - from} ms")
                 if (isFinishing || isDestroyed || r != round) return@runOnUiThread
                 val problem = (wrong as? ClaudeException)?.message ?: "Can\u2019t reach Claude right now."
                 if (tasks != null && n >= answered) {

@@ -502,7 +502,7 @@ class SettingsActivity : ComponentActivity() {
                         prefs.addTo = it
                     }
 
-                    RambleCard(boxes)
+                    BlatherCard(boxes)
 
                     SectionCard("Dates", R.drawable.ic_cal) {
                         val days = listOf(1, 2, 3, 4, 5, 6, 7)
@@ -526,20 +526,20 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
-    /** Ramble's card: the Anthropic key, checked before it is kept, and where its tasks go. */
+    /** Blather's card: the Anthropic key, checked before it is kept, and where its tasks go. */
     @Composable
-    private fun RambleCard(projects: List<Named>) {
-        var to by remember { mutableStateOf(prefs.rambleTo) }
+    private fun BlatherCard(projects: List<Named>) {
+        var to by remember { mutableStateOf(prefs.blatherTo) }
         var saved by remember { mutableStateOf(prefs.claudeKey != null) }
         var key by remember { mutableStateOf("") }
         var checking by remember { mutableStateOf(false) }
         var problem by remember { mutableStateOf<String?>(null) }
-        SectionCard("Ramble", R.drawable.ic_ramble) {
+        SectionCard("Blather", R.drawable.ic_blather) {
             if (saved) {
-                SettingLabel("Claude is set up", "The microphone on the widget turns what you say into tasks. The words and your project and label names go to Anthropic" + if (to == AddTo.SMART) ", and so do your project notes: what follows \u201cRamble:\u201d in a note, or the start of a note without it" else "")
+                SettingLabel("Claude is set up", "The microphone on the widget turns what you say into tasks. The words and your project and label names go to Anthropic" + if (to == AddTo.SMART) ", and so do your project notes: what follows \u201cBlather:\u201d in a note, or the start of a note without it" else "")
                 LocationRow(to, projects, smart = true) {
                     to = it
-                    prefs.rambleTo = it
+                    prefs.blatherTo = it
                 }
                 QuietButton("Remove API key") {
                     prefs.claudeKey = null

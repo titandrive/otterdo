@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Long press on the app's icon: quick add and Ramble, which a launcher can also pin as icons of their own or start with a gesture. -->
+<!-- Long press on the app's icon: quick add and Blather, which a launcher can also pin as icons of their own or start with a gesture. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:enabled="true"
@@ -14,13 +14,13 @@
     </shortcut>
     <shortcut
         android:enabled="true"
-        android:icon="@mipmap/ic_shortcut_ramble"
-        android:shortcutId="ramble"
-        android:shortcutLongLabel="@string/ramble"
-        android:shortcutShortLabel="@string/shortcut_ramble">
+        android:icon="@mipmap/ic_shortcut_blather"
+        android:shortcutId="blather"
+        android:shortcutLongLabel="@string/blather"
+        android:shortcutShortLabel="@string/shortcut_blather">
         <intent
-            android:action="local.opentodowidget.RAMBLE"
-            android:targetClass="local.opentodowidget.RambleActivity"
+            android:action="local.opentodowidget.BLATHER"
+            android:targetClass="local.opentodowidget.BlatherActivity"
             android:targetPackage="local.opentodowidget" />
     </shortcut>
 </shortcuts>

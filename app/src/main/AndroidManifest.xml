@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- The widget talks to your OpenTodo server; Ramble, once given a key, also to Anthropic. -->
+    <!-- The widget talks to your OpenTodo server; Blather, once given a key, also to Anthropic. -->
     <!-- The click for a tap on the widget. -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -12,7 +12,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Ramble listens while its pane is open, and only then. -->
+    <!-- Blather listens while its pane is open, and only then. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Reminders fire on the minute. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
@@ -52,7 +52,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
-            <!-- A long press on the app's icon offers quick add and Ramble. -->
+            <!-- A long press on the app's icon offers quick add and Blather. -->
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
@@ -78,7 +78,7 @@
         </activity>
         <!-- Talk, and Claude makes tasks of it. Folding or turning the phone must not cut the listening short. -->
         <activity
-            android:name=".RambleActivity"
+            android:name=".BlatherActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|density"
             android:excludeFromRecents="true"
             android:exported="false"
