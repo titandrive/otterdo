@@ -1,6 +1,9 @@
 package io.github.titandrive.otterdo
 
 import android.app.DatePickerDialog
+import java.time.temporal.TemporalAdjusters
+import java.time.DayOfWeek
+import android.app.TimePickerDialog
 import android.content.Context
 import android.net.ConnectivityManager
 import android.content.res.ColorStateList
@@ -47,7 +50,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
-import java.util.Calendar
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -102,6 +104,17 @@ object QuickText {
         }
         return if (time == null) day else day + " " + DateTimeFormatter.ofPattern(if (clock24) "HH:mm" else "h:mm a", Locale.ENGLISH).format(time)
     }
+
+    /** A day in words the parser reads as that day; the year where another could be meant. */
+    fun dayWords(date: LocalDate, today: LocalDate): String = when (date) {
+        today -> "today"
+        today.plusDays(1) -> "tomorrow"
+        else -> DateTimeFormatter.ofPattern(if (date.year == today.year && date > today) "d MMM" else "d MMM yyyy", Locale.ENGLISH).format(date)
+    }
+
+    /** [day] and [time] as the line says them, null for neither. */
+    fun dueWords(day: String?, time: LocalTime?, clock24: Boolean): String? =
+        listOfNotNull(day, time?.let { DateTimeFormatter.ofPattern(if (clock24) "HH:mm" else "h:mm a", Locale.ENGLISH).format(it) }).joinToString(" ").ifEmpty { null }
 
     /** Overdue red, today green, tomorrow peach, the week ahead mauve, later plain. */
     fun dueTone(date: LocalDate, today: LocalDate): Int = when (ChronoUnit.DAYS.between(today, date)) {
@@ -414,7 +427,7 @@ class LocalParser(context: Context) {
                 .put("projects", names(projects))
                 .put("labels", names(labels))
                 .put("dayMonthOrder", DateFormat.getDateFormatOrder(context).let { order -> if (order.indexOf('d') < order.indexOf('M')) "DM" else "MD" })
-                .put("weekStart", Calendar.getInstance().firstDayOfWeek - 1)
+                .put("weekStart", Prefs(context).weekStart % 7)
         }
     }
 }
@@ -560,6 +573,7 @@ class AddActivity : SheetActivity() {
     private lateinit var line: QuickLine
     private lateinit var description: EditText
     private lateinit var chips: LinearLayout
+    private lateinit var scroll: View
     private lateinit var send: View
     private lateinit var status: TextView
     private lateinit var font: Typeface
@@ -601,6 +615,9 @@ class AddActivity : SheetActivity() {
         line = findViewById(R.id.line)
         description = findViewById(R.id.description)
         chips = findViewById(R.id.chips)
+        scroll = findViewById(R.id.scroll)
+        // How wide the row is decides how much of the project's name fits.
+        scroll.addOnLayoutChangeListener { v, l, _, r, _, oldL, _, oldR, _ -> if (r - l != oldR - oldL) v.post { if (!isFinishing) drawChips() } }
         send = findViewById(R.id.send)
         status = findViewById(R.id.status)
         font = resources.getFont(R.font.jetbrains_mono)
@@ -786,29 +803,28 @@ class AddActivity : SheetActivity() {
             current()?.token("project")?.let { write("project", null) }
             start("#")
         }
-        if (project != null) chip(R.drawable.ic_hash, Palette.nearest(project.color), project.name, R.color.text, 4.5f, tap = pick)
-        else chip(R.drawable.ic_inbox, R.color.muted, getString(R.string.inbox), R.color.text, 2.5f, tap = pick)
-
         val today = LocalDate.now()
         val due = f?.optJSONObject("due")
         val date = due?.str("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        when {
-            date != null -> {
-                val time = due.str("time")?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
-                val tone = QuickText.dueTone(date, today)
-                chip(R.drawable.ic_cal, tone, QuickText.dueLabel(date, time, today, DateFormat.is24HourFormat(this)), tone, hold = { setToday() }) { dateMenu() }
-            }
-            // Without one the task has no due date.
-            else -> chip(R.drawable.ic_cal, R.color.muted, "Date", R.color.muted, hold = { setToday() }) { dateMenu() }
-        }
-
+        val rule = f?.str("recurrence")
         val names = f?.optJSONArray("labels")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.str("name") } }.orEmpty()
-        chip(R.drawable.ic_tag, R.color.text, when (names.size) { 0 -> "Labels"; 1 -> names[0]; else -> "${names.size} labels" }, R.color.text) { start("@") }
-
-        chip(R.drawable.ic_alarm, R.color.text, QuickText.reminderLabel(f?.optJSONArray("reminders")) ?: "Reminders", R.color.text, 2.5f) { reminderMenu() }
-
+        val reminder = QuickText.reminderLabel(f?.optJSONArray("reminders"))
         val priority = f?.optInt("priority", 4) ?: 4
-        if (priority in 1..3) chip(R.drawable.ic_flag, Palette.priority(priority), "P$priority", Palette.priority(priority)) { priorityMenu() }
+
+        // Only the project has its name on it, as long as leaves room for the rest; those are icons, in colour once the line sets them.
+        val icons = if (priority in 1..3) 5 else 4
+        val room = scroll.width - icons * dp(48f) - dp(46f)
+        if (project != null) chip(R.drawable.ic_hash, Palette.nearest(project.color), project.name, true, 4.5f, room, tap = pick)
+        else chip(R.drawable.ic_inbox, R.color.muted, getString(R.string.inbox), true, 2.5f, room, tap = pick)
+
+        val time = due?.str("time")?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+        val tone = if (date == null) R.color.subtext1 else QuickText.dueTone(date, today).let { if (it == R.color.text) R.color.mauve else it }
+        chip(R.drawable.ic_cal, tone, if (date == null) "Date" else QuickText.dueLabel(date, time, today, DateFormat.is24HourFormat(this)), hold = { setToday() }) { dateMenu() }
+        fun set(on: Boolean) = if (on) R.color.mauve else R.color.subtext1
+        chip(R.drawable.ic_repeat, set(rule != null), rule?.let { Repeat.words(it) } ?: "Repeat", inset = 1.5f) { repeatMenu(rule, date ?: today) }
+        chip(R.drawable.ic_tag, set(names.isNotEmpty()), if (names.isEmpty()) "Labels" else names.joinToString(), inset = 1.5f) { start("@") }
+        chip(R.drawable.ic_alarm, set(reminder != null), reminder ?: "Reminders", inset = 2.5f) { reminderMenu() }
+        if (priority in 1..3) chip(R.drawable.ic_flag, Palette.priority(priority), "P$priority") { priorityMenu() }
     }
 
     private fun icon(icon: Int, tint: Int, inset: Float): ImageView = ImageView(this).apply {
@@ -827,11 +843,13 @@ class AddActivity : SheetActivity() {
         ellipsize = TextUtils.TruncateAt.END
     }
 
-    private fun chip(icon: Int, tint: Int, text: String, color: Int, inset: Float = 0f, hold: (() -> Unit)? = null, tap: () -> Unit) {
+    /** A chip that says [text]: on it when [worded], in at most [room], else to a screen reader alone. */
+    private fun chip(icon: Int, tint: Int, text: String, worded: Boolean = false, inset: Float = 0f, room: Int = 0, hold: (() -> Unit)? = null, tap: () -> Unit) {
         val v = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundResource(R.drawable.chip_bg)
+            contentDescription = text
             setPadding(dp(8f), 0, dp(8f), 0)
             setOnClickListener { tap() }
             if (hold != null) {
@@ -847,7 +865,7 @@ class AddActivity : SheetActivity() {
             }
         }
         v.addView(icon(icon, tint, inset), LinearLayout.LayoutParams(dp(24f), dp(24f)))
-        v.addView(words(text, color, 14f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(6f) })
+        if (worded) v.addView(words(text, R.color.text, 14f).apply { maxWidth = room.coerceAtLeast(dp(48f)) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(6f) })
         chips.addView(v, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT).apply { if (chips.childCount > 0) marginStart = dp(8f) })
     }
 
@@ -934,32 +952,84 @@ class AddActivity : SheetActivity() {
     /** How far the bottom of the screen's free part is below [y], a height inside the pane. */
     private fun above(y: Int): Int = root.height - root.paddingBottom - (sheet.top + y)
 
-    /** A long press on the date: today, at the time the line has, if any. */
-    private fun setToday() {
-        val time = current()?.fields?.optJSONObject("due")?.str("time")
-        write("due", if (time == null) "today" else "today $time")
+    /** A long press on the date: today. */
+    private fun setToday() = setDay("today")
+
+    private fun due() = current()?.fields?.optJSONObject("due")
+
+    private fun dueTime(): LocalTime? = due()?.str("time")?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+
+    /** Makes the line say the day [words], at the time it has, if any. */
+    private fun setDay(words: String) = write("due", QuickText.dueWords(words, dueTime(), DateFormat.is24HourFormat(this)))
+
+    /** Makes the line say [time], or none, on the day it names; a day that only follows from a time or a repeat is not written out. */
+    private fun setTime(time: LocalTime?) {
+        val day = due()?.str("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val named = current()?.let { p -> p.tokens("due").any { !TitleEdit.clock(p.line.substring(it.start, it.end)) } } == true
+        write("due", QuickText.dueWords(if (named && day != null) QuickText.dayWords(day, LocalDate.now()) else null, time, DateFormat.is24HourFormat(this)))
+    }
+
+    private fun pickDay(from: LocalDate, done: (LocalDate) -> Unit) {
+        closeMenu()
+        DatePickerDialog(this, dialogTheme(), { _, y, m, d -> done(LocalDate.of(y, m + 1, d)) }, from.year, from.monthValue - 1, from.dayOfMonth).show()
     }
 
     private fun dateMenu() {
         val today = LocalDate.now()
+        val prefs = Prefs(this)
+        val time = dueTime()
         fun day(d: LocalDate) = d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
+        // As in a task's own date pane: the next such day.
+        fun next(d: Int) = today.with(TemporalAdjusters.next(DayOfWeek.of(d)))
+        fun choice(icon: Int, tint: Int, name: String, d: LocalDate) = Item(icon, tint, "$name · ${day(d)}") { setDay(QuickText.dayWords(d, today)) }
+        open(
+            list(
+                listOfNotNull(
+                    choice(R.drawable.ic_cal, R.color.green, "Today", today),
+                    choice(R.drawable.ic_cal, R.color.peach, "Tomorrow", today.plusDays(1)),
+                    choice(R.drawable.ic_cal, R.color.mauve, "Next week", next(prefs.weekStart)),
+                    choice(R.drawable.ic_couch, R.color.mauve, "Weekend", next(prefs.weekend)),
+                    Item(R.drawable.ic_cal, R.color.text, "Pick a date…") {
+                        pickDay(due()?.str("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: today) { setDay(QuickText.dayWords(it, today)) }
+                    },
+                    Item(R.drawable.ic_clock, R.color.text, "Pick a time…") {
+                        closeMenu()
+                        val from = time ?: LocalTime.now().plusHours(1).withMinute(0)
+                        TimePickerDialog(this, dialogTheme(), { _, h, m -> setTime(LocalTime.of(h, m)) }, from.hour, from.minute, DateFormat.is24HourFormat(this)).show()
+                    },
+                    if (time == null) null else Item(R.drawable.ic_none, R.color.muted, "No time") { setTime(null) },
+                    Item(R.drawable.ic_none, R.color.muted, "No date") { write("due", null) },
+                ),
+                null, false,
+            ),
+            beside(),
+        )
+    }
+
+    private fun deadlineMenu() {
+        val today = LocalDate.now()
+        val now = current()?.fields?.str("deadline")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         open(
             list(
                 listOf(
-                    Item(R.drawable.ic_cal, R.color.green, "Today · ${day(today)}") { write("due", "today") },
-                    Item(R.drawable.ic_cal, R.color.peach, "Tomorrow · ${day(today.plusDays(1))}") { write("due", "tomorrow") },
-                    Item(R.drawable.ic_cal, R.color.mauve, "Next week") { write("due", "next week") },
-                    Item(R.drawable.ic_none, R.color.muted, "No date") {
-                        write("due", null)
-                    },
-                    Item(R.drawable.ic_cal, R.color.text, "Pick a date…") {
-                        closeMenu()
-                        DatePickerDialog(this, { _, y, m, d ->
-                            val picked = LocalDate.of(y, m + 1, d)
-                            write("due", DateTimeFormatter.ofPattern(if (picked.year == today.year) "d MMM" else "d MMM yyyy", Locale.ENGLISH).format(picked))
-                        }, today.year, today.monthValue - 1, today.dayOfMonth).show()
-                    },
+                    Item(R.drawable.ic_hourglass, R.color.subtext1, "Pick a day…") { pickDay(now ?: today) { write("deadline", "deadline " + QuickText.dayWords(it, today)) } },
+                    Item(R.drawable.ic_none, R.color.muted, "No deadline") { write("deadline", null) },
                 ),
+                null, false,
+            ),
+            beside(),
+        )
+    }
+
+    /** How the task repeats, [now] being what the line says; the day and time the line has stay. */
+    private fun repeatMenu(now: String?, due: LocalDate) {
+        val rules = listOfNotNull(now?.takeIf { it !in Repeat.CHOICES }) + Repeat.CHOICES
+        open(
+            list(
+                rules.map { rule ->
+                    val text = listOfNotNull(Repeat.words(rule), Repeat.on(rule, due)).joinToString(" · ")
+                    Item(R.drawable.ic_repeat, if (rule == now) R.color.mauve else R.color.text, text, 2f) { write("recurrence", rule) }
+                } + Item(R.drawable.ic_none, R.color.muted, "No repeat") { write("recurrence", null) },
                 null, false,
             ),
             beside(),
@@ -975,6 +1045,7 @@ class AddActivity : SheetActivity() {
                     item("10 minutes before", "remind me 10 min before"),
                     item("30 minutes before", "remind me 30 min before"),
                     item("1 hour before", "remind me 1 hour before"),
+                    item("1 day before", "remind me 1 day before"),
                     item("No reminder", null),
                 ),
                 null, false,
@@ -1000,7 +1071,7 @@ class AddActivity : SheetActivity() {
         open(
             list(
                 listOf(
-                    Item(R.drawable.ic_hourglass, R.color.subtext1, "Deadline") { start("deadline ") },
+                    Item(R.drawable.ic_hourglass, R.color.subtext1, "Deadline") { deadlineMenu() },
                     Item(R.drawable.ic_flag_outline, R.color.subtext1, "Priority") { priorityMenu() },
                 ),
                 null, true,

@@ -161,6 +161,12 @@ abstract class SheetActivity : Activity() {
 
     protected fun px(dp: Float): Int = (dp * resources.displayMetrics.density).roundToInt()
 
+    /** For the system's own clock and calendar: dark when the phone is. */
+    protected fun dialogTheme(): Int {
+        val night = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        return if (night) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
+    }
+
     protected fun text(text: CharSequence, color: Int, sp: Float, lines: Int = 1): TextView = TextView(this).apply {
         this.text = text
         setTextColor(getColor(color))

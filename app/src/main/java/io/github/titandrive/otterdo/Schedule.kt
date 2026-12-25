@@ -36,7 +36,6 @@ import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
-import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -358,9 +357,7 @@ class ScheduleActivity : SheetActivity() {
 
     private fun pickTime() {
         val from = time ?: LocalTime.now().plusHours(1).withMinute(0)
-        // The system's own clock, dark when the phone is.
-        val night = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
-        TimePickerDialog(this, if (night) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert, { _, h, m ->
+        TimePickerDialog(this, dialogTheme(), { _, h, m ->
             time = LocalTime.of(h, m)
             // A time is a time on a day.
             if (date == null) date = today
@@ -447,7 +444,7 @@ class ScheduleActivity : SheetActivity() {
             .put("languages", JSONArray((0 until resources.configuration.locales.size()).map { resources.configuration.locales[it].toLanguageTag() } + "en"))
             .put("projects", JSONArray()).put("labels", JSONArray())
             .put("dayMonthOrder", DateFormat.getDateFormatOrder(this).let { order -> if (order.indexOf('d') < order.indexOf('M')) "DM" else "MD" })
-            .put("weekStart", Calendar.getInstance().firstDayOfWeek - 1)
+            .put("weekStart", Prefs(this).weekStart % 7)
             .put("today", today.toString()).put("now", "%02d:%02d".format(LocalTime.now().hour, LocalTime.now().minute))
         val mine = ++asked
         p.read(QuickText.sent(words).text, setting) { answer ->

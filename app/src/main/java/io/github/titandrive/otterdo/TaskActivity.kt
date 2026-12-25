@@ -843,7 +843,7 @@ class TaskActivity : SheetActivity() {
     private fun pickDeadline() {
         closeSheet()
         val from = task?.deadline?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
-        DatePickerDialog(this, { _, y, m, d -> setDeadline(LocalDate.of(y, m + 1, d)) }, from.year, from.monthValue - 1, from.dayOfMonth).show()
+        DatePickerDialog(this, dialogTheme(), { _, y, m, d -> setDeadline(LocalDate.of(y, m + 1, d)) }, from.year, from.monthValue - 1, from.dayOfMonth).show()
     }
 
     private fun deadlineSheet() = openSheet("Deadline") { body ->

@@ -16,6 +16,9 @@ object TitleEdit {
     private val KINDS = setOf("due", "recurrence", "deadline", "priority", "project", "label")
     private val CLOCK = Regex("(?:at |@ ?)?(?:\\d{1,2}(?:[:.h]\\d{2})?|\\d{3,4}) ?(?:[ap]m?)?|(?:at )?(?:noon|midnight)", RegexOption.IGNORE_CASE)
 
+    /** [words] are a time of day and nothing else. */
+    fun clock(words: String): Boolean = CLOCK.matches(words.trim())
+
     /** The tokens of [p] that change the task: those of a kind a title can set, and of labels (neighbours are one token) only the ones there are. */
     fun tokens(p: Parsed, labels: Collection<Named>): List<Token> {
         val names = labels.mapTo(HashSet()) { QuickText.norm(it.name) }

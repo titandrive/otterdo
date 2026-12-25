@@ -31,6 +31,19 @@ class ModelTest {
 
     private fun ids(s: Snapshot, me: String? = null, hidden: Set<String> = emptySet()) = s.today(today, noon, zone, me, hidden).map { it.id }
 
+    @Test fun aPickedDayAndTimeInWords() {
+        val at = LocalTime.of(21, 0)
+        assertEquals(
+            listOf("today", "tomorrow", "29 Dec", "19 Dec 2026", "1 Jan 2027"),
+            listOf("2026-12-20", "2026-12-21", "2026-12-29", "2026-12-19", "2027-01-01").map { QuickText.dayWords(LocalDate.parse(it), today) },
+        )
+        assertEquals("tomorrow 9:00 PM", QuickText.dueWords("tomorrow", at, false))
+        assertEquals("21:00", QuickText.dueWords(null, at, true))
+        assertEquals("today", QuickText.dueWords("today", null, false))
+        assertEquals(null, QuickText.dueWords(null, null, false))
+        assertEquals(listOf(true, true, true, false, false), listOf("9pm", "9:00 PM", "21:00", "tomorrow 9pm", "29 Dec").map { TitleEdit.clock(it) })
+    }
+
     @Test fun aRepeatSaysHow() {
         val fresh = snapshot(task("r", "due" to due("2026-12-20"), "recurrence" to "every 2 weeks"), task("once", "due" to due("2026-12-20")), task("old", "due" to due("2026-12-20"), "recurrence" to "x"))
         // Kept in the cache; one from before rules were kept still repeats.
