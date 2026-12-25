@@ -1,9 +1,7 @@
 package io.github.titandrive.otterdo
 
-import android.app.DatePickerDialog
 import java.time.temporal.TemporalAdjusters
 import java.time.DayOfWeek
-import android.app.TimePickerDialog
 import android.content.Context
 import android.net.ConnectivityManager
 import android.content.res.ColorStateList
@@ -561,7 +559,7 @@ class QuickLine(context: Context, attrs: AttributeSet? = null) : EditText(contex
  * always says what will be saved. The pane stays open after a task is added, ready for the next. A task typed while the
  * server cannot be reached is kept ([Add], [Store.addAdd]) and sent by the next refresh.
  */
-class AddActivity : SheetActivity() {
+class AddActivity : PickerActivity() {
     private class Item(val icon: Int, val tint: Int, val text: String, val inset: Float = 0f, val pick: () -> Unit)
 
     private val io = Executors.newSingleThreadExecutor()
@@ -962,22 +960,27 @@ class AddActivity : SheetActivity() {
     /** Makes the line say the day [words], at the time it has, if any. */
     private fun setDay(words: String) = write("due", QuickText.dueWords(words, dueTime(), DateFormat.is24HourFormat(this)))
 
-    /** Makes the line say [time], or none, on the day it names; a day that only follows from a time or a repeat is not written out. */
-    private fun setTime(time: LocalTime?) {
-        val day = due()?.str("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        val named = current()?.let { p -> p.tokens("due").any { !TitleEdit.clock(p.line.substring(it.start, it.end)) } } == true
-        write("due", QuickText.dueWords(if (named && day != null) QuickText.dayWords(day, LocalDate.now()) else null, time, DateFormat.is24HourFormat(this)))
+    /** Asks for a day and a time on one card. A day that only follows from the repeat is not written out unless another is picked. */
+    private fun pickWhen() {
+        closeMenu()
+        val today = LocalDate.now()
+        val was = due()?.str("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        pickWhen(was ?: today, dueTime()) { day, time ->
+            val p = current()
+            val named = p?.tokens("due")?.any { !TitleEdit.clock(p.line.substring(it.start, it.end)) } == true
+            val follows = !named && day == was && p?.fields?.str("recurrence") != null
+            write("due", QuickText.dueWords(if (follows) null else QuickText.dayWords(day, today), time, DateFormat.is24HourFormat(this)))
+        }
     }
 
     private fun pickDay(from: LocalDate, done: (LocalDate) -> Unit) {
         closeMenu()
-        DatePickerDialog(this, dialogTheme(), { _, y, m, d -> done(LocalDate.of(y, m + 1, d)) }, from.year, from.monthValue - 1, from.dayOfMonth).show()
+        pickDate(from, done)
     }
 
     private fun dateMenu() {
         val today = LocalDate.now()
         val prefs = Prefs(this)
-        val time = dueTime()
         fun day(d: LocalDate) = d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
         // As in a task's own date pane: the next such day.
         fun next(d: Int) = today.with(TemporalAdjusters.next(DayOfWeek.of(d)))
@@ -989,16 +992,8 @@ class AddActivity : SheetActivity() {
                     choice(R.drawable.ic_cal, R.color.peach, "Tomorrow", today.plusDays(1)),
                     choice(R.drawable.ic_cal, R.color.mauve, "Next week", next(prefs.weekStart)),
                     choice(R.drawable.ic_couch, R.color.mauve, "Weekend", next(prefs.weekend)),
-                    Item(R.drawable.ic_cal, R.color.text, "Pick a date…") {
-                        pickDay(due()?.str("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: today) { setDay(QuickText.dayWords(it, today)) }
-                    },
-                    Item(R.drawable.ic_clock, R.color.text, "Pick a time…") {
-                        closeMenu()
-                        val from = time ?: LocalTime.now().plusHours(1).withMinute(0)
-                        TimePickerDialog(this, dialogTheme(), { _, h, m -> setTime(LocalTime.of(h, m)) }, from.hour, from.minute, DateFormat.is24HourFormat(this)).show()
-                    },
-                    if (time == null) null else Item(R.drawable.ic_none, R.color.muted, "No time") { setTime(null) },
-                    Item(R.drawable.ic_none, R.color.muted, "No date") { write("due", null) },
+                    Item(R.drawable.ic_clock, R.color.text, "Choose Date/Time") { pickWhen() },
+                    if (due()?.str("date") == null) null else Item(R.drawable.ic_none, R.color.muted, "No date") { write("due", null) },
                 ),
                 null, false,
             ),

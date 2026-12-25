@@ -58,6 +58,7 @@
     <string name="comment_send">Send comment</string>
     <string name="add_subtask">+ Add sub-task</string>
     <string name="edit_task">Edit task</string>
+    <string name="no_time">No time</string>
     <string name="new_label">New label</string>
     <string name="edit_buttons">Edit buttons</string>
     <string name="save">Save</string>

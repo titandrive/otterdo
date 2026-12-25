@@ -1,7 +1,6 @@
 package io.github.titandrive.otterdo
 
 import android.annotation.SuppressLint
-import android.app.TimePickerDialog
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -51,7 +50,7 @@ import org.json.JSONObject
  * repeat are saved by Save. Opened by Schedule on a reminder's notification, which it takes away
  * once the date is saved, and by the date line of a task's pane.
  */
-class ScheduleActivity : SheetActivity() {
+class ScheduleActivity : PickerActivity() {
     private val zone: ZoneId = ZoneId.systemDefault()
     private val today: LocalDate = LocalDate.now()
     private lateinit var id: String
@@ -357,12 +356,12 @@ class ScheduleActivity : SheetActivity() {
 
     private fun pickTime() {
         val from = time ?: LocalTime.now().plusHours(1).withMinute(0)
-        TimePickerDialog(this, dialogTheme(), { _, h, m ->
-            time = LocalTime.of(h, m)
+        pickClock(from) {
+            time = it
             // A time is a time on a day.
             if (date == null) date = today
             show()
-        }, from.hour, from.minute, DateFormat.is24HourFormat(this)).show()
+        }
     }
 
     /** The rule as it stands, chosen here or the task's own: empty for no repeat, null for one that is not known. */
@@ -535,7 +534,7 @@ class MonthView(context: Context, private val month: YearMonth, from: LocalDate,
             val chosen = day == selected
             if (chosen) {
                 paint.color = context.getColor(R.color.accent_fill)
-                canvas.drawCircle(x, y, 20f * density, paint)
+                canvas.drawCircle(x, y, minOf(20f * density, cell / 2f), paint)
             }
             paint.color = context.getColor(if (chosen) R.color.on_accent else if (day == today) R.color.mauve else R.color.text)
             canvas.drawText(day.dayOfMonth.toString(), x, y - rise, paint)

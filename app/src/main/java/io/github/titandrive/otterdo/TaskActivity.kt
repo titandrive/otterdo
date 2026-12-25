@@ -1,7 +1,5 @@
 package io.github.titandrive.otterdo
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -55,7 +53,7 @@ import org.json.JSONObject
  * cannot be sent is kept ([Edit]) and goes with the next refresh. The description, the comments
  * and deleting need the server.
  */
-class TaskActivity : SheetActivity() {
+class TaskActivity : PickerActivity() {
     private val io = Executors.newSingleThreadExecutor()
     private lateinit var root: FrameLayout
     private lateinit var sheet: LinearLayout
@@ -923,7 +921,7 @@ class TaskActivity : SheetActivity() {
     private fun pickDeadline() {
         closeSheet()
         val from = task?.deadline?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
-        DatePickerDialog(this, dialogTheme(), { _, y, m, d -> setDeadline(LocalDate.of(y, m + 1, d)) }, from.year, from.monthValue - 1, from.dayOfMonth).show()
+        pickDate(from) { setDeadline(it) }
     }
 
     private fun deadlineSheet() = openSheet("Deadline") { body ->
