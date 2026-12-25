@@ -1,4 +1,4 @@
-The otter*.xml files in app/src/main/res/drawable are from Fluent Emoji (https://github.com/microsoft/fluentui-emoji).
+The otter*.xml files and the otter in the ic_launcher_*.xml files in app/src/main/res/drawable are from Fluent Emoji (https://github.com/microsoft/fluentui-emoji).
 
     MIT License
 
