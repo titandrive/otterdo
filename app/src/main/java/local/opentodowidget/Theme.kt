@@ -244,7 +244,7 @@ object Arsc {
  * for dark ([pair]). From Android 12, where both are possible.
  */
 object Theme {
-    private const val TAG = "OpenTodoWidget"
+    private const val TAG = "Otterdo"
 
     val supported get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">OpenTodo Widget</string>
-    <string name="widget_label">OpenTodo Today</string>
+    <string name="app_name">Otterdo</string>
+    <string name="widget_label">Otterdo</string>
     <string name="widget_description">Today\'s tasks from your OpenTodo server</string>
     <string name="today">Today</string>
     <string name="overdue">Overdue</string>
@@ -30,7 +30,7 @@
     <string name="inbox">Inbox</string>
     <string name="habit">Habit</string>
 
-    <string name="settings_title">OpenTodo Widget</string>
+    <string name="settings_title">Otterdo</string>
     <string name="server_label">Server address</string>
     <string name="server_hint">https://todo.example.com</string>
     <string name="token_label">API token</string>

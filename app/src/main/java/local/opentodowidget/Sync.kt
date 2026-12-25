@@ -55,7 +55,7 @@ object Sync {
                     val since = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
                     prefs.lastFinished = AllDone.newest(api.list("tasks?completed_after=$since", "tasks"), since, prefs.userId)
                 } catch (e: ApiException) {
-                    android.util.Log.i("OpenTodoWidget", "finished today: HTTP ${e.status}")
+                    android.util.Log.i("Otterdo", "finished today: HTTP ${e.status}")
                 }
                 Store.save(app, snapshot)
                 prefs.lastSync = snapshot.fetchedAt

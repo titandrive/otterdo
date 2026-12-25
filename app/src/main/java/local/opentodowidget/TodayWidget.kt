@@ -111,7 +111,7 @@ class TodayWidget : AppWidgetProvider() {
                 // Fully transparent is no background at all, whatever the launcher makes of a clear one.
                 v.setViewVisibility(R.id.background, if (alpha == 0) View.INVISIBLE else View.VISIBLE)
                 val back = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Theme.both(context, R.color.base) else null
-                android.util.Log.i("OpenTodoWidget", "widget: background %d%%, light %08x, dark %08x".format(prefs.opacity, back?.first ?: 0, back?.second ?: 0))
+                android.util.Log.i("Otterdo", "widget: background %d%%, light %08x, dark %08x".format(prefs.opacity, back?.first ?: 0, back?.second ?: 0))
                 if (back != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     fun faded(c: Int) = android.content.res.ColorStateList.valueOf((c and 0x00ffffff) or (alpha shl 24))
                     v.setInt(R.id.background, "setImageAlpha", 255)

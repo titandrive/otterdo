@@ -218,7 +218,7 @@ class LiveService : Service() {
     companion object {
         private const val CHANNEL = "live"
         private const val NOTIFICATION = 1
-        private const val TAG = "OpenTodoWidget"
+        private const val TAG = "Otterdo"
         /** The server pings every 25 s; quiet for longer than this, the connection is taken for dead. */
         private const val QUIET_MS = 35_000L
         @Volatile var running = false

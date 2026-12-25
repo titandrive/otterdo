@@ -260,7 +260,7 @@ class Listener(
     override fun onEvent(eventType: Int, params: Bundle?) {}
 
     private companion object {
-        const val TAG = "OpenTodoWidget"
+        const val TAG = "Otterdo"
         const val SILENCE_MS = 45_000L
         // SpeechRecognizer's own names for these came with Android 12.
         const val LANGUAGE_NOT_SUPPORTED = 12

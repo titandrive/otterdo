@@ -40,7 +40,7 @@ class Api(server: String, private val token: String) {
         c.instanceFollowRedirects = false
         c.setRequestProperty("Authorization", "Bearer $token")
         c.setRequestProperty("Accept", "text/event-stream")
-        c.setRequestProperty("User-Agent", "OpenTodoWidget/" + BuildInfo.VERSION)
+        c.setRequestProperty("User-Agent", "Otterdo/" + BuildInfo.VERSION)
         val status = c.responseCode
         if (status != 200) {
             val retry = c.getHeaderField("Retry-After")
@@ -59,7 +59,7 @@ class Api(server: String, private val token: String) {
             c.instanceFollowRedirects = false
             c.setRequestProperty("Authorization", "Bearer $token")
             c.setRequestProperty("Accept", "application/json")
-            c.setRequestProperty("User-Agent", "OpenTodoWidget/" + BuildInfo.VERSION)
+            c.setRequestProperty("User-Agent", "Otterdo/" + BuildInfo.VERSION)
             val status = c.responseCode
             if (status != 200) throw ApiException(status, null, "HTTP $status")
             c.inputStream.bufferedReader().use(use)
@@ -77,7 +77,7 @@ class Api(server: String, private val token: String) {
             c.instanceFollowRedirects = false
             c.setRequestProperty("Authorization", "Bearer $token")
             c.setRequestProperty("Accept", "application/json")
-            c.setRequestProperty("User-Agent", "OpenTodoWidget/" + BuildInfo.VERSION)
+            c.setRequestProperty("User-Agent", "Otterdo/" + BuildInfo.VERSION)
             if (idempotencyKey != null) c.setRequestProperty("Idempotency-Key", idempotencyKey)
             if (body != null) {
                 c.doOutput = true

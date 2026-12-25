@@ -1,5 +1,5 @@
 {
-  "name": "opentodo-widget-parser",
+  "name": "otterdo-parser",
   "private": true,
   "description": "Bundles OpenTodo's quick-add parser into one script for the widget app.",
   "devDependencies": {

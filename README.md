@@ -1,4 +1,4 @@
-# OpenTodo Widget
+# Otterdo
 
 An Android home-screen widget for [OpenTodo](https://github.com/OpenTodoApp/OpenTodo), the self-hosted to-do app. See your tasks, tick them off, add new ones by typing or by talking, and get your reminders, without opening the app.
 
@@ -13,7 +13,7 @@ Not affiliated with OpenTodo.
 
 ## Setup
 
-1. Install the app and add **OpenTodo Today** to your home screen.
+1. Install the app and add the **Otterdo** widget to your home screen.
 2. In OpenTodo, go to **Settings → Integrations → API tokens → New token** and give it full access.
 3. Tap the widget, enter your server's address and the token, and tap **Connect**.
 

@@ -36,7 +36,7 @@ import org.json.JSONObject
  * here or on another device.
  */
 object Reminders {
-    private const val TAG = "OpenTodoWidget"
+    private const val TAG = "Otterdo"
     private const val CHANNEL = "reminders"
     /** Notification tags of this kind; the rest of the tag is the reminder's [ReminderPlan.key]. */
     private const val PREFIX = "r:"

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.OpenTodoWidget" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.Otterdo" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/mantle</item>
         <item name="android:colorAccent">@color/mauve</item>
         <item name="android:textColorPrimary">@color/text</item>
@@ -14,13 +14,13 @@
     </style>
 
     <!-- Settings: the window shows the wallpaper, which the widget's preview sits on; the screen paints the rest. -->
-    <style name="Theme.OpenTodoWidget.Settings" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.Otterdo.Settings" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowShowWallpaper">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
     </style>
 
     <!-- A sheet over the home screen: quick add and the widget's menu. -->
-    <style name="Theme.OpenTodoWidget.Sheet" parent="android:Theme.Material.Light.Dialog">
+    <style name="Theme.Otterdo.Sheet" parent="android:Theme.Material.Light.Dialog">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowIsFloating">false</item>

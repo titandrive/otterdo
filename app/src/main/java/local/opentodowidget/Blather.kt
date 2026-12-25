@@ -187,7 +187,7 @@ class BlatherActivity : SheetActivity() {
         }
         setting = LocalParser.setting(this, projects.values, labels)
         parser = try { LocalParser(this) } catch (e: Exception) {
-            Log.w("OpenTodoWidget", "blather: no web view for the parser; the server reads the lines", e)
+            Log.w("Otterdo", "blather: no web view for the parser; the server reads the lines", e)
             null
         }
 
@@ -467,7 +467,7 @@ class BlatherActivity : SheetActivity() {
         if (answer == PackageManager.PERMISSION_GRANTED) return listen()
         if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
             // Android will not ask again.
-            note("Allow the microphone for OpenTodo Widget in Android\u2019s settings, under Permissions.", "Open its settings") {
+            note("Allow the microphone for Otterdo in Android\u2019s settings, under Permissions.", "Open its settings") {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                 finish()
             }
@@ -595,7 +595,7 @@ class BlatherActivity : SheetActivity() {
             runOnUiThread {
                 flying--
                 if (asking == said) asking = null
-                Log.i("OpenTodoWidget", "blather: ${if (tasks == null) "no answer (${(wrong as? ClaudeException)?.status ?: wrong?.javaClass?.simpleName})" else "${list.size} to ${tasks.size} tasks, ${tasks.sumOf { it.subs.size }} sub-tasks"} after ${SystemClock.elapsedRealtime() - from} ms")
+                Log.i("Otterdo", "blather: ${if (tasks == null) "no answer (${(wrong as? ClaudeException)?.status ?: wrong?.javaClass?.simpleName})" else "${list.size} to ${tasks.size} tasks, ${tasks.sumOf { it.subs.size }} sub-tasks"} after ${SystemClock.elapsedRealtime() - from} ms")
                 if (isFinishing || isDestroyed || r != round) return@runOnUiThread
                 val problem = (wrong as? ClaudeException)?.message ?: "Can\u2019t reach Claude right now."
                 if (tasks != null && n >= answered) {
@@ -603,7 +603,7 @@ class BlatherActivity : SheetActivity() {
                     missed = 0
                     if (step == Step.LISTEN) say(null)
                     if (doubt.holds(formed?.second ?: kept, tasks)) {
-                        Log.i("OpenTodoWidget", "blather: less than is shown; asked again")
+                        Log.i("Otterdo", "blather: less than is shown; asked again")
                         // Add waits for the words as well; while listening, more of them may be on their way already.
                         if (step == Step.THINK && awaiting == said) launch(said) else if (step == Step.LISTEN) heard()
                         return@runOnUiThread

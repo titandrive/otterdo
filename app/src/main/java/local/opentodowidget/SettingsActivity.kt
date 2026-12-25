@@ -149,7 +149,7 @@ class SettingsActivity : ComponentActivity() {
             val fetched = try {
                 Themes.fetch(api)
             } catch (e: Exception) {
-                android.util.Log.w("OpenTodoWidget", "themes: not read (${e.javaClass.simpleName}: ${e.message})")
+                android.util.Log.w("Otterdo", "themes: not read (${e.javaClass.simpleName}: ${e.message})")
                 runOnUiThread {
                     reading.value = false
                     themeNote.value = "Could not read the themes: " + (e.message ?: e.javaClass.simpleName)
@@ -165,7 +165,7 @@ class SettingsActivity : ComponentActivity() {
                     reading.value = false
                     prefs.accountLight = fetched.light
                     prefs.accountDark = fetched.dark
-                    android.util.Log.i("OpenTodoWidget", "themes: read ${fetched.docs.size} from OpenTodo, ${found.size} usable; chosen there: light ${fetched.light}, dark ${fetched.dark}")
+                    android.util.Log.i("Otterdo", "themes: read ${fetched.docs.size} from OpenTodo, ${found.size} usable; chosen there: light ${fetched.light}, dark ${fetched.dark}")
                     themeNote.value = if (found.size < fetched.docs.size) "${fetched.docs.size - found.size} of the themes could not be used." else null
                     val changed = if (prefs.themeFollow) use(null) else {
                         // One in use that was edited in OpenTodo takes its new colours.

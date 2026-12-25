@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "OpenTodoWidget"
+rootProject.name = "Otterdo"
 include(":app")

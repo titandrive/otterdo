@@ -377,7 +377,7 @@ class LocalParser(context: Context) {
                 }
                 // In the log, for telling which parser a phone is using.
                 web.evaluateJavascript("typeof OpenTodoParser === 'object' && OpenTodoParser.read('x tomorrow p1', {today:'2026-01-01', now:'10:00', languages:['en'], projects:[]}).fields.priority === 1") {
-                    Log.i("OpenTodoWidget", "quick-add parser on the phone: " + if (it == "true") "ready" else "not working ($it)")
+                    Log.i("Otterdo", "quick-add parser on the phone: " + if (it == "true") "ready" else "not working ($it)")
                 }
             }
         }
@@ -613,7 +613,7 @@ class AddActivity : SheetActivity() {
         parser = try {
             LocalParser(this)
         } catch (e: Exception) {
-            Log.w("OpenTodoWidget", "no web view for the quick-add parser; the server reads the line", e)
+            Log.w("Otterdo", "no web view for the quick-add parser; the server reads the line", e)
             null
         }
 
@@ -709,7 +709,7 @@ class AddActivity : SheetActivity() {
                 when {
                     // The parser did not run: the server reads the line from here on.
                     p == null -> if (parser != null) {
-                        Log.w("OpenTodoWidget", "quick-add parser on the phone gave no answer; the server reads the line")
+                        Log.w("Otterdo", "quick-add parser on the phone gave no answer; the server reads the line")
                         parser?.close()
                         parser = null
                         changed()
