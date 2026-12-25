@@ -116,6 +116,7 @@ class BlatherActivity : SheetActivity() {
     /** The words whose reading Add waits for. */
     private var awaiting: String? = null
     private var missed = 0
+    private val doubt = Doubt()
     /** Add was tapped: the list is added as soon as the last words are in it, without a look over it. */
     private var adding = false
     /** The microphone was tapped off: the pane stays as it is, and another tap goes on. */
@@ -553,6 +554,7 @@ class BlatherActivity : SheetActivity() {
         kept = entries.map { it.said }
         formed = consumed to kept
         changed = false
+        doubt.clear()
         round++
         asking = null
         settled()
@@ -600,6 +602,12 @@ class BlatherActivity : SheetActivity() {
                     answered = n
                     missed = 0
                     if (step == Step.LISTEN) say(null)
+                    if (doubt.holds(formed?.second ?: kept, tasks)) {
+                        Log.i("OpenTodoWidget", "blather: less than is shown; asked again")
+                        // Add waits for the words as well; while listening, more of them may be on their way already.
+                        if (step == Step.THINK && awaiting == said) launch(said) else if (step == Step.LISTEN) heard()
+                        return@runOnUiThread
+                    }
                     formed = said to tasks
                     keep()
                     lay(tasks)
@@ -1090,6 +1098,7 @@ class BlatherActivity : SheetActivity() {
         asking = null
         changed = false
         missed = 0
+        doubt.clear()
     }
 
     private companion object {

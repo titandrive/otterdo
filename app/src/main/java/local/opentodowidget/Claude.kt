@@ -39,6 +39,29 @@ class Said(
 }
 
 /**
+ * Claude reads the words while they are spoken, and now and then makes nothing of a sentence it had
+ * made a task of a moment before. A list with less on it than the one shown is therefore not taken
+ * at once: the next reading has to agree, or the next two when nothing is left at all.
+ */
+class Doubt {
+    private var times = 0
+
+    private fun lines(list: List<Said>) = list.sumOf { 1 + it.subs.size }
+
+    /** Whether to keep what is [shown] for now, and ask again, rather than show [read]. */
+    fun holds(shown: List<Said>, read: List<Said>): Boolean {
+        if (lines(read) >= lines(shown) || times >= (if (read.isEmpty()) 2 else 1)) {
+            times = 0
+            return false
+        }
+        times++
+        return true
+    }
+
+    fun clear() { times = 0 }
+}
+
+/**
  * Anthropic's Messages API with the user's own key, for one thing: spoken words in, tasks out. It
  * answers with changes to the list so far rather than with the list, so nothing on it is lost by
  * being left out, and the answer is short. It is sent the words, this list, the date, the names

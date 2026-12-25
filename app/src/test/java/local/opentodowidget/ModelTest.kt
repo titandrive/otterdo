@@ -870,6 +870,28 @@ class ModelTest {
     }
 
     @Test
+    fun aShorterListIsTakenOnlyWhenItIsSaidAgain() {
+        fun list(vararg subs: Int) = subs.map { n -> Said("t", "t", "", List(n) { "s$it" }) }
+        val d = Doubt()
+        // The one that made the pane vanish: a task, nothing, the task again.
+        assertFalse(d.holds(list(), list(0)))
+        assertTrue(d.holds(list(0), list()))
+        assertFalse(d.holds(list(0), list(1)))
+        // Really taken back: the third time in a row it is so.
+        assertEquals(listOf(true, true, false), List(3) { d.holds(list(0), list()) })
+        // One of two, or a sub-task: the second time.
+        assertEquals(listOf(true, false), List(2) { d.holds(list(0, 0), list(0)) })
+        assertEquals(listOf(true, false), List(2) { d.holds(list(2), list(1)) })
+        // Two tasks made one with a sub-task, and longer lists, show at once.
+        assertFalse(d.holds(list(0, 0), list(1)))
+        assertFalse(d.holds(list(1), list(1, 0)))
+        // A change by hand begins anew.
+        assertTrue(d.holds(list(0, 0), list(0)))
+        d.clear()
+        assertTrue(d.holds(list(0, 0), list(0)))
+    }
+
+    @Test
     fun nothingHeardIsLost() {
         fun heard(vararg said: Pair<String, Long>) = Heard().apply { said.forEach { partial(it.first, it.second) } }
         val h = heard("call bob" to 0, "call bob tomorrow" to 200)
