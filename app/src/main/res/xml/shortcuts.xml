@@ -8,9 +8,9 @@
         android:shortcutLongLabel="@string/shortcut_add_long"
         android:shortcutShortLabel="@string/add_task">
         <intent
-            android:action="local.opentodowidget.ADD"
-            android:targetClass="local.opentodowidget.AddActivity"
-            android:targetPackage="local.opentodowidget" />
+            android:action="io.github.titandrive.otterdo.ADD"
+            android:targetClass="io.github.titandrive.otterdo.AddActivity"
+            android:targetPackage="io.github.titandrive.otterdo" />
     </shortcut>
     <shortcut
         android:enabled="true"
@@ -19,8 +19,8 @@
         android:shortcutLongLabel="@string/blather"
         android:shortcutShortLabel="@string/shortcut_blather">
         <intent
-            android:action="local.opentodowidget.BLATHER"
-            android:targetClass="local.opentodowidget.BlatherActivity"
-            android:targetPackage="local.opentodowidget" />
+            android:action="io.github.titandrive.otterdo.BLATHER"
+            android:targetClass="io.github.titandrive.otterdo.BlatherActivity"
+            android:targetPackage="io.github.titandrive.otterdo" />
     </shortcut>
 </shortcuts>

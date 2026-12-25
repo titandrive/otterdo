@@ -1,0 +1,747 @@
+package io.github.titandrive.otterdo
+
+import android.Manifest
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.BaseAdapter
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.ListView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.viewinterop.AndroidView
+import java.io.IOException
+import java.time.LocalDate
+import java.util.concurrent.Executors
+import kotlinx.coroutines.delay
+
+/**
+ * The widget's settings, laid out like the Obsidian widget's: the widget as it will look, over the
+ * real wallpaper, then a card per topic and Save at the bottom. Opened from the app's icon, the
+ * widget's menu, or a long press on the widget (the launcher's "configure" entry).
+ *
+ * The server address and API token are entered here, on the phone. Connect checks them against
+ * `GET /api/v1/me` before anything is saved, and says what is wrong in words. Connecting and
+ * disconnecting happen at once; the look and the refresh schedule are kept when Save is tapped.
+ */
+class SettingsActivity : ComponentActivity() {
+    private val io = Executors.newSingleThreadExecutor()
+    private lateinit var prefs: Prefs
+    /** The widget the preview stands for: the one being configured, else the first on the home screen. */
+    private var shown = AppWidgetManager.INVALID_APPWIDGET_ID
+    private val themeLight = mutableStateOf<Skin?>(null)
+    private val themeDark = mutableStateOf<Skin?>(null)
+    /** The themes to choose from: OpenTodo's own, then those read from the server. */
+    private val skins = mutableStateOf<List<Skin>>(emptyList())
+    private val themeMode = mutableStateOf("system")
+    private val themeFollow = mutableStateOf(true)
+    private val picking = mutableStateOf(false)
+    private val reading = mutableStateOf(false)
+    private val themeNote = mutableStateOf<String?>(null)
+    private var kit: ThemeKit? = null
+    /** The themes were read while this page was open. */
+    private var themesRead = false
+
+    /** Light, dark, or as the phone is. */
+    private fun setMode(mode: String) {
+        prefs.themeMode = mode
+        themeMode.value = mode
+        Theme.changed(this)
+        TodayWidget.redrawAll(this)
+        // Android redraws this page itself when that changes its side.
+        Theme.night(this, mode)
+    }
+
+    /** Every theme there is to resolve a choice from: OpenTodo's own, which ship with this app, and those read. */
+    private fun allSkins() = skins.value
+
+    /** The theme of each side as Settings now has it: the one chosen in OpenTodo, or [family]'s. True if that changed the colours. */
+    private fun use(family: Family?): Boolean {
+        val before = prefs.themeLight to prefs.themeDark
+        prefs.themeFollow = family == null
+        if (family == null) {
+            val all = allSkins()
+            // Before a first read there is nothing to follow: what is shown stays.
+            if (prefs.accountLight.isNotEmpty()) prefs.themeLight = ThemeStore.pick(all, prefs.accountLight, false)
+            if (prefs.accountDark.isNotEmpty()) prefs.themeDark = ThemeStore.pick(all, prefs.accountDark, true)
+        } else {
+            prefs.themeLight = family.light?.toJson()?.toString().orEmpty()
+            prefs.themeDark = family.dark?.toJson()?.toString().orEmpty()
+        }
+        return before != prefs.themeLight to prefs.themeDark
+    }
+
+    private fun repaint() {
+        Theme.changed(this)
+        TodayWidget.redrawAll(this)
+        // This page was drawn in the old colours.
+        recreate()
+    }
+
+    /** A theme's light and dark variant; null is the theme chosen in OpenTodo. */
+    private fun choose(family: Family?) {
+        picking.value = false
+        // Picking the theme OpenTodo is set to goes on following OpenTodo.
+        val same = family == null || listOfNotNull(family.light?.key, family.dark?.key).any { it == prefs.accountLight || it == prefs.accountDark }
+        themeFollow.value = same
+        if (use(if (same) null else family)) repaint()
+    }
+
+    /** Reads the server's themes, the account's own and its choice, and derives their colours as OpenTodo does. */
+    private fun readThemes() {
+        val api = prefs.api()
+        if (api == null) {
+            themeNote.value = "Connect to your server first."
+            return
+        }
+        reading.value = true
+        themeNote.value = null
+        themesRead = true
+        io.execute {
+            val fetched = try {
+                Themes.fetch(api)
+            } catch (e: Exception) {
+                android.util.Log.w("Otterdo", "themes: not read (${e.javaClass.simpleName}: ${e.message})")
+                runOnUiThread {
+                    reading.value = false
+                    themeNote.value = "Could not read the themes: " + (e.message ?: e.javaClass.simpleName)
+                }
+                return@execute
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                val k = kit ?: ThemeKit(this).also { kit = it }
+                k.resolve(fetched.docs) { found ->
+                    ThemeStore.keep(this, found)
+                    skins.value = ThemeStore.shipped(this) + found
+                    reading.value = false
+                    prefs.accountLight = fetched.light
+                    prefs.accountDark = fetched.dark
+                    android.util.Log.i("Otterdo", "themes: read ${fetched.docs.size} from OpenTodo, ${found.size} usable; chosen there: light ${fetched.light}, dark ${fetched.dark}")
+                    themeNote.value = if (found.size < fetched.docs.size) "${fetched.docs.size - found.size} of the themes could not be used." else null
+                    val changed = if (prefs.themeFollow) use(null) else {
+                        // One in use that was edited in OpenTodo takes its new colours.
+                        val light = ThemeStore.refreshed(prefs.themeLight, found)
+                        val dark = ThemeStore.refreshed(prefs.themeDark, found)
+                        (light != prefs.themeLight || dark != prefs.themeDark).also {
+                            prefs.themeLight = light
+                            prefs.themeDark = dark
+                        }
+                    }
+                    if (changed) repaint()
+                }
+            }
+        }
+    }
+
+    private val weekStart = mutableIntStateOf(1)
+    private val weekend = mutableIntStateOf(6)
+    /** Reminder notifications are on; a field, since the answer to the permission question sets it too. */
+    private val notify = mutableStateOf(false)
+
+    private fun allowed() = getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
+
+    /** Allowed or refused in Android's own settings while this screen was behind them. */
+    override fun onResume() {
+        super.onResume()
+        notify.value = prefs.notify && allowed()
+        Reminders.arm(this)
+    }
+
+    /** Turns reminder notifications on or off; on asks for the notification permission first when it is missing. */
+    private fun setNotify(on: Boolean) {
+        if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
+            return
+        }
+        // Reminders from before this moment are not this app's to show.
+        prefs.notify = on
+        notify.value = on
+        Reminders.arm(this)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 7 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) setNotify(true)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        Theme.apply(this)
+        super.onCreate(savedInstanceState)
+        // The launcher opens this inside its own home task, where a password manager's pop-up over a
+        // text field brings down the whole of Android ("Can't change activity type once set", seen on
+        // Samsung's Android 17). So the page is shown from a task of its own, and the launcher gets its answer now.
+        if (intent.action == AppWidgetManager.ACTION_APPWIDGET_CONFIGURE) {
+            val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+            setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
+            startActivity(
+                Intent(this, SettingsActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            )
+            finish()
+            return
+        }
+        prefs = Prefs(this)
+        keySaved = prefs.claudeKey != null
+        themeLight.value = Skin.parse(prefs.themeLight)
+        themeDark.value = Skin.parse(prefs.themeDark)
+        themeMode.value = prefs.themeMode
+        themeFollow.value = prefs.themeFollow
+        skins.value = ThemeStore.shipped(this) + ThemeStore.fetched(this)
+        // The theme chosen in OpenTodo is the one to show, and it has never been read.
+        if (savedInstanceState == null && Theme.supported && prefs.themeFollow && prefs.accountLight.isEmpty() && prefs.configured) readThemes()
+        notify.value = prefs.notify && allowed()
+        weekStart.intValue = prefs.weekStart
+        weekend.intValue = prefs.weekend
+        // Opened by the launcher for one widget: nothing here has to be filled in, so the widget
+        // stays however this screen is left.
+        val widget = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        if (widget != AppWidgetManager.INVALID_APPWIDGET_ID) setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget))
+        shown = if (widget != AppWidgetManager.INVALID_APPWIDGET_ID) widget else Lists.firstWidget(this)
+        Live.apply(this)
+        enableEdgeToEdge()
+        setContent { AppTheme { Screen() } }
+    }
+
+    override fun onDestroy() {
+        kit?.close()
+        io.shutdown()
+        super.onDestroy()
+    }
+
+    @Composable
+    private fun Screen() {
+        var connected by remember { mutableStateOf(prefs.configured) }
+        var server by remember { mutableStateOf(prefs.server) }
+        var token by remember { mutableStateOf("") }
+        var connecting by remember { mutableStateOf(false) }
+        var problem by remember { mutableStateOf<String?>(null) }
+        // Kept on Save.
+        var opacity by remember { mutableIntStateOf(prefs.opacity) }
+        var check by remember { mutableIntStateOf(if (prefs.live) LIVE else prefs.intervalMinutes) }
+        // Counts up whenever the tasks may have changed, so the preview and the counts are read again.
+        var version by remember { mutableIntStateOf(0) }
+        var refreshing by remember { mutableStateOf(false) }
+        var status by remember { mutableStateOf(Status.line(this)) }
+        var liveState by remember { mutableStateOf(LiveService.state) }
+        var previewBounds by remember { mutableStateOf<Rect?>(null) }
+
+        // The last refresh and the live connection change on their own while the screen is open.
+        LaunchedEffect(Unit) {
+            var fetched = prefs.lastSync
+            while (true) {
+                delay(1000)
+                status = Status.line(this@SettingsActivity)
+                liveState = LiveService.state
+                if (prefs.lastSync != fetched) {
+                    fetched = prefs.lastSync
+                    version++
+                }
+            }
+        }
+
+        fun signIn() {
+            if (connecting) return
+            connecting = true
+            problem = null
+            connect(server, token) { address, wrong ->
+                connecting = false
+                problem = wrong
+                if (wrong == null) {
+                    server = address
+                    token = ""
+                    connected = true
+                    status = Status.line(this@SettingsActivity)
+                    version++
+                }
+            }
+        }
+
+        fun save() {
+            prefs.opacity = opacity
+            prefs.live = check == LIVE
+            if (check != LIVE) prefs.intervalMinutes = check
+            SyncJob.schedule(this)
+            Live.apply(this)
+            TodayWidget.redrawAll(this)
+            // A token or key that was typed but not yet saved is taken along, and the page stays to say what came of it.
+            val newToken = !connected && token.isNotBlank()
+            val newKey = !keySaved && typedKey.isNotBlank()
+            if (newToken) signIn()
+            if (newKey) saveKey()
+            if (!newToken && !newKey) finish()
+        }
+
+        // The page is painted here rather than by the window, with a hole where the preview is: the
+        // window shows the wallpaper, so the preview sits on the real one, as the widget does.
+        val page = MaterialTheme.colorScheme.background
+        Box(
+            Modifier
+                .fillMaxSize()
+                .imePadding()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawBehind {
+                    drawRect(page)
+                    previewBounds?.let {
+                        drawRoundRect(Color.Black, it.topLeft, it.size, CornerRadius(24.dp.toPx()), blendMode = BlendMode.Clear)
+                    }
+                },
+        ) {
+            Scaffold(
+                containerColor = Color.Transparent,
+                // Transparent has no matching text colour, so give the page's own.
+                contentColor = MaterialTheme.colorScheme.onBackground,
+                topBar = { PageHeader("Widget settings", onBack = { finish() }) },
+                // Out of the way while something is typed, or it would stand over the button that belongs to the field.
+                bottomBar = {
+                    if (!keyboardUp()) Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.background)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
+                        PrimaryButton("Save", busy = connecting || keyChecking || keyTesting) { save() }
+                    }
+                },
+            ) { pad ->
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(pad)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Preview(opacity, version) { previewBounds = it }
+
+                    SectionCard("Server", R.drawable.ic_server) {
+                        if (connected) {
+                            val name = remember(version) { prefs.userName }
+                            val count = remember(version) { Lists.rows(this@SettingsActivity, shown).count { !it.done && !it.along } }
+                            SettingLabel(
+                                if (name != null) "Connected as $name" else "Connected",
+                                "${prefs.server.removePrefix("https://")} · $count ${if (count == 1) "task" else "tasks"} in Today",
+                            )
+                            QuietButton("Disconnect") {
+                                prefs.signOut()
+                                Live.apply(this@SettingsActivity)
+                                Store.clear(this@SettingsActivity)
+                                TodayWidget.redrawAll(this@SettingsActivity)
+                                connected = false
+                                token = ""
+                                problem = null
+                                status = Status.line(this@SettingsActivity)
+                                version++
+                            }
+                        } else {
+                            Text(getString(R.string.token_help), style = MaterialTheme.typography.bodySmall, color = noteColor())
+                            Spacer(Modifier.height(4.dp))
+                            Form {
+                                Field(server, { server = it }, getString(R.string.server_label), KeyboardType.Uri)
+                                Field(token, { token = it }, getString(R.string.token_label), KeyboardType.Password, secret = true) { signIn() }
+                                problem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                                PrimaryButton(getString(R.string.connect), busy = connecting) { signIn() }
+                            }
+                        }
+                    }
+
+                    SectionCard("Appearance", R.drawable.ic_palette) {
+                        SettingLabel("Background opacity", value = "$opacity%")
+                        StepSlider(opacity, 0..100, step = 5) { opacity = it }
+                        var haptics by remember { mutableStateOf(prefs.haptics) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { SettingLabel("Haptics", "A light vibration when you tap the widget and its panes") }
+                            Switch(checked = haptics, onCheckedChange = {
+                                haptics = it
+                                prefs.haptics = it
+                                Haptics.click(this@SettingsActivity)
+                            })
+                        }
+                    }
+
+                    SectionCard("Upcoming", R.drawable.ic_upcoming) {
+                        var ahead by remember { mutableIntStateOf(prefs.daysAhead) }
+                        var picking by remember { mutableStateOf(false) }
+                        val name = { d: Int -> if (d == 0) "No limit" else if (d == 1) "1 day" else "$d days" }
+                        NavRow(title = name(ahead), subtitle = "Days ahead to show. Overdue and today always show") { picking = true }
+                        if (picking) PickerSheet(title = "Days ahead", options = AHEAD, selected = ahead, name = name, onDismiss = { picking = false }) {
+                            picking = false
+                            ahead = it
+                            prefs.daysAhead = it
+                            TodayWidget.redrawAll(this@SettingsActivity)
+                            version++
+                        }
+                    }
+
+                    SectionCard("All done", R.drawable.ic_check) {
+                        var otter by remember { mutableStateOf(prefs.otter) }
+                        SettingLabel("Otter", "Shows once everything for today is finished")
+                        // The very view the widget gets, so the choice can be seen with tasks still open.
+                        androidx.compose.runtime.key(otter, version) {
+                            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                                AndroidView(
+                                    factory = { c -> FrameLayout(c).apply { addView(AllDone.otter(c, otter).apply(c, this)) } },
+                                    modifier = Modifier.size(104.dp),
+                                )
+                            }
+                        }
+                        PillSegmented(AllDone.OTTERS, otter, { if (it == AllDone.THEME) "Theme" else if (it == AllDone.OUTLINE) "Outline" else "Brown" }) {
+                            otter = it
+                            prefs.otter = it
+                            TodayWidget.redrawAll(this@SettingsActivity)
+                        }
+                    }
+
+                    SectionCard("Updates", R.drawable.ic_refresh) {
+                        SettingLabel(
+                            "Check for changes",
+                            when (check) {
+                                LIVE -> "Refreshes the moment a task changes. Keeps a silent notification"
+                                60 -> "Checks every hour for changes"
+                                else -> "Checks every $check minutes for changes"
+                            },
+                        )
+                        PillSegmented(CHOICES, check, { if (it == LIVE) "Live" else if (it == 60) "1h" else "${it}m" }) { check = it }
+                        if (connected) {
+                            Text(
+                                if (prefs.live) "$status Live updates: $liveState." else status,
+                                style = MaterialTheme.typography.bodySmall, color = noteColor(),
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                            if (check != LIVE) QuietButton(if (refreshing) "Refreshing…" else getString(R.string.refresh_now), enabled = !refreshing) {
+                                refreshing = true
+                                io.execute {
+                                    Sync.run(this@SettingsActivity)
+                                    runOnUiThread {
+                                        refreshing = false
+                                        status = Status.line(this@SettingsActivity)
+                                        version++
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    ThemeCard(
+                        themeLight.value, themeDark.value, themeFollow.value, themeMode.value, skins.value, picking.value, reading.value, themeNote.value,
+                        // The list opens with the server's themes and the account's own in it, read then.
+                        onOpen = {
+                            picking.value = it
+                            if (it && !themesRead && !reading.value && prefs.configured) readThemes()
+                        },
+                        onChoose = { choose(it) }, onMode = { setMode(it) }, onFetch = { readThemes() },
+                    )
+
+                    SectionCard("Reminders", R.drawable.ic_alarm) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                SettingLabel(
+                                    "Reminder notifications",
+                                    "Shows your reminders, with Complete, Schedule and Snooze. Turn off Notifications through the app in OpenTodo so each shows once",
+                                )
+                            }
+                            Switch(checked = notify.value, onCheckedChange = { setNotify(it) })
+                        }
+                        if (notify.value) {
+                            var snooze by remember { mutableIntStateOf(prefs.snoozeMinutes) }
+                            var picking by remember { mutableStateOf(false) }
+                            val length = { m: Int -> if (m < 60) "$m minutes" else if (m == 60) "1 hour" else "${m / 60} hours" }
+                            NavRow(title = length(snooze), subtitle = "Snooze for") { picking = true }
+                            if (picking) PickerSheet(title = "Snooze for", options = Reminders.SNOOZES, selected = snooze, name = length, onDismiss = { picking = false }) {
+                                picking = false
+                                snooze = it
+                                prefs.snoozeMinutes = it
+                            }
+                        }
+                    }
+
+                    var addTo by remember { mutableStateOf(prefs.addTo) }
+                    val boxes = remember(version) { Store.snapshot(this@SettingsActivity)?.projects?.values?.filter { !it.archived }?.sortedBy { it.name.lowercase() }.orEmpty() }
+                    AddCard(addTo, boxes) {
+                        addTo = it
+                        prefs.addTo = it
+                    }
+
+                    BlatherCard(boxes)
+
+                    SectionCard("Dates", R.drawable.ic_cal) {
+                        val days = listOf(1, 2, 3, 4, 5, 6, 7)
+                        val name = { d: Int -> java.time.DayOfWeek.of(d).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).take(2) }
+                        SettingLabel("Week starts on", "The calendar's first column, and the day Next week means")
+                        PillSegmented(days, weekStart.intValue, name) {
+                            weekStart.intValue = it
+                            prefs.weekStart = it
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        SettingLabel("Weekend", "The day This weekend and Next weekend mean")
+                        PillSegmented(days, weekend.intValue, name) {
+                            weekend.intValue = it
+                            prefs.weekend = it
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+        }
+    }
+
+    /** The Anthropic key as it stands on the page: typed, saved, and what checking and testing it came to. */
+    private var typedKey by mutableStateOf("")
+    private var keySaved by mutableStateOf(false)
+    private var keyChecking by mutableStateOf(false)
+    private var keyProblem by mutableStateOf<String?>(null)
+    private var keyTesting by mutableStateOf(false)
+    /** Null before a test, empty when all is well, else what is wrong. */
+    private var keyTested by mutableStateOf<String?>(null)
+
+    /** Keeps the typed key if Anthropic knows it, then tests it. */
+    private fun saveKey() {
+        val typed = typedKey.trim()
+        if (keyChecking) return
+        // Only what can go in a header.
+        if (typed.isEmpty() || typed.any { it.code !in 33..126 }) { keyProblem = "Enter an API key."; return }
+        keyChecking = true
+        keyProblem = null
+        io.execute {
+            var status = 200
+            val wrong = try {
+                Claude(typed).check()
+                null
+            } catch (e: ClaudeException) {
+                status = e.status
+                if (status == 401) Claude.refused(typed) else e.message ?: "Anthropic did not accept the key."
+            } catch (e: IOException) {
+                status = 0
+                "Can\u2019t reach Anthropic to check the key."
+            }
+            if (wrong == null) prefs.claudeKey = typed
+            android.util.Log.i("Otterdo", "blather: key ${if (wrong == null) "saved" else "not saved (HTTP $status, ${if (typed.startsWith("sk-ant-")) "looks like a key" else "does not look like a key"})"}")
+            runOnUiThread {
+                keyChecking = false
+                keyProblem = wrong
+                if (wrong == null) {
+                    keySaved = true
+                    typedKey = ""
+                    testKey()
+                }
+            }
+        }
+    }
+
+    private fun testKey() {
+        val stored = prefs.claudeKey
+        if (stored == null) { keyTested = "The saved key can\u2019t be read. Remove it and enter it again."; return }
+        keyTesting = true
+        keyTested = null
+        io.execute {
+            val wrong = try {
+                Claude(stored).test()
+                ""
+            } catch (e: ClaudeException) {
+                e.message ?: "Claude did not answer the test."
+            } catch (e: IOException) {
+                "Can\u2019t reach Anthropic to test the key."
+            }
+            android.util.Log.i("Otterdo", "blather: key test ${if (wrong.isEmpty()) "passed" else "failed"}")
+            runOnUiThread {
+                keyTesting = false
+                keyTested = wrong
+            }
+        }
+    }
+
+    /** Blather's card: the Anthropic key, checked before it is kept, and where its tasks go. */
+    @Composable
+    private fun BlatherCard(projects: List<Named>) {
+        var to by remember { mutableStateOf(prefs.blatherTo) }
+        SectionCard("Blather", R.drawable.ic_blather) {
+            if (keySaved) {
+                SettingLabel("Claude is set up", "Tap the microphone on the widget and say what you need to do.")
+                LocationRow(to, projects, smart = true) {
+                    to = it
+                    prefs.blatherTo = it
+                }
+                if (keyTesting) Text("Testing the key\u2026", style = MaterialTheme.typography.bodyMedium, color = noteColor(), modifier = Modifier.padding(top = 8.dp))
+                keyTested?.let {
+                    Text(
+                        if (it.isEmpty()) "The key works. Claude turned a test sentence into a task." else it,
+                        style = MaterialTheme.typography.bodyMedium, color = if (it.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                QuietButton("Remove API key", enabled = !keyTesting) {
+                    prefs.claudeKey = null
+                    keySaved = false
+                    keyTested = null
+                }
+            } else {
+                Text(
+                    "Claude turns what you say into tasks, with your own API key from platform.claude.com.",
+                    style = MaterialTheme.typography.bodySmall, color = noteColor(),
+                )
+                Spacer(Modifier.height(4.dp))
+                Form {
+                    Field(typedKey, { typedKey = it }, "Anthropic API key", KeyboardType.Password, secret = true) { saveKey() }
+                    keyProblem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                    PrimaryButton("Save key", busy = keyChecking) { saveKey() }
+                }
+                // Nothing to choose for until Claude is set up.
+                LocationRow(to, projects, smart = true, enabled = false) {}
+            }
+        }
+    }
+
+    /** The widget as it looks now, over the real wallpaper (see the hole in the page behind it). */
+    @Composable
+    private fun Preview(opacity: Int, version: Int, onBounds: (Rect) -> Unit) {
+        val rows = remember(version) { Lists.rows(this, shown).size.coerceAtMost(3) }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                // Unclipped bounds: when scrolled partly under the header, the header covers the rest.
+                .onGloballyPositioned { onBounds(Rect(it.positionInRoot(), it.size.toSize())) }
+                .padding(12.dp),
+        ) {
+            AndroidView(
+                factory = { WidgetPreview(it, shown) },
+                update = { it.show(opacity, version) },
+                // The header and up to three tasks, or room for the line an empty widget shows.
+                modifier = Modifier.fillMaxWidth().height(if (rows == 0) 120.dp else 48.dp + 54.dp * rows),
+            )
+        }
+    }
+
+    /** Checks [typedAddress] and [typedToken] against the server; [done] gets the address as kept and what is wrong, or null. */
+    private fun connect(typedAddress: String, typedToken: String, done: (String, String?) -> Unit) {
+        var address = typedAddress.trim().trimEnd('/')
+        if (address.isNotEmpty() && !address.contains("://")) address = "https://$address"
+        val token = typedToken.trim()
+        when {
+            address.isEmpty() -> return done(address, "Enter your server's address.")
+            !address.startsWith("https://") -> return done(address, "The address must start with https://, so the token is never sent in the clear.")
+            token.isEmpty() -> return done(address, "Enter an API token.")
+        }
+        io.execute {
+            val problem = try {
+                val me = Api(address, token).get("/me")
+                val scope = me.optJSONObject("auth")?.str("scope")
+                when {
+                    me.optJSONObject("user") == null -> "That address answered, but not like an OpenTodo server."
+                    me.optJSONObject("encryption")?.optBoolean("enabled", false) == true ->
+                        "This account is end-to-end encrypted. The server cannot show its task titles to an API token, so the widget cannot work with it."
+                    scope == "read" || scope == "agent" -> "This token is ${if (scope == "read") "read-only" else "an assistant token"}. Create one with full access so the widget can tick tasks off."
+                    else -> null
+                }
+            } catch (e: ApiException) {
+                if (e.status == 401) "The server refused that token." else e.message ?: "HTTP ${e.status}"
+            } catch (e: IOException) {
+                "Can't reach $address (${e.message ?: e.javaClass.simpleName})."
+            } catch (e: Exception) {
+                "That address does not look right (${e.message ?: e.javaClass.simpleName})."
+            }
+            if (problem == null) {
+                prefs.server = address
+                prefs.token = token
+                SyncJob.schedule(this)
+                Sync.run(this)
+            }
+            runOnUiThread {
+                if (problem == null) Live.apply(this)
+                done(address, problem)
+            }
+        }
+    }
+
+    companion object {
+        /** "Live" among the refresh choices, which are otherwise minutes. */
+        private const val LIVE = -1
+        private val CHOICES = listOf(15, 30, 60, LIVE)
+    }
+}
+
+/**
+ * The widget drawn in the app: the same layouts a launcher gets, filled from the cached tasks. It
+ * is only to look at, so touches pass through to the page (which scrolls) and its buttons do nothing.
+ */
+private class WidgetPreview(context: Context, private val shown: Int) : FrameLayout(context) {
+    private var drawn = -1
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
+
+    fun show(opacity: Int, version: Int) {
+        if (drawn != version) {
+            drawn = version
+            removeAllViews()
+            val today = LocalDate.now()
+            val rows = Lists.rows(context, shown).take(4)
+            val widget = TodayWidget.frame(context, shown).apply(context, this)
+            val list = widget.findViewById<ListView>(R.id.list)
+            list.adapter = object : BaseAdapter() {
+                override fun getCount() = rows.size
+                override fun getItem(position: Int) = rows[position]
+                override fun getItemId(position: Int) = position.toLong()
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View = RowViews.build(context, rows[position], today).apply(context, parent)
+            }
+            list.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
+            widget.findViewById<View>(R.id.empty).visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+            addView(widget, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        }
+        // As the widget does it: the colour carries the opacity.
+        findViewById<ImageView>(R.id.background)?.apply {
+            visibility = View.VISIBLE
+            imageAlpha = 255
+            imageTintList = android.content.res.ColorStateList.valueOf((context.getColor(R.color.base) and 0x00ffffff) or ((opacity * 255 / 100) shl 24))
+        }
+    }
+}

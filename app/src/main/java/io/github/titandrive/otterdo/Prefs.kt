@@ -1,0 +1,244 @@
+package io.github.titandrive.otterdo
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** The choices for [Prefs.daysAhead]; 0 is no limit. */
+val AHEAD = listOf(0, 1, 3, 7, 14, 30, 90)
+
+/**
+ * The app's settings. The API token never leaves the phone except as the Authorization header to
+ * the configured server; at rest it is encrypted with a key held in the Android Keystore.
+ */
+class Prefs(context: Context) {
+    private val p = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    /** The server's address without a trailing slash, e.g. `https://todo.example.com`; empty until set up. */
+    var server: String
+        get() = p.getString("server", "").orEmpty()
+        set(v) = p.edit().putString("server", v.trim().trimEnd('/')).apply()
+
+    var token: String?
+        get() = p.getString("token", null)?.let { Sealed.open(it) }
+        set(v) = p.edit().putString("token", v?.takeIf { it.isNotBlank() }?.let { Sealed.seal(it.trim()) }).apply()
+
+    val configured: Boolean get() = server.isNotEmpty() && p.contains("token")
+
+    /** The user's own Anthropic API key, for Blather: kept as the token is, and sent to Anthropic alone. */
+    var claudeKey: String?
+        get() = p.getString("claudeKey", null)?.let { Sealed.open(it) }
+        set(v) = p.edit().putString("claudeKey", v?.takeIf { it.isNotBlank() }?.let { Sealed.seal(it.trim()) }).apply()
+
+    /** The signed-in account's id, to leave out tasks assigned to someone else as the app's Today does. */
+    var userId: String?
+        get() = p.getString("userId", null)
+        set(v) = p.edit().putString("userId", v).apply()
+
+    var userName: String?
+        get() = p.getString("userName", null)
+        set(v) = p.edit().putString("userName", v).apply()
+
+    /** The account has "Complete subtasks with parent" turned off, as the last refresh said. */
+    var keepSteps: Boolean
+        get() = p.getBoolean("keepSteps", false)
+        set(v) = p.edit().putBoolean("keepSteps", v).apply()
+
+    /** When the last task finished today was, unix ms, as of the last refresh; 0 for none. */
+    var lastFinished: Long
+        get() = p.getLong("lastFinished", 0)
+        set(v) = p.edit().putLong("lastFinished", v).apply()
+
+    /** When the last refresh succeeded, unix ms; 0 before the first. */
+    var lastSync: Long
+        get() = p.getLong("lastSync", 0)
+        set(v) = p.edit().putLong("lastSync", v).apply()
+
+    /** Why the last refresh failed, in words for the widget and the settings screen; null after a success. */
+    var lastError: String?
+        get() = p.getString("lastError", null)
+        set(v) = p.edit().putString("lastError", v).apply()
+
+    /** Minutes between background refreshes; Android runs periodic jobs no more often than every 15. */
+    var intervalMinutes: Int
+        get() = p.getInt("interval", 15)
+        set(v) = p.edit().putInt("interval", v.coerceAtLeast(15)).apply()
+
+    /** The widget's background, 0 (clear, the wallpaper shows through) to 100 (solid). */
+    var opacity: Int
+        get() = p.getInt("opacity", 0)
+        set(v) = p.edit().putInt("opacity", v.coerceIn(0, 100)).apply()
+
+    /** Keep a connection to the server open and refresh the moment something changes (off unless turned on). */
+    var live: Boolean
+        get() = p.getBoolean("live", false)
+        set(v) = p.edit().putBoolean("live", v).apply()
+
+    /** A click for every tap on the widget, in its panes and in Settings ([Haptics]). */
+    var haptics: Boolean
+        get() = p.getBoolean("haptics", true)
+        set(v) = p.edit().putBoolean("haptics", v).apply()
+
+    /** Show the account's reminders as this app's own notifications (off unless turned on). */
+    var notify: Boolean
+        get() = p.getBoolean("notify", true)
+        set(v) = p.edit().putBoolean("notify", v).apply()
+
+    /** How many minutes Snooze on a notification puts a reminder off. */
+    var snoozeMinutes: Int
+        get() = p.getInt("snoozeMinutes", 10).takeIf { it in Reminders.SNOOZES } ?: 10
+        set(v) = p.edit().putInt("snoozeMinutes", v).apply()
+
+    /** How many days after today Upcoming goes; 0 for all there are. */
+    var daysAhead: Int
+        get() = p.getInt("daysAhead", 0).takeIf { it in AHEAD } ?: 0
+        set(v) = p.edit().putInt("daysAhead", v).apply()
+
+    /** Which otter an all-finished Today shows, of [AllDone.OTTERS]. */
+    var otter: String
+        get() = p.getString("otter", null)?.takeIf { it in AllDone.OTTERS } ?: AllDone.BROWN
+        set(v) = p.edit().putString("otter", v).apply()
+
+    /** When [notify] was turned on, unix ms: reminders from before it are not this app's to show. */
+    var notifySince: Long
+        get() = p.getLong("notifySince", 0)
+        set(v) = p.edit().putLong("notifySince", v).apply()
+
+    /** The reminders the last refresh brought, as [ReminderPlan.key]s, and when that was (0: none yet). */
+    val known: Set<String>
+        get() = p.getStringSet("known", null)?.toSet().orEmpty()
+    val knownAt: Long
+        get() = p.getLong("knownAt", 0)
+
+    fun setKnown(keys: Set<String>, at: Long) = p.edit().putStringSet("known", keys).putLong("knownAt", at).apply()
+
+    /** The reminders already shown, as [ReminderPlan.key]s. */
+    var shown: Set<String>
+        get() = p.getStringSet("shown", null)?.toSet().orEmpty()
+        set(v) = p.edit().putStringSet("shown", v).apply()
+
+    /** The theme for light and for dark: a [Skin] as JSON, or empty for this app's own colours. */
+    var themeLight: String
+        get() = p.getString("themeLight", null).orEmpty()
+        set(v) = p.edit().putString("themeLight", v).apply()
+
+    var themeDark: String
+        get() = p.getString("themeDark", null).orEmpty()
+        set(v) = p.edit().putString("themeDark", v).apply()
+
+    /** The theme is the one chosen in OpenTodo ([accountLight], [accountDark]), not one picked here. */
+    var themeFollow: Boolean
+        get() = p.getBoolean("themeFollow", true)
+        set(v) = p.edit().putBoolean("themeFollow", v).apply()
+
+    /** The account's theme for light and for dark as last read, as keys (`user:<id>`, …); empty before a first read. */
+    var accountLight: String
+        get() = p.getString("accountLight", null).orEmpty()
+        set(v) = p.edit().putString("accountLight", v).apply()
+
+    var accountDark: String
+        get() = p.getString("accountDark", null).orEmpty()
+        set(v) = p.edit().putString("accountDark", v).apply()
+
+    /** `system` (as the phone), `light` or `dark`. */
+    var themeMode: String
+        get() = p.getString("themeMode", null)?.takeIf { it == "light" || it == "dark" } ?: "system"
+        set(v) = p.edit().putString("themeMode", v).apply()
+
+    /** Reminders snoozed on this phone, as JSON: `[{id, of, task, title, at}]` (see [Reminders.snooze]). */
+    var snoozed: String
+        get() = p.getString("snoozed", null) ?: "[]"
+        set(v) = p.edit().putString("snoozed", v).apply()
+
+    /** Where quick add puts a task whose line names no project ([AddTo]), and the project the last one went to (empty: the Inbox). */
+    var addTo: String
+        get() = p.getString("addTo", null).orEmpty()
+        set(v) = p.edit().putString("addTo", v).apply()
+
+    /** The same for Blather, which can also go by the projects' notes, as it does until another is chosen. */
+    var blatherTo: String
+        get() = p.getString("blatherTo", null) ?: AddTo.SMART
+        set(v) = p.edit().putString("blatherTo", v).apply()
+
+    var addedTo: String
+        get() = p.getString("addedTo", null).orEmpty()
+        set(v) = p.edit().putString("addedTo", v).apply()
+
+    /** The buttons of a task's pane in their order, and those left out ([TaskButtons]), as names with commas. */
+    var taskButtons: String
+        get() = p.getString("taskButtons", null).orEmpty()
+        set(v) = p.edit().putString("taskButtons", v).apply()
+
+    var taskButtonsHidden: String
+        get() = p.getString("taskButtonsHidden", null).orEmpty()
+        set(v) = p.edit().putString("taskButtonsHidden", v).apply()
+
+    /** The day weeks begin with and "Next week" means, 1 (Monday) to 7 (Sunday); the phone's own until chosen. */
+    var weekStart: Int
+        get() = p.getInt("weekStart", java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek.value)
+        set(v) = p.edit().putInt("weekStart", v.coerceIn(1, 7)).apply()
+
+    /** The day "This weekend" means, 1 (Monday) to 7 (Sunday); Saturday until chosen. */
+    var weekend: Int
+        get() = p.getInt("weekend", 6)
+        set(v) = p.edit().putInt("weekend", v.coerceIn(1, 7)).apply()
+
+    /** What the widget [id] lists; Today, unnarrowed, until its menu says otherwise. */
+    fun view(id: Int): ViewSpec = ViewSpec.parse(p.getString("view.$id", null))
+
+    fun setView(id: Int, spec: ViewSpec) = p.edit().putString("view.$id", spec.toJson().toString()).apply()
+
+    fun forgetView(id: Int) = p.edit().remove("view.$id").apply()
+
+    /** This install's name on the server's event stream: random, made once. */
+    val device: String
+        get() = p.getString("device", null) ?: ("widget-" + java.util.UUID.randomUUID().toString()).also { p.edit().putString("device", it).apply() }
+
+    fun api(): Api? {
+        val t = token ?: return null
+        return if (server.isEmpty()) null else Api(server, t)
+    }
+
+    fun signOut() {
+        p.edit().remove("token").remove("userId").remove("userName").remove("lastSync").remove("lastFinished").remove("lastError").apply()
+    }
+}
+
+/** AES-256-GCM with a Keystore key that cannot be exported: `base64(iv || ciphertext)`. */
+private object Sealed {
+    private const val ALIAS = "otterdo-secrets"
+
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build(),
+        )
+        return gen.generateKey()
+    }
+
+    fun seal(plain: String): String {
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+        return Base64.encodeToString(c.iv + c.doFinal(plain.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+    }
+
+    /** Null when the stored value cannot be read (a restored backup without the key): the user enters the token again. */
+    fun open(sealed: String): String? = try {
+        val raw = Base64.decode(sealed, Base64.NO_WRAP)
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw, 0, 12)) }
+        String(c.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
+    } catch (e: Exception) {
+        null
+    }
+}

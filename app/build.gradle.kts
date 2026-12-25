@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "local.opentodowidget"
+    namespace = "io.github.titandrive.otterdo"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "local.opentodowidget"
+        applicationId = "io.github.titandrive.otterdo"
         minSdk = 29
         targetSdk = 37
         versionCode = 1

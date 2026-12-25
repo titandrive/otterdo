@@ -78,7 +78,7 @@
                     android:textSize="17sp" />
 
                 <!-- The voice, while the pane listens. -->
-                <local.opentodowidget.Wave
+                <io.github.titandrive.otterdo.Wave
                     android:id="@+id/wave"
                     android:layout_width="match_parent"
                     android:layout_height="28dp"

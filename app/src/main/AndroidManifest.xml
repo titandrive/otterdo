@@ -72,7 +72,7 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Otterdo.Sheet">
             <intent-filter>
-                <action android:name="local.opentodowidget.ADD" />
+                <action android:name="io.github.titandrive.otterdo.ADD" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>

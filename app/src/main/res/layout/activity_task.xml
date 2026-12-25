@@ -68,7 +68,7 @@
                         android:src="@drawable/ic_ring"
                         android:tint="@color/muted" />
 
-                    <local.opentodowidget.QuickLine
+                    <io.github.titandrive.otterdo.QuickLine
                         android:id="@+id/entry_line"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"

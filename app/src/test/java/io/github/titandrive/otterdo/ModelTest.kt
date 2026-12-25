@@ -1,0 +1,978 @@
+package io.github.titandrive.otterdo
+
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ModelTest {
+    private val zone = ZoneId.of("America/Chicago")
+    private val today = LocalDate.parse("2026-12-20")
+    private val noon = LocalTime.of(12, 0)
+
+    private fun task(id: String, vararg fields: Pair<String, Any?>): JSONObject {
+        val o = JSONObject().put("id", id).put("title", id).put("priority", 4).put("position", 1.0)
+            .put("project_id", JSONObject.NULL).put("completed_at", JSONObject.NULL).put("deleted_at", JSONObject.NULL)
+        for ((k, v) in fields) o.put(k, v ?: JSONObject.NULL)
+        return o
+    }
+
+    private fun due(date: String, time: String? = null, tz: String? = null) =
+        JSONObject().put("date", date).apply { if (time != null) put("time", time); if (tz != null) put("tz", tz) }
+
+    private fun snapshot(vararg tasks: JSONObject, projects: JSONArray = JSONArray(), reminders: JSONArray = JSONArray()) =
+        Snapshot.fromServer(1, JSONArray(tasks.toList()), projects, JSONArray(), reminders)
+
+    private fun ids(s: Snapshot, me: String? = null, hidden: Set<String> = emptySet()) = s.today(today, noon, zone, me, hidden).map { it.id }
+
+    @Test fun todayHoldsDueTodayOrEarlierDeadlinesAndStartsThatHaveCome() {
+        val s = snapshot(
+            task("today", "due" to due("2026-12-20")),
+            task("overdue", "due" to due("2026-12-18")),
+            task("tomorrow", "due" to due("2026-12-21")),
+            task("deadline", "deadline" to "2026-12-19"),
+            task("deadline-ahead", "deadline" to "2026-12-25"),
+            task("started", "start" to "2026-12-19"),
+            task("starts-later-today", "start" to "2026-12-20", "start_time" to "18:00"),
+            task("deferred", "start" to "2026-12-24"),
+            task("someday", "start" to "someday"),
+            task("someday-but-due", "start" to "someday", "due" to due("2026-12-20")),
+            task("undated"),
+            task("done", "due" to due("2026-12-20"), "completed_at" to 5L),
+            task("deleted", "due" to due("2026-12-20"), "deleted_at" to 5L),
+        )
+        assertEquals(setOf("today", "overdue", "deadline", "started", "someday-but-due"), ids(s).toSet())
+    }
+
+    @Test fun orderIsDueDateThenTimeThenPriorityThenPosition() {
+        val s = snapshot(
+            task("c", "due" to due("2026-12-20")),
+            task("b", "due" to due("2026-12-20", "19:00")),
+            task("a", "due" to due("2026-12-20", "10:00")),
+            task("p1", "due" to due("2026-12-20"), "priority" to 1),
+            task("late", "due" to due("2026-12-01")),
+            task("undated-deadline", "deadline" to "2026-12-01"),
+            task("d", "due" to due("2026-12-20"), "position" to 0.5),
+        )
+        assertEquals(listOf("late", "a", "b", "p1", "d", "c", "undated-deadline"), ids(s))
+    }
+
+    @Test fun overdueIsBeforeTodayOrATimeThatHasPassed() {
+        val rows = snapshot(
+            task("past", "due" to due("2026-12-19")),
+            task("morning", "due" to due("2026-12-20", "10:00")),
+            task("evening", "due" to due("2026-12-20", "19:00")),
+            task("all-day", "due" to due("2026-12-20")),
+        ).today(today, noon, zone, null).associateBy { it.id }
+        assertTrue(rows.getValue("past").overdue)
+        assertTrue(rows.getValue("morning").overdue)
+        assertFalse(rows.getValue("evening").overdue)
+        assertFalse(rows.getValue("all-day").overdue)
+    }
+
+    @Test fun aZonedTimeIsShownOnThisPhonesClock() {
+        // 01:00 on the 21st in Zurich is 18:00 on the 20th in Chicago.
+        val row = snapshot(task("z", "due" to due("2026-12-21", "01:00", "Europe/Zurich"))).today(today, noon, zone, null).single()
+        assertEquals("2026-12-20", row.date)
+        assertEquals("18:00", row.time)
+        assertEquals("2026-12-21", row.occurrence)
+    }
+
+    @Test fun othersTasksArchivedProjectsAndTickedRowsStayOut() {
+        val projects = JSONArray()
+            .put(JSONObject().put("id", "live").put("name", "Home").put("color", "#ec4899"))
+            .put(JSONObject().put("id", "old").put("name", "Old").put("archived", true))
+        val s = snapshot(
+            task("mine", "due" to due("2026-12-20"), "assignee_id" to "me", "project_id" to "live"),
+            task("theirs", "due" to due("2026-12-20"), "assignee_id" to "bob"),
+            task("archived", "due" to due("2026-12-20"), "project_id" to "old"),
+            task("ticked", "due" to due("2026-12-20")),
+            projects = projects,
+        )
+        assertEquals(listOf("mine"), ids(s, me = "me", hidden = setOf("ticked")))
+        val row = s.today(today, noon, zone, "me").first { it.id == "mine" }
+        assertEquals("Home", row.project?.name)
+        assertNull(s.today(today, noon, zone, "me").first { it.id == "ticked" }.project)
+    }
+
+    @Test fun remindersCountOnlyLiveOnesAndTheCacheRoundTrips() {
+        val reminders = JSONArray()
+            .put(JSONObject().put("task_id", "r"))
+            .put(JSONObject().put("task_id", "r").put("deleted_at", 3))
+            .put(JSONObject().put("task_id", "r").put("dismissed_at", 3))
+            .put(JSONObject().put("task_id", "elsewhere"))
+        val s = snapshot(task("r", "due" to due("2026-12-20", "10:00"), "recurrence" to "every day"), reminders = reminders)
+        val again = Snapshot.parse(s.toJson().toString())!!
+        for (x in listOf(s, again)) {
+            val row = x.today(today, noon, zone, null).single()
+            assertEquals(1, row.reminders)
+            assertTrue(row.recurring)
+            assertEquals("10:00", row.time)
+        }
+    }
+
+    @Test fun projectColoursSnapToTheNearestAccent() {
+        assertEquals(R.color.red, Palette.nearest("#ef4444"))
+        assertEquals(R.color.peach, Palette.nearest("#f97316"))
+        assertEquals(R.color.green, Palette.nearest("#22c55e"))
+        assertEquals(R.color.blue, Palette.nearest("#3b82f6"))
+        assertEquals(R.color.violet, Palette.nearest("#8b5cf6"))
+        assertEquals(R.color.pink, Palette.nearest("#f5bde6"))
+        assertEquals(R.color.blue, Palette.nearest("#8aadf4"))
+        assertEquals(R.color.muted, Palette.nearest("#64748b"))
+        assertEquals(R.color.mauve, Palette.nearest(null))
+        assertEquals(R.color.mauve, Palette.nearest("tomato"))
+    }
+
+    @Test
+    fun quickAddReadsTheServersChips() {
+        val line = "Sample tomorrow 3pm p1 #nope"
+        val p = Parsed.from(line, JSONObject("""{"title":"Sample #nope","fields":{"due":{"date":"2026-12-21","time":"15:00"},"priority":1},
+            "chips":[{"kind":"due","text":"x","start":7,"end":19},{"kind":"priority","text":"P1","start":20,"end":22},
+                     {"kind":"unmatched","text":"#nope","start":23,"end":28},{"kind":"label","text":"bad","start":30,"end":40}]}"""))
+        assertEquals("Sample #nope", p.title)
+        assertEquals(listOf("due", "priority"), p.tokens.map { it.kind })
+        assertEquals("tomorrow 3pm", line.substring(p.token("due")!!.start, p.token("due")!!.end))
+        assertEquals(1, p.fields.getInt("priority"))
+    }
+
+    @Test
+    fun quickAddChipWordsAndEdits() {
+        val today = LocalDate.parse("2026-12-20")
+        assertEquals("Tomorrow 15:00", QuickText.dueLabel(today.plusDays(1), LocalTime.of(15, 0), today, true))
+        assertEquals("Today", QuickText.dueLabel(today, null, today, true))
+        assertEquals("Wednesday 3:00 PM", QuickText.dueLabel(today.plusDays(3), LocalTime.of(15, 0), today, false))
+        assertEquals("Jan 9 2027", QuickText.dueLabel(LocalDate.parse("2027-01-09"), null, today, true))
+        assertEquals(R.color.red, QuickText.dueTone(today.minusDays(2), today))
+        assertEquals(R.color.peach, QuickText.dueTone(today.plusDays(1), today))
+        assertEquals("At time of task", QuickText.reminderLabel(JSONArray("""[{"kind":"relative","offset_minutes":0}]""")))
+        assertEquals("30 min before", QuickText.reminderLabel(JSONArray("""[{"kind":"relative","offset_minutes":-30}]""")))
+        assertEquals("2 hours before", QuickText.reminderLabel(JSONArray("""[{"kind":"relative","offset_minutes":-120}]""")))
+        assertEquals(null, QuickText.reminderLabel(JSONArray()))
+
+        fun apply(text: String, token: Token?, words: String?) = QuickText.edit(text, token, words).let { (a, b, w) -> text.replaceRange(a, b, w) }
+        assertEquals("Sample today p1", apply("Sample tomorrow 3pm p1", Token("due", 7, 19), "today"))
+        assertEquals("Sample p1", apply("Sample tomorrow 3pm p1", Token("due", 7, 19), null))
+        assertEquals("Sample tomorrow ", apply("Sample", null, "tomorrow"))
+        assertEquals("tomorrow ", apply("", null, "tomorrow"))
+        assertEquals("sideproject", QuickText.norm("Side-Project "))
+    }
+
+    @Test
+    fun quickAddShorthands() {
+        assertEquals("Call mum tmr 3pm" to listOf(9), QuickText.shorthand("Call mum tom 3pm"))
+        assertEquals("Tmr gym, tdy rest" to listOf(0, 9), QuickText.shorthand("Tom gym, tod rest").let { it.first.replaceFirst("tmr", "Tmr") to it.second })
+        // Longer words, quoted words, projects and labels are left alone.
+        assertEquals("tomato today atom \"tom\" #tom @tod" to emptyList<Int>(), QuickText.shorthand("tomato today atom \"tom\" #tom @tod"))
+        // A swapped word the server kept in the title (a second date) reads as typed again.
+        assertEquals("Ask tom", QuickText.unswap("Ask tmr", "Ask tom friday", listOf(4), listOf(Token("due", 8, 14))))
+        assertEquals("Ask", QuickText.unswap("Ask", "Ask tom", listOf(4), listOf(Token("due", 4, 7))))
+    }
+
+    private fun rows(s: Snapshot, spec: ViewSpec) = s.rows(spec, today, noon, zone, null).map { it.id }
+
+    @Test
+    fun upcomingHoldsWhatIsAheadByDay() {
+        val s = snapshot(
+            task("today", "due" to due("2026-12-20")),
+            task("later", "due" to due("2026-12-28")),
+            task("tomorrow-late", "due" to due("2026-12-21", "18:00")),
+            task("tomorrow", "due" to due("2026-12-21", "09:00")),
+            task("deadline", "deadline" to "2026-12-22"),
+            task("someday", "due" to due("2026-12-23"), "start" to "someday", "project_id" to "p"),
+            task("waiting", "due" to due("2026-12-23"), "start" to "2026-12-22", "project_id" to "p"),
+            task("unplaced", "start" to "2026-12-24"),
+            projects = JSONArray().put(JSONObject().put("id", "p").put("name", "P")),
+        )
+        assertEquals(listOf("today", "tomorrow", "tomorrow-late", "deadline", "unplaced", "later"), rows(s, ViewSpec(ViewSpec.UPCOMING)))
+        assertEquals(listOf("today"), rows(s, ViewSpec()))
+    }
+
+    @Test
+    fun upcomingStartsWithWhatIsOverdueAndToday() {
+        val s = snapshot(
+            task("ahead", "due" to due("2026-12-21")),
+            task("today", "due" to due("2026-12-20")),
+            task("passed", "due" to due("2026-12-20", "09:00")),
+            task("late-deadline", "deadline" to "2026-12-18"),
+            task("late", "due" to due("2026-12-19")),
+            task("started", "start" to "2026-12-19", "due" to due("2026-12-22")),
+            task("deadline-today", "due" to due("2026-12-23"), "deadline" to "2026-12-20"),
+        )
+        val all = s.rows(ViewSpec(ViewSpec.UPCOMING), today, noon, zone, null)
+        assertEquals(
+            listOf("late" to "overdue", "late-deadline" to "overdue", "passed" to "2026-12-20", "today" to "2026-12-20", "deadline-today" to "2026-12-20", "ahead" to "2026-12-21", "started" to "2026-12-22"),
+            all.map { it.id to it.group },
+        )
+        // The other lists have no headings.
+        assertTrue(s.rows(ViewSpec(), today, noon, zone, null).all { it.group == null })
+    }
+
+    @Test
+    fun subTasksStandUnderTheirParent() {
+        val s = snapshot(
+            task("milk", "parent_id" to "shop", "position" to 1.0),
+            task("oat", "parent_id" to "milk", "position" to 1.0),
+            task("call", "position" to 2.0),
+            task("shop", "position" to 3.0),
+            task("eggs", "parent_id" to "shop", "position" to 4.0),
+            task("x", "parent_id" to "y", "position" to 5.0),
+            task("y", "parent_id" to "x", "position" to 6.0),
+            task("trip", "due" to due("2026-12-21"), "project_id" to "p"),
+            task("pack", "due" to due("2026-12-21"), "parent_id" to "trip", "priority" to 1, "project_id" to "p"),
+            task("fly", "due" to due("2026-12-22"), "parent_id" to "trip", "project_id" to "p"),
+            projects = JSONArray().put(JSONObject().put("id", "p").put("name", "P")),
+        )
+        fun shape(kind: String, hidden: Set<String> = emptySet()) = s.rows(ViewSpec(kind), today, noon, zone, null, hidden).map { it.id to it.depth }
+        assertEquals(listOf("call" to 0, "shop" to 0, "milk" to 1, "oat" to 2, "eggs" to 1, "x" to 0, "y" to 1), shape(ViewSpec.INBOX))
+        // Without its parent in the list, a sub-task is a row like any other.
+        assertEquals(listOf("milk" to 0, "oat" to 1, "call" to 0, "eggs" to 0), shape(ViewSpec.INBOX, setOf("shop", "x", "y")))
+        // Due another day than its parent, it stays under its own day.
+        assertEquals(listOf("trip" to 0, "pack" to 1, "fly" to 0), shape(ViewSpec.UPCOMING))
+        assertTrue(s.rows(ViewSpec(ViewSpec.UPCOMING), today, noon, zone, null)[1].sameProject)
+    }
+
+    @Test
+    fun inboxHoldsTheUnplacedAndFollowsParents() {
+        val s = snapshot(
+            task("b", "position" to 2.0),
+            task("a", "position" to 1.0),
+            task("dated", "due" to due("2026-12-20")),
+            task("placed", "project_id" to "p"),
+            task("child-of-placed", "parent_id" to "placed"),
+            task("done-parent", "project_id" to "p", "completed_at" to 5),
+            task("child-of-done", "parent_id" to "done-parent"),
+            task("child-of-a", "parent_id" to "a", "position" to 3.0),
+            task("deadline-only", "deadline" to "2026-12-30", "position" to 4.0),
+            task("week", "sector" to "2026-W52"),
+            task("someday", "start" to "someday"),
+            projects = JSONArray().put(JSONObject().put("id", "p").put("name", "P")),
+        )
+        assertEquals(listOf("a", "child-of-a", "b", "deadline-only"), rows(s, ViewSpec(ViewSpec.INBOX)))
+        // The cache keeps the answer, and a ticked project does not empty the Inbox.
+        val again = Snapshot.parse(s.toJson().toString())!!
+        assertEquals(listOf("a", "child-of-a", "b", "deadline-only"), rows(again, ViewSpec(ViewSpec.INBOX, projects = setOf("p"))))
+        assertEquals("a", again.task("a")?.id)
+    }
+
+    @Test
+    fun aViewIsNarrowedToTickedProjectsAndLabels() {
+        val s = snapshot(
+            task("home", "due" to due("2026-12-20"), "project_id" to "h", "labels" to JSONArray().put("l1")),
+            task("work", "due" to due("2026-12-20"), "project_id" to "w", "labels" to JSONArray().put("l2")),
+            task("none", "due" to due("2026-12-20")),
+            projects = JSONArray().put(JSONObject().put("id", "h").put("name", "Home")).put(JSONObject().put("id", "w").put("name", "Work")),
+        )
+        assertEquals(setOf("home", "work", "none"), rows(s, ViewSpec()).toSet())
+        assertEquals(listOf("home"), rows(s, ViewSpec(projects = setOf("h"))))
+        assertEquals(setOf("home", "none"), rows(s, ViewSpec(projects = setOf("h", ViewSpec.NO_PROJECT))).toSet())
+        assertEquals(listOf("work"), rows(s, ViewSpec(labels = setOf("l2"))))
+        assertEquals(emptyList<String>(), rows(s, ViewSpec(projects = setOf("h"), labels = setOf("l2"))))
+
+        val spec = ViewSpec(ViewSpec.UPCOMING, setOf("h", ViewSpec.NO_PROJECT), setOf("l1"))
+        assertEquals(spec, ViewSpec.parse(spec.toJson().toString()))
+        assertEquals(ViewSpec(), ViewSpec.parse("nonsense"))
+
+        // A ticked task takes its open sub-tasks along, at every level; a repeating one leaves them for its next date.
+        val tree = snapshot(
+            task("shop", "due" to due("2026-12-20")),
+            task("milk", "parent_id" to "shop"),
+            task("oat", "parent_id" to "milk"),
+            task("eggs", "parent_id" to "shop", "completed_at" to 1L),
+            task("bread", "parent_id" to "shop", "due" to due("2026-12-21")),
+            task("other"),
+            task("weekly", "due" to due("2026-12-20"), "recurrence" to "every week"),
+            task("step", "parent_id" to "weekly"),
+        )
+        assertEquals(setOf("milk", "oat", "bread"), tree.doneWith("shop").toSet())
+        assertEquals(listOf("oat"), tree.doneWith("milk"))
+        assertEquals(emptyList<String>(), tree.doneWith("weekly"))
+        assertEquals(emptyList<String>(), tree.doneWith("other"))
+
+        // A day of a habit that was ticked and taken back stands apart from it, and is a habit all the same.
+        val apart = snapshot(
+            task("read", "due" to due("2026-12-21"), "recurrence" to "every day", "habit" to true),
+            task("read-today", "due" to due("2026-12-20"), "series_id" to "read"),
+            task("bins", "due" to due("2026-12-21"), "recurrence" to "every day"),
+            task("bins-today", "due" to due("2026-12-20"), "series_id" to "bins"),
+        )
+        assertEquals(mapOf("read-today" to true, "bins-today" to false), apart.rows(ViewSpec(), today, noon, zone, null).associate { it.id to it.habit })
+        assertEquals(listOf("bins-today"), rows(apart, ViewSpec(hideHabits = true)))
+
+        // Habits are left out where a widget hides them, also from the cache; the choice is kept.
+        val h = snapshot(task("run", "due" to due("2026-12-20"), "recurrence" to "every day", "habit" to true), task("bins", "due" to due("2026-12-20"), "recurrence" to "every day"))
+        val hiding = ViewSpec(hideHabits = true)
+        assertEquals(setOf("run", "bins"), rows(h, ViewSpec()).toSet())
+        assertEquals(mapOf("run" to true, "bins" to false), h.rows(ViewSpec(), today, noon, zone, null).associate { it.id to it.habit })
+        assertEquals(listOf("bins"), rows(h, hiding))
+        assertEquals(listOf("bins"), rows(Snapshot.parse(h.toJson().toString())!!, hiding))
+        assertEquals(hiding, ViewSpec.parse(hiding.toJson().toString()))
+        assertEquals(ViewSpec(), ViewSpec.parse(null))
+        assertTrue(spec.filtered)
+        assertFalse(ViewSpec(ViewSpec.INBOX, projects = setOf("h")).filtered)
+        assertEquals("/inbox", ViewSpec(ViewSpec.INBOX).path)
+    }
+
+    @Test
+    fun quickAddJoinsNeighbouringStretchesOfOneKind() {
+        // The parser on the phone reports a date and its time apart.
+        val line = "Sample tomorrow 3pm p1 then 5pm"
+        val p = Parsed.from(line, JSONObject("""{"title":"Sample then","fields":{},
+            "chips":[{"kind":"priority","start":20,"end":22},{"kind":"due","start":16,"end":19},{"kind":"due","start":7,"end":15},{"kind":"due","start":28,"end":31}]}"""))
+        assertEquals(listOf("due" to "tomorrow 3pm", "priority" to "p1", "due" to "5pm"), p.tokens.map { it.kind to line.substring(it.start, it.end) })
+        assertEquals(2, p.tokens("due").size)
+        val q = QuickText.parsed("Ask tom friday", QuickText.Sent("Ask tmr friday", listOf(4), emptyList()), JSONObject("""{"title":"Ask tmr","fields":{},"chips":[{"kind":"due","start":8,"end":14}]}"""))
+        assertEquals("Ask tom", q.title)
+    }
+
+    @Test
+    fun aTaskWaitingToBeSentShowsWhereItWillBe() {
+        var typed = 10L
+        fun add(key: String, fields: String?) =
+            Add(key, "line $key", "", "2026-12-20", "12:00", fields?.let { "title $key" }, fields?.let { JSONObject(it) }, typed++)
+        val s = snapshot(task("there", "due" to due("2026-12-20")), projects = JSONArray().put(JSONObject().put("id", "p").put("name", "P")))
+            .with(listOf(
+                add("plain", "{}"),
+                add("tomorrow", """{"due":{"date":"2026-12-21","time":"15:00"},"priority":1,"project_id":"p","labels":[{"id":"l1","name":"a"},{"name":"new"}]}"""),
+                add("today", """{"due":{"date":"2026-12-20"}}"""),
+                add("unread", null),
+                add("deadline", """{"deadline":"2026-12-30"}"""),
+            ).map { it.task() })
+        val today = s.rows(ViewSpec(), today, noon, zone, null)
+        assertEquals(listOf("there", "add:today"), today.map { it.id })
+        assertEquals(listOf(false, true), today.map { it.waiting })
+        val upcoming = s.rows(ViewSpec(ViewSpec.UPCOMING), today = this.today, now = noon, zone = zone, me = null)
+        assertEquals(listOf("there", "add:today", "add:tomorrow", "add:deadline"), upcoming.map { it.id })
+        assertEquals("title tomorrow", upcoming[2].title)
+        assertEquals(1, upcoming[2].priority)
+        assertEquals("P", upcoming[2].project?.name)
+        // No date named: no due date, so it waits in the Inbox. Unread by the phone: its line is the title. In the order typed.
+        val inbox = s.rows(ViewSpec(ViewSpec.INBOX), this.today, noon, zone, null)
+        assertEquals(listOf("add:plain", "add:unread", "add:deadline"), inbox.map { it.id })
+        assertEquals("line unread", inbox[1].title)
+        assertNull(add("plain", "{}").task().due)
+        assertEquals(listOf("add:tomorrow"), rows(s, ViewSpec(ViewSpec.UPCOMING, projects = setOf("p"))))
+
+        val kept = Add.parse(add("tomorrow", """{"due":{"date":"2026-12-21"}}""").toJson())!!
+        assertEquals("2026-12-21", kept.task().due?.date)
+        assertEquals("title tomorrow", kept.title)
+        assertNull(Add.parse(add("unread", null).toJson())!!.fields)
+        assertEquals("line plain", add("plain", """{"project_id":"gone"}""").plain().task().title)
+        assertNull(add("plain", """{"project_id":"gone"}""").plain().task().projectId)
+    }
+
+    @Test
+    fun subTasksAndChangesMadeInThePane() {
+        val s = snapshot(
+            task("parent", "due" to due("2026-12-20"), "project_id" to "p"),
+            task("kid-b", "parent_id" to "parent", "project_id" to "p", "position" to 2.0),
+            task("kid-a", "parent_id" to "parent", "project_id" to "p", "position" to 1.0, "priority" to 1),
+            task("kid-done", "parent_id" to "parent", "project_id" to "p", "completed_at" to 5),
+            task("other", "due" to due("2026-12-20")),
+            projects = JSONArray().put(JSONObject().put("id", "p").put("name", "P")),
+        )
+        // Sub-tasks without a date stand under their parent, uncounted; its pane has them, and the cache keeps them.
+        assertEquals(listOf("other", "parent", "kid-a", "kid-b"), rows(s, ViewSpec()))
+        assertEquals(listOf(false, false, true, true), s.rows(ViewSpec(), today, noon, zone, null).map { it.along })
+        assertEquals(listOf(0, 0, 1, 1), s.rows(ViewSpec(), today, noon, zone, null).map { it.depth })
+        assertEquals("kid-a", Snapshot.parse(s.toJson().toString())!!.task("kid-a")?.title)
+        assertEquals(listOf("kid-a", "kid-b"), s.children("parent").map { it.id })
+        assertEquals(listOf("kid-b"), s.children("parent", setOf("kid-a")).map { it.id })
+        val again = Snapshot.parse(s.toJson().toString())!!
+        assertEquals(listOf(Sub("kid-a", "parent", "kid-a", 1), Sub("kid-b", "parent", "kid-b", 4)), again.children("parent"))
+
+        // A change shows before the server confirms it; a deleted task takes its sub-tasks along.
+        val moved = again.replace(again.task("parent")!!.copy(title = "renamed", due = Due("2026-12-25", null, null), priority = 2))
+        assertEquals(listOf("other"), rows(moved, ViewSpec()))
+        moved.rows(ViewSpec(ViewSpec.UPCOMING), today, noon, zone, null).let { r ->
+            assertEquals(listOf("kid-a", "kid-b", "other", "renamed"), r.map { it.title }.sorted())
+            assertEquals(listOf("renamed", "kid-a", "kid-b"), r.takeLast(3).map { it.title })
+            assertEquals(setOf("2026-12-25"), r.takeLast(3).map { it.group }.toSet())
+        }
+        assertEquals(2, moved.children("parent").size)
+        val gone = moved.without("parent")
+        assertNull(gone.task("parent"))
+        assertTrue(gone.children("parent").isEmpty())
+
+        // A sub-task typed offline: under its parent, in its project, and without a date.
+        val sub = Add("k", "buy screws", "", "2026-12-20", "12:00", "buy screws", JSONObject(), 1, "parent", "p")
+        assertEquals("parent", sub.task().parentId)
+        assertEquals("p", sub.task().projectId)
+        assertNull(sub.task().due)
+        assertFalse(sub.task().inbox)
+        assertEquals("parent", Add.parse(sub.toJson())!!.plain().parent)
+    }
+
+    @Test
+    fun timesTypedWithoutAColon() {
+        fun sent(line: String) = QuickText.sent(line, 2026).text
+        assertEquals("call mom 21:30", sent("call mom 2130"))
+        assertEquals("call mom 9:30pm", sent("call mom 930pm"))
+        assertEquals("gym tmr 09:30, then 11:30 AM and 12:05 pm.", sent("gym tom 0930, then 1130 AM and 1205 pm."))
+        assertEquals("fri 18:00", sent("fri 1800"))
+        // A lone a or p on an hour is am or pm.
+        assertEquals("call mom 9pm", sent("call mom 9p"))
+        assertEquals("gym 9am, lunch 12:30pm then 9:30PM and 11:05am.", sent("gym 9a, lunch 1230p then 9:30P and 1105a."))
+        for (line in listOf("gate 13a", "row 0p", "9:75p", "1375p", "9pa", "a9p", "\"9p\"", "#9a", "9 p")) assertEquals(line, sent(line))
+        val half = QuickText.sent("nap 930p or 9a", 2026)
+        assertEquals("nap 9:30pm or 9am", half.text)
+        assertEquals("nap 930p", QuickText.parsed("nap 930p or 9a", half, JSONObject("""{"title":"nap 9:30pm","fields":{},"chips":[{"kind":"due","start":14,"end":17}]}""")).title)
+        assertEquals("nap or 9a", QuickText.parsed("nap 930p or 9a", half, JSONObject("""{"title":"nap or 9am","fields":{},"chips":[{"kind":"due","start":4,"end":10}]}""")).title)
+
+        // Not times: no such hour or minute, three bare digits, part of a word, quoted, a project, a year.
+        for (line in listOf("buy 500 nails", "flight 2460", "room 2475 at 1330pm", "a2130 2130b 21300", "\"2130\" #2130 @0930", "taxes 2026", "plan 2027", "trip dec 25 2030", "trip 25th december, 2031", "9pm 21:30 9:30pm")) {
+            assertEquals(line, sent(line))
+        }
+        // A past year is no date to come, so after a date it is a time; and so is a year far off standing alone.
+        assertEquals("dinner dec 25 20:15", sent("dinner dec 25 2015"))
+        assertEquals("call 20:30", sent("call 2030"))
+
+        // What the parser says about the line it was sent is told of the line as typed.
+        val line = "call mom tom 2130 p1 and 0930"
+        val s = QuickText.sent(line, 2026)
+        assertEquals("call mom tmr 21:30 p1 and 09:30", s.text)
+        assertEquals(listOf(15, 27), s.colons)
+        val p = QuickText.parsed(line, s, JSONObject("""{"title":"call mom and 09:30","fields":{},
+            "chips":[{"kind":"due","start":9,"end":12},{"kind":"due","start":13,"end":18},{"kind":"priority","start":19,"end":21}]}"""))
+        assertEquals(listOf("due" to "tom 2130", "priority" to "p1"), p.tokens.map { it.kind to line.substring(it.start, it.end) })
+        assertEquals("call mom and 0930", p.title)
+    }
+
+    @Test
+    fun aDescriptionInPlainWords() {
+        assertEquals("", Notes.plain(" \n "))
+        assertEquals("Call 2 * 3 * 4 snake_case_name", Notes.plain("Call 2 * 3 * 4 snake_case_name"))
+        assertEquals(
+            "Plan\n\nSee the site and code\n• one\n  • two\n☐ open\n☑ done\nquoted",
+            Notes.plain("## Plan\r\n\r\n\r\n\r\nSee [the site](https://example.com/a) and `code`\n- one\n  * two\n- [ ] open\n- [x] done\n> quoted\n\n---\n"),
+        )
+        assertEquals("Plan", Notes.firstLine("Plan\n\nmore"))
+        assertEquals("", Notes.firstLine(""))
+    }
+
+    @Test
+    fun remindersToShowAndTheNextToWakeFor() {
+        val hour = 3_600_000L
+        val now = 1_000 * hour
+        fun reminder(id: String, task: String, at: Long?, vararg more: Pair<String, Any>) =
+            JSONObject().put("id", id).put("task_id", task).put("fire_at", at ?: JSONObject.NULL).apply { more.forEach { put(it.first, it.second) } }
+        val s = Snapshot.fromServer(
+            now,
+            JSONArray().put(task("a", "due" to due("2026-12-20"), "description" to "Bring **the** form\n\nand a pen")).put(task("undated")).put(task("done", "completed_at" to 5)),
+            JSONArray(), JSONArray(),
+            JSONArray()
+                .put(reminder("r-late", "a", now - hour))
+                .put(reminder("r-soon", "a", now + hour))
+                .put(reminder("r-later", "undated", now + 2 * hour))
+                .put(reminder("r-old", "a", now - 80 * hour))
+                .put(reminder("r-done", "done", now + hour))
+                .put(reminder("r-dismissed", "a", now + hour, "dismissed_at" to now + hour))
+                .put(reminder("r-deleted", "a", now + hour, "deleted_at" to 9))
+                .put(reminder("r-untimed", "a", null)),
+        )
+        // Live reminders of open tasks, dated or not, soonest first; the cache keeps them.
+        assertEquals(listOf("r-late", "r-soon", "r-later"), s.alarms.map { it.id })
+        assertEquals("undated", s.alarms.last().title)
+        // With the description, for the notification.
+        assertEquals("Bring the form\n\nand a pen", s.alarms.first().notes)
+        assertEquals("", s.alarms.last().notes)
+        val again = Snapshot.parse(s.toJson().toString())!!
+        assertEquals(s.alarms, again.alarms)
+        assertEquals("renamed", again.replace(again.task("a")!!.copy(title = "renamed")).alarms.first().title)
+        assertEquals(listOf("r-later"), again.without("a").alarms.map { it.id })
+
+        // One an hour late is still shown; the next alarm is for the soonest ahead.
+        val grace = 12 * hour
+        val p = ReminderPlan.plan(s.alarms, emptySet(), emptySet(), 0, now, grace)
+        assertEquals(listOf("r-late"), p.show.map { it.id })
+        assertEquals(now + hour, p.next)
+        assertEquals(3, p.live.size)
+        // Not twice, not from before notifications were turned on, not past the grace, not for a task ticked here.
+        val shown = setOf(ReminderPlan.key(s.alarms[0]))
+        assertTrue(ReminderPlan.plan(s.alarms, emptySet(), shown, 0, now, grace).show.isEmpty())
+        assertTrue(ReminderPlan.plan(s.alarms, emptySet(), emptySet(), now - 60_000, now, grace).show.isEmpty())
+        assertTrue(ReminderPlan.plan(s.alarms, emptySet(), emptySet(), 0, now + 13 * hour, grace).show.none { it.id == "r-late" })
+        val ticked = ReminderPlan.plan(s.alarms, setOf("a"), emptySet(), 0, now, grace)
+        assertTrue(ticked.show.isEmpty())
+        assertEquals(now + 2 * hour, ticked.next)
+        assertEquals(setOf(ReminderPlan.key(s.alarms[2])), ticked.live)
+        // A reminder that moved fires again at its new time.
+        val moved = s.alarms.map { if (it.id == "r-late") it.copy(fireAt = now + 30 * 60_000) else it }
+        assertEquals(now + 30 * 60_000, ReminderPlan.plan(moved, emptySet(), shown, 0, now, grace).next)
+        assertEquals(setOf("x@" + (now - hour)), ReminderPlan.pruned(setOf("x@" + (now - hour), "y@" + (now - 100 * hour)), now))
+
+        // A dismissal from before the firing time was of an earlier firing.
+        val earlier = Snapshot.fromServer(now, JSONArray().put(task("a", "due" to due("2026-12-20"))), JSONArray(), JSONArray(), JSONArray().put(reminder("r", "a", now + hour, "dismissed_at" to now - hour)))
+        assertEquals(listOf("r"), earlier.alarms.map { it.id })
+
+        // Set for a time already gone: not a reminder. Set before it: one, however late.
+        val set = Snapshot.fromServer(
+            now, JSONArray().put(task("a", "due" to due("2026-12-20"))), JSONArray(), JSONArray(),
+            JSONArray().put(reminder("r-past", "a", now - hour / 2, "created_at" to now)).put(reminder("r-missed", "a", now - hour / 2, "created_at" to now - hour)),
+        )
+        assertEquals(listOf("r-missed"), set.alarms.map { it.id })
+        // Moved to a time gone before the last refresh: as good as shown. Known then, or passed since: still shown.
+        val known = setOf(ReminderPlan.key(s.alarms[0]))
+        assertTrue(ReminderPlan.past(s.alarms, known, now - 60_000).isEmpty())
+        assertEquals(known, ReminderPlan.past(s.alarms, setOf("r-late@" + (now + hour)), now - 60_000))
+        assertTrue(ReminderPlan.past(s.alarms, emptySet(), now - 2 * hour).isEmpty())
+        assertTrue(ReminderPlan.past(s.alarms, emptySet(), 0).isEmpty())
+
+        // Snoozed here: fires again later, until the reminder moves or goes, or the later time is long past.
+        val late = s.alarms[0]
+        val z = ReminderPlan.Snoozed(late.copy(fireAt = now + 10 * 60_000), late.fireAt)
+        assertEquals(1, ReminderPlan.standing(listOf(z), s.alarms, now, grace).size)
+        assertTrue(ReminderPlan.standing(listOf(z), moved, now, grace).isEmpty())
+        assertTrue(ReminderPlan.standing(listOf(z), s.alarms.drop(1), now, grace).isEmpty())
+        assertTrue(ReminderPlan.standing(listOf(z), s.alarms, now + 13 * hour, grace).isEmpty())
+        assertEquals(now + 10 * 60_000, ReminderPlan.plan(s.alarms + z.alarm, emptySet(), shown, 0, now, grace).next)
+
+        // A due date given to a task asks for the account's default reminder; other changes do not.
+        assertEquals("/tasks/a%2Fb?default_reminder=true", Edits.path("a/b", JSONObject().put("due", JSONObject().put("date", "2026-12-25"))))
+        assertEquals("/tasks/a", Edits.path("a", JSONObject().put("due", JSONObject.NULL)))
+        assertEquals("/tasks/a", Edits.path("a", JSONObject().put("priority", 1)))
+    }
+
+    @Test
+    fun openTodoThemesBecomeThisAppsColours() {
+        // The themes OpenTodo ships, as its own code derived them (parser/themes.mjs).
+        val shipped = Skin.list(JSONObject(java.io.File("src/main/assets/themes.json").readText()).getJSONArray("themes").toString(), "builtin:")
+        assertEquals(16, shipped.size)
+        assertEquals(listOf("builtin:opentodo-dark", "builtin:opentodo-light"), shipped.take(2).map { it.key })
+        assertEquals(7, shipped.count { !it.dark })
+        for (s in shipped) {
+            val c = Skins.colors(s.tokens)
+            // Every colour this app has takes one of the theme's.
+            assertEquals(s.name, Skins.TOKENS.keys + "divider", c.keys)
+            assertEquals(s.name, 3, Skins.swatch(s.tokens)!!.dots.size)
+            assertEquals(s.name, 0x1f, c.getValue("divider") ushr 24)
+        }
+        val mocha = shipped.first { it.key == "builtin:catppuccin-mocha" }
+        assertEquals("Catppuccin Mocha", mocha.name)
+        assertTrue(mocha.dark)
+        val c = Skins.colors(mocha.tokens)
+        assertEquals(0xff1e1e2e.toInt(), c["base"])
+        assertEquals(0xff181825.toInt(), c["mantle"])
+        assertEquals(0xff313244.toInt(), c["surface0"])
+        assertEquals(0xffcdd6f4.toInt(), c["text"])
+        assertEquals(0xffcba6f7.toInt(), c["mauve"])
+        assertEquals(0xff181825.toInt(), c["on_accent"])
+        // Kept and read back as chosen; a theme edited in OpenTodo takes its new colours, one that is gone stays.
+        assertEquals(mocha, Skin.parse(mocha.toJson().toString()))
+        val edited = mocha.copy(tokens = mocha.tokens + ("surface" to "#000000"))
+        assertEquals(edited, Skin.parse(ThemeStore.refreshed(mocha.toJson().toString(), listOf(edited))))
+        assertEquals(mocha, Skin.parse(ThemeStore.refreshed(mocha.toJson().toString(), emptyList())))
+        assertEquals("", ThemeStore.refreshed("", listOf(edited)))
+        // The theme chosen in OpenTodo, by its key and side.
+        assertEquals(mocha, Skin.parse(ThemeStore.pick(shipped, "builtin:catppuccin-mocha", true)))
+        assertEquals("", ThemeStore.pick(shipped, "builtin:catppuccin-mocha", false))
+        assertEquals("", ThemeStore.pick(shipped, "user:gone", true))
+        assertEquals(null, Skins.rgb("oklch(1 0 0)"))
+        assertEquals(null, Skin.parse("{}"))
+
+        // Chosen as families: a light and a dark variant, as OpenTodo pairs them; Nord and Dracula are dark only.
+        val families = Families.of(shipped)
+        assertEquals(listOf("OpenTodo", "Catppuccin", "Dracula", "Gruvbox", "Nord", "One", "Ros\u00e9 Pine", "Solarized", "Tokyo Night"), families.map { it.name })
+        assertEquals(listOf("Dracula", "Nord"), families.filter { it.light == null }.map { it.name })
+        assertEquals("Dark only", families.first { it.name == "Nord" }.detail)
+        val cat = families.first { it.name == "Catppuccin" }
+        assertEquals("builtin:catppuccin-latte" to "builtin:catppuccin-mocha", cat.light!!.key to cat.dark!!.key)
+        assertEquals("Light and dark", cat.detail)
+        assertTrue(cat.isChosen("builtin:catppuccin-latte", "builtin:catppuccin-mocha"))
+        assertEquals(mocha.key, cat.side(true)!!.key)
+        assertEquals("builtin:nord", families.first { it.name == "Nord" }.side(false)!!.key)
+        // The account's own are paired by name: the same but for the word that says the side.
+        fun mine(id: String, name: String, kind: String) = mocha.copy(key = "user:$id", name = name, kind = kind, family = null)
+        val own = Families.of(listOf(mine("a", "Forest (light)", "light"), mine("b", "Forest Dark", "dark"), mine("c", "Sand", "light"), mine("d", "Ink Night", "dark"), mine("e", "Ink Dark", "dark"), mine("f", "Ink Light", "light")))
+        assertEquals(listOf("Forest", "Sand", "Ink Night", "Ink Dark", "Ink Light"), own.map { it.name })
+        assertEquals("user:a" to "user:b", own[0].light!!.key to own[0].dark!!.key)
+        assertEquals("Light only", own[1].detail)
+        assertEquals("user", own[0].source)
+        // The server's and the account's are never paired with each other.
+        assertEquals(2, Families.of(listOf(mine("a", "Forest Light", "light"), mine("b", "Forest Dark", "dark").copy(key = "instance:b"))).size)
+    }
+
+    @Test
+    fun theColourTableAndroidLaysOverTheApps() {
+        val names = mapOf(3 to "base", 7 to "text", 9 to "mauve")
+        val table = Arsc.table("io.github.titandrive.otterdo", 0x7f, 5, names, mapOf(3 to 0xff112233.toInt(), 7 to 0xff445566.toInt()), mapOf(9 to 0xffaabbcc.toInt()))
+        val b = java.nio.ByteBuffer.wrap(table).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        fun kind(at: Int) = b.getShort(at).toInt() and 0xffff
+        fun head(at: Int) = b.getShort(at + 2).toInt() and 0xffff
+        fun size(at: Int) = b.getInt(at + 4)
+        // The table: one package, after an empty pool of strings.
+        assertEquals(0x0002, kind(0))
+        assertEquals(table.size, size(0))
+        assertEquals(1, b.getInt(8))
+        assertEquals(0x0001, kind(12))
+        val pkg = 12 + size(12)
+        assertEquals(0x0200, kind(pkg))
+        assertEquals(288, head(pkg))
+        assertEquals(table.size, pkg + size(pkg))
+        assertEquals(0x7f, b.getInt(pkg + 8))
+        assertEquals("io.github.titandrive.otterdo", (0 until 128).map { b.getChar(pkg + 12 + 2 * it) }.joinToString("").trimEnd('\u0000'))
+        // Its chunks, in order: type names, entry names, the type's spec, then light and dark values.
+        val chunks = ArrayList<Int>()
+        var at = pkg + 288
+        while (at < table.size) {
+            chunks.add(at)
+            at += size(at)
+        }
+        assertEquals(table.size, at)
+        assertEquals(listOf(0x0001, 0x0001, 0x0202, 0x0201, 0x0201), chunks.map { kind(it) })
+        assertEquals(pkg + b.getInt(pkg + 268), chunks[0])
+        assertEquals(pkg + b.getInt(pkg + 276), chunks[1])
+        assertEquals(5, b.getInt(chunks[0] + 8))
+        assertEquals(3, b.getInt(chunks[1] + 8))
+        assertEquals(10, b.getInt(chunks[2] + 12))
+        for ((chunk, dark, values) in listOf(Triple(chunks[3], false, mapOf(3 to 0xff112233.toInt(), 7 to 0xff445566.toInt())), Triple(chunks[4], true, mapOf(9 to 0xffaabbcc.toInt())))) {
+            assertEquals(5, b.get(chunk + 8).toInt())
+            assertEquals(10, b.getInt(chunk + 12))
+            val start = b.getInt(chunk + 16)
+            assertEquals(84 + 40, start)
+            assertEquals(64, b.getInt(chunk + 20))
+            assertEquals(if (dark) 0x20 else 0, b.get(chunk + 20 + 29).toInt())
+            assertEquals(if (dark) 8 else 0, b.getShort(chunk + 20 + 24).toInt())
+            for (i in 0 until 10) {
+                val offset = b.getInt(chunk + 84 + 4 * i)
+                if (i !in values) {
+                    assertEquals(-1, offset)
+                    continue
+                }
+                val e = chunk + start + offset
+                assertEquals(8, b.getShort(e).toInt())
+                assertEquals(0x1c, b.get(e + 8 + 3).toInt())
+                assertEquals(values[i], b.getInt(e + 12))
+            }
+            assertEquals(size(chunk), start + 16 * values.size)
+        }
+        // One side only: one set of values.
+        val light = Arsc.table("p", 0x7f, 2, names, mapOf(3 to 1), null)
+        assertTrue(light.size < table.size)
+    }
+
+    @Test
+    fun theTaskPanesButtonsKeepTheirOrderAndFillTheirRows() {
+        val all = TaskButtons.ALL.keys.toList()
+        assertEquals(all, TaskButtons.order(""))
+        // Kept order first, unknown and repeated names dropped, the rest behind.
+        assertEquals(listOf("move", "labels") + (all - setOf("move", "labels")), TaskButtons.order("move,gone,labels,move"))
+        assertEquals(setOf("deadline"), TaskButtons.hidden("deadline,gone"))
+        // All in one row where they fit, else two even ones.
+        assertEquals(6, TaskButtons.columns(6, 6))
+        assertEquals(3, TaskButtons.columns(6, 4))
+        assertEquals(3, TaskButtons.columns(5, 4))
+        assertEquals(2, TaskButtons.columns(6, 2))
+        assertEquals(1, TaskButtons.columns(1, 6))
+    }
+
+    @Test
+    fun aTaskGoesToTheDefaultLocationUnlessItsLineNamesOne() {
+        val there = setOf("p", "q")
+        assertNull(AddTo.project(AddTo.INBOX, "p", there))
+        assertEquals("q", AddTo.project("q", "p", there))
+        assertEquals("p", AddTo.project(AddTo.LAST, "p", there))
+        assertNull(AddTo.project(AddTo.LAST, "", there))
+        assertNull(AddTo.project("gone", "p", there))
+        assertNull(AddTo.project(AddTo.SMART, "p", there))
+
+        fun add(fields: String) = Add("k", "buy screws", "", "2026-12-20", "12:00", "buy screws", JSONObject(fields), 1, null, "p")
+        assertEquals("p", add("{}").task().projectId)
+        assertFalse(add("{}").task().inbox)
+        assertEquals("q", add("""{"project_id":"q"}""").task().projectId)
+        assertNull(add("""{"sector":"s"}""").task().projectId)
+        // Kept for later it still goes there; refused by the server, it goes to the Inbox.
+        assertEquals("p", Add.parse(add("{}").toJson())!!.task().projectId)
+        assertNull(add("{}").plain().task().projectId)
+    }
+
+    @Test
+    fun wordsTypedIntoATitleChangeTheTask() {
+        val labels = listOf(Named("l1", "home", null))
+        fun task(due: Due?) = Task("t", "call bob", null, null, 4, due, null, null, null, listOf("l0"), false, null, 0.0)
+        fun read(line: String, fields: String, vararg words: Pair<String, String>) =
+            Parsed(line, "", JSONObject(fields), words.map { (kind, w) -> line.indexOf(w).let { Token(kind, it, it + w.length) } })
+        fun change(t: Task, p: Parsed) = TitleEdit.change(t, p.line, p, labels, zone)
+
+        // A time alone: on the day the task has, else on the day the parser says.
+        val time = read("call bob 1727", """{"due":{"date":"2026-12-20","time":"17:27"}}""", "due" to "1727")
+        val dated = change(task(Due("2026-12-25", null, null)), time)
+        assertEquals("""{"date":"2026-12-25","time":"17:27"}""", dated.patch.getJSONObject("due").toString())
+        assertFalse(dated.patch.has("title"))
+        assertEquals("17:27", dated.local(task(null)).due?.time)
+        assertEquals("2026-12-20", change(task(null), time).patch.getJSONObject("due").getString("date"))
+        for (w in listOf("at 5pm", "9p", "9:30a", "noon")) {
+            val p = read("call bob $w", """{"due":{"date":"2026-12-20","time":"09:00"}}""", "due" to w)
+            assertEquals(w, "2026-12-25", change(task(Due("2026-12-25", "08:00", null)), p).patch.getJSONObject("due").getString("date"))
+        }
+
+        // A day alone keeps the time; the rest goes where it belongs, and what a title cannot set stays in it.
+        val all = change(
+            task(Due("2026-12-20", "08:00", null)),
+            read("call ann friday p1 @home @new remind me", """{"due":{"date":"2026-12-25"},"priority":1,"labels":[{"id":"l1","name":"home"},{"name":"new"}]}""",
+                "due" to "friday", "priority" to "p1", "label" to "@home", "label" to "@new", "reminder" to "remind me"),
+        )
+        assertEquals("call ann @new remind me", all.patch.getString("title"))
+        assertEquals("""{"date":"2026-12-25","time":"08:00"}""", all.patch.getJSONObject("due").toString())
+        assertEquals(1, all.patch.getInt("priority"))
+        assertEquals("""["l0","l1"]""", all.patch.getJSONArray("labels").toString())
+
+        // Nothing but a date is a name; nothing read is a plain rename.
+        assertEquals("friday", change(task(null), read("friday", """{"due":{"date":"2026-12-25"}}""", "due" to "friday")).patch.getString("title"))
+        assertEquals("""{"title":"call ann"}""", TitleEdit.change(task(null), "call ann ", null, labels, zone).patch.toString())
+
+        // Words that are only words: masked in place for the parser, back in the title it answers with.
+        val line = "Ask tom about May friday"
+        val plain = listOf(14..16, 4..6)
+        val masked = QuickText.mask(line, plain)
+        assertEquals(line.length, masked.length)
+        assertFalse(masked.contains("tom") || masked.contains("May"))
+        val p = QuickText.unmask(Parsed(masked, masked.removeSuffix(" friday"), JSONObject(), listOf(Token("due", 18, 24))), line, plain)
+        assertEquals("Ask tom about May", p.title)
+        assertEquals(line, p.line)
+    }
+
+    @Test
+    fun aTickIsHeldForAMoment() {
+        val p = Pending("a", null, false, 1_000, 6_000)
+        assertTrue(p.held(1_000) && p.held(5_999))
+        assertFalse(p.held(6_000))
+        // The clock set back: sent rather than held for as long as that is.
+        assertFalse(p.held(500))
+        // One from a reminder, or from before ticks were held.
+        assertFalse(Pending("a", null, false, 1_000).held(1_000))
+    }
+
+    @Test
+    fun whatIsSaidBecomesQuickAddLines() {
+        val today = LocalDate.of(2026, 12, 22)
+        fun said(json: String) = Claude.said(JSONObject(json), today, listOf("Home Lab", "R&D / Misc"), listOf("errand"))
+        assertEquals(
+            "Call Bob tomorrow 17:00 remind me 30 min before #HomeLab @errand p2",
+            said("""{"title":" Call  Bob","notes":"","date":"2026-12-23","time":"17:00","repeat":"","deadline":"","remind_minutes_before":30,"priority":2,"project":"home lab","labels":["Errand","nope"]}""")!!.line,
+        )
+        assertEquals("Water plants every monday 09:00", said("""{"title":"Water plants","date":"","time":"09:00","repeat":"every Monday","remind_minutes_before":-1,"priority":4,"project":"","labels":[]}""")!!.line)
+        assertEquals("Taxes 5 Jan 2027 deadline 31 Dec #RDMisc", said("""{"title":"Taxes","date":"2027-01-05","deadline":"2026-12-31","project":"R&D / Misc"}""")!!.line)
+        val shop = said("""{"title":"Go to the store","date":"2026-12-23","subtasks":["Milk"," Eggs ",""]}""")!!
+        assertEquals("Go to the store tomorrow", shop.line)
+        assertEquals(listOf("Milk", "Eggs"), shop.subs)
+        assertEquals("Call mom 17:00", said("""{"when":"at five","title":"Call mom","date":"","time":"17:00"}""")!!.line)
+        // The day said but no date given for it, or left in the title: it is never lost.
+        assertEquals("Go to the store tomorrow", said("""{"when":"tomorrow","title":"Go to the store","date":""}""")!!.line)
+        val left = said("""{"when":"tomorrow","title":"Go to the store tomorrow","date":"2026-12-23"}""")!!
+        assertEquals("Go to the store", left.title)
+        assertEquals("Go to the store tomorrow", left.line)
+        assertEquals("Tomorrow", said("""{"when":"tomorrow","title":"Tomorrow"}""")!!.title)
+        assertEquals(listOf("tomorrow"), shop.tiles().map { shop.line.substring(it.start, it.end) })
+        assertEquals("The list is empty.\n\nSaid now:\nwords", Claude.about(emptyList(), "", "words"))
+        val told = Claude.about(listOf(shop), "go to the store", "make that friday")
+        assertTrue(told.contains("\n1: {") && told.contains("\"Milk\"") && told.contains("on the list:\ngo to the store\n") && told.endsWith("Said now:\nmake that friday"))
+
+        // Changes to the list: only what they name.
+        fun change(list: List<Said>, json: String) = Claude.apply(list, org.json.JSONArray(json), today, listOf("Home Lab"), emptyList())
+        var list = change(emptyList(), """[{"task":0,"title":"Go to the store","add_subtasks":["Milk","Eggs"]},{"task":0,"title":"Call mom","when":"friday","date":"2026-12-25"}]""")
+        list = change(list, """[{"task":1,"when":"tomorrow","date":"2026-12-23"}]""")
+        assertEquals(listOf("Go to the store tomorrow", "Call mom 25 Dec"), list.map { it.line })
+        assertEquals(listOf("Milk", "Eggs"), list[0].subs)
+        list = change(list, """[{"task":1,"add_subtasks":["Bagels","milk"],"remove_subtasks":["eggs"]},{"task":2,"time":"10:00"}]""")
+        assertEquals(listOf("Milk", "Bagels"), list[0].subs)
+        assertEquals("Call mom 25 Dec 10:00", list[1].line)
+        // Moved to a day nothing was made of: the old one does not stand.
+        assertEquals("Call mom next week", change(list, """[{"task":2,"when":"next week"}]""")[1].line)
+        // A sub-task that gets a time of its own becomes a task, and the one it was under keeps its time.
+        val gas = change(emptyList(), """[{"task":0,"title":"Go to the store","time":"09:00","add_subtasks":["Buy gas"]}]""")
+        val apart = change(gas, """[{"task":1,"remove_subtasks":["Buy gas"]},{"task":0,"title":"Buy gas","when":"at 11am","time":"11:00"}]""")
+        assertEquals(listOf("Go to the store 09:00", "Buy gas 11:00"), apart.map { it.line })
+        assertTrue(apart.all { it.subs.isEmpty() })
+        // A day said ahead goes on for the tasks after it, a time does not; one said after its task is that task's alone.
+        fun days(heard: String, json: String) = Claude.apply(emptyList(), org.json.JSONArray(json), today, emptyList(), emptyList(), heard).map { it.line }
+        assertEquals(
+            listOf("Get gas 1 Jan 2027 09:00", "Return the books 1 Jan 2027", "Get a haircut 1 Jan 2027 16:00", "Water the garden 29 Dec", "Wash the dog 29 Dec"),
+            days(
+                "next friday get gas at 9 return the books and get a haircut at 4 and on tuesday water the garden and wash the dog",
+                """[{"title":"Get gas","when":"next friday at 9","date":"2026-12-25","time":"09:00"},{"title":"Return the books"},{"title":"Get a haircut","when":"at 4","date":"2026-12-22","time":"16:00"},{"title":"Water the garden","when":"on tuesday","date":"2026-12-29"},{"title":"Wash the dog"}]""",
+            ),
+        )
+        // Next friday is not the one just ahead, whichever Claude took it for; on a tuesday next monday is six days off.
+        assertEquals(java.time.DayOfWeek.entries.map { LocalDate.of(2026, 12, 28).plusDays(it.ordinal.toLong()) }, java.time.DayOfWeek.entries.map { Claude.next(it, today) })
+        assertEquals(LocalDate.of(2027, 1, 4), Claude.next(java.time.DayOfWeek.MONDAY, LocalDate.of(2026, 12, 27)))
+        assertEquals(LocalDate.of(2027, 1, 1), Claude.next(java.time.DayOfWeek.FRIDAY, LocalDate.of(2026, 12, 25)))
+        assertEquals(listOf("Call mom 25 Dec", "Call dad"), days("call mom friday and call dad", """[{"title":"Call mom","when":"friday","date":"2026-12-25"},{"title":"Call dad"}]"""))
+        // Nothing said, nothing of it there, and a task taken back.
+        assertEquals(list.map { it.line }, change(list, """[{"task":9,"title":"x"},{"task":1,"title":""}]""").map { it.line })
+        assertEquals(listOf("Call mom 25 Dec 10:00"), change(list, """[{"task":1,"remove":true}]""").map { it.line })
+        // Waiting under a task that waits too, then under the one the server made of it.
+        val milk = Add.parse(Add("s", "Milk", "", "2026-12-22", "12:00", "Milk", JSONObject(), 2, Add.ID + "k", "p").toJson())!!
+        assertEquals("add:k", milk.task().parentId)
+        assertEquals("t1", milk.under("t1").task().parentId)
+        assertEquals("p", milk.under("t1").task().projectId)
+        assertNull(milk.under(null).task().parentId)
+        // Not in the shape asked for: left out.
+        assertEquals("Buy milk", said("""{"title":"Buy milk","date":"soon","time":"5pm","repeat":"often","priority":9,"project":"Other"}""")!!.line)
+        assertNull(said("""{"title":"  "}"""))
+
+        fun answer(stop: String, text: String) = JSONObject().put("stop_reason", stop).put(
+            "content", org.json.JSONArray().put(JSONObject().put("type", "thinking").put("thinking", "")).put(JSONObject().put("type", "text").put("text", text)),
+        )
+        assertEquals(2, Claude.changes(answer("end_turn", """{"changes":[{"task":0},{"task":1}]}""")).length())
+        assertEquals(1, Claude.changes(answer("end_turn", "```json\n{\"changes\":[{\"task\":1}]}\n```")).length())
+        for (bad in listOf(answer("refusal", ""), answer("max_tokens", """{"changes":["""), answer("end_turn", "hello"))) {
+            assertTrue(runCatching { Claude.changes(bad) }.exceptionOrNull() is ClaudeException)
+        }
+
+        val system = Claude.request("words", today, "21:40", listOf(Named("p", "Home Lab", null, note = "Servers and \"wires\""), Named("q", "Bare", null)), emptyList()).getJSONArray("system").getJSONObject(0).getString("text")
+        assertTrue(system.contains("2026-12-22 Tuesday (today)") && system.contains("2026-12-28 Monday") && system.contains("""{"name":"Bare"}"""))
+        assertTrue(system.contains(JSONObject().put("name", "Home Lab").put("note", "Servers and \"wires\"").toString()))
+    }
+
+    @Test
+    fun aProjectsNoteIsKeptForBlather() {
+        fun list(json: String) = org.json.JSONArray(json)
+        val s = Snapshot.fromServer(
+            0, list("[]"),
+            list("""[{"id":"a","name":"Work","description":"**Only** for\n\nmy job","deleted_at":null},{"id":"b","name":"Bare","description":"","deleted_at":null},{"id":"c","name":"Long","description":"${"x".repeat(2_500)}","deleted_at":null}]"""),
+            list("[]"), list("[]"),
+        )
+        assertEquals(listOf("Only for my job", "", "x".repeat(2_000)), s.projects.values.map { it.note })
+        // From the cache too.
+        assertEquals(s.projects, Snapshot.parse(s.toJson().toString())!!.projects)
+        // Put somewhere by hand: Claude is told, and a later change keeps the mark.
+        val put = Claude.said(JSONObject("""{"title":"Call Dave","by_hand":true}"""), LocalDate.of(2026, 12, 22), listOf("Work"), emptyList())!!
+        assertTrue(Claude.about(listOf(put), "", "x").contains("\"by_hand\":true"))
+        val later = Claude.apply(listOf(put), list("""[{"task":1,"time":"10:00"}]"""), LocalDate.of(2026, 12, 22), listOf("Work"), emptyList())
+        assertTrue(later[0].source.optBoolean("by_hand"))
+        // Asked for by name, the Inbox is no tag on the line.
+        assertEquals("Call Dave", Claude.apply(listOf(put), list("""[{"task":1,"project":"Inbox"}]"""), LocalDate.of(2026, 12, 22), listOf("Work"), emptyList())[0].line)
+    }
+
+    @Test
+    fun onlyWhatFollowsBlatherIsReadOfANote() {
+        val old = "x".repeat(3_000)
+        assertEquals("Repairs and guests.", Notes.forBlather("Links and plans\n$old\n\nBlather: Repairs and **guests**.\n\n- [ ] sell the car"))
+        for (mark in listOf("blather:", "BLATHER :", "**Blather:**", "**Blather**:", "## Blather:", "- Blather:", "  blather:")) {
+            assertEquals(mark, "Work things", Notes.forBlather("a\n\n$mark Work things\n\nb"))
+        }
+        // On the lines below it, up to an empty line or a heading.
+        assertEquals("Work • Clients • Taxes", Notes.forBlather("Blather:\r\n\r\nWork\r\n- Clients\r\n- Taxes\r\n\r\nother"))
+        assertEquals("Work", Notes.forBlather("Blather: Work\n## Log\nother"))
+        assertEquals("One Two", Notes.forBlather("Blather: One\nblather: Two\n\nthree"))
+        // Only at the start of a line; without it, or with nothing after it.
+        assertEquals("Notes on Blather: how it works", Notes.forBlather("Notes on Blather: how it works"))
+        assertEquals("Anything for my job.", Notes.forBlather("Anything for my job."))
+        assertEquals("", Notes.forBlather("My plans\n\nBlather:\n"))
+        assertEquals(2_000, Notes.forBlather("Blather: $old").length)
+    }
+
+    @Test
+    fun aShorterListIsTakenOnlyWhenItIsSaidAgain() {
+        fun list(vararg subs: Int) = subs.map { n -> Said("t", "t", "", List(n) { "s$it" }) }
+        val d = Doubt()
+        // The one that made the pane vanish: a task, nothing, the task again.
+        assertFalse(d.holds(list(), list(0)))
+        assertTrue(d.holds(list(0), list()))
+        assertFalse(d.holds(list(0), list(1)))
+        // Really taken back: the third time in a row it is so.
+        assertEquals(listOf(true, true, false), List(3) { d.holds(list(0), list()) })
+        // One of two, or a sub-task: the second time.
+        assertEquals(listOf(true, false), List(2) { d.holds(list(0, 0), list(0)) })
+        assertEquals(listOf(true, false), List(2) { d.holds(list(2), list(1)) })
+        // Two tasks made one with a sub-task, and longer lists, show at once.
+        assertFalse(d.holds(list(0, 0), list(1)))
+        assertFalse(d.holds(list(1), list(1, 0)))
+        // A change by hand begins anew.
+        assertTrue(d.holds(list(0, 0), list(0)))
+        d.clear()
+        assertTrue(d.holds(list(0, 0), list(0)))
+    }
+
+    @Test
+    fun aRefusedKeyIsToldApartByItsLooks() {
+        assertTrue("password" in Claude.refused("correct horse"))
+        assertTrue("admin" in Claude.refused("sk-ant-admin01-x"))
+        assertTrue("incomplete" in Claude.refused("sk-ant-api03-x"))
+        assertTrue("another kind" in Claude.refused("sk-ant-oat01-x"))
+    }
+
+    @Test
+    fun nothingHeardIsLost() {
+        fun heard(vararg said: Pair<String, Long>) = Heard().apply { said.forEach { partial(it.first, it.second) } }
+        val h = heard("call bob" to 0, "call bob tomorrow" to 200)
+        assertEquals("call bob tomorrow", h.text)
+        h.settle("Call Bob tomorrow")
+        h.partial("buy milk", 5_000)
+        // Cut off before it was settled.
+        h.settle(null)
+        h.settle(null)
+        assertEquals("Call Bob tomorrow buy milk", h.text)
+
+        // The recogniser begins again after a pause, within one phrase.
+        val store = arrayOf("go to the store" to 0L, "go to the store and buy milk eggs and bread" to 900L)
+        val more = heard(*store, "and" to 3_000, "and also" to 3_200, "and also bagels" to 3_400)
+        assertEquals("go to the store and buy milk eggs and bread and also bagels", more.text)
+        // It ends with the last words alone, or with all of them: neither lost nor said twice.
+        more.settle("and also bagels")
+        assertEquals("go to the store and buy milk eggs and bread and also bagels", more.text)
+        val all = heard(*store, "and also bagels" to 3_400).apply { settle("Go to the store and buy milk, eggs and bread and also bagels") }
+        assertEquals("Go to the store and buy milk, eggs and bread and also bagels", all.text)
+        // The same start, but another errand.
+        assertEquals("go to the store and buy milk eggs and bread go to the bank", heard(*store, "go" to 3_000, "go to the bank" to 3_500).text)
+        assertEquals("bagels milk", heard("bagels" to 0, "milk" to 2_000).text)
+        // A word heard better is not said twice.
+        assertEquals("call mom on friday", heard("call mum" to 0, "call mom on friday" to 300).text)
+        assertEquals("by the way", heard("buy" to 0, "by the way" to 200).text)
+    }
+
+    @Test fun aSubTaskKnowsTheTasksItIsUnderThoughTheyAreInNoList() {
+        val s = snapshot(
+            task("trip", "project_id" to "p"),
+            task("bag", "project_id" to "p", "parent_id" to "trip"),
+            task("socks", "project_id" to "p", "parent_id" to "bag", "due" to due("2026-12-20")),
+            task("alone", "project_id" to "p"),
+        )
+        assertEquals(listOf("trip", "bag"), s.above(s.task("socks")!!).map { it.id })
+        assertEquals(emptyList<String>(), s.above(s.task("trip")!!).map { it.id })
+        assertNull(s.task("alone"))
+        assertEquals(listOf("socks"), ids(s))
+        // Each other's parent: it ends.
+        val loop = snapshot(task("a", "parent_id" to "b"), task("b", "parent_id" to "a"))
+        assertEquals(listOf("b"), loop.above(loop.task("a")!!).map { it.id })
+    }
+
+    @Test fun upcomingEndsTheDaysAheadThatAreSet() {
+        val s = snapshot(
+            task("late", "due" to due("2026-12-10")),
+            task("today", "due" to due("2026-12-20")),
+            task("third", "due" to due("2026-12-23")),
+            task("fourth", "due" to due("2026-12-24")),
+            task("deadline", "deadline" to "2027-01-10"),
+        )
+        fun upcoming(ahead: Int) = s.rows(ViewSpec(ViewSpec.UPCOMING), today, noon, zone, null, ahead = ahead).map { it.id }
+        assertEquals(listOf("late", "today", "third", "fourth", "deadline"), upcoming(0))
+        assertEquals(listOf("late", "today", "third"), upcoming(3))
+        assertEquals(listOf("late", "today", "third", "fourth", "deadline"), upcoming(30))
+    }
+
+    @Test fun eachSayingComesOnceBeforeAnyComesAgain() {
+        val n = AllDone.SAYINGS.size
+        assertEquals(n, (0 until n).map { AllDone.saying(today.plusDays(it.toLong())) }.toSet().size)
+    }
+
+    @Test fun finishedTodayIsMineNotSkippedAndNotFromBefore() {
+        fun newest(vararg t: JSONObject) = AllDone.newest(JSONArray(t.toList()), 100, "me")
+        assertEquals(0, newest())
+        assertEquals(0, newest(task("open"), task("before", "completed_at" to 99L)))
+        assertEquals(0, newest(task("skipped", "completed_at" to 150L, "skipped" to true)))
+        assertEquals(0, newest(task("theirs", "completed_at" to 150L, "completed_by" to "you")))
+        assertEquals(160, newest(task("a", "completed_at" to 150L, "completed_by" to "me"), task("b", "completed_at" to 160L)))
+        val noonMs = today.atTime(noon).atZone(zone).toInstant().toEpochMilli()
+        assertTrue(AllDone.on(today, zone, listOf(0, noonMs)))
+        assertFalse(AllDone.on(today.plusDays(1), zone, listOf(0, noonMs)))
+        assertFalse(AllDone.on(today, zone, listOf(0)))
+    }
+}
