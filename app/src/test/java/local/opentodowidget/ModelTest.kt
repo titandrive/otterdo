@@ -680,6 +680,7 @@ class ModelTest {
         assertEquals("p", AddTo.project(AddTo.LAST, "p", there))
         assertNull(AddTo.project(AddTo.LAST, "", there))
         assertNull(AddTo.project("gone", "p", there))
+        assertNull(AddTo.project(AddTo.SMART, "p", there))
 
         fun add(fields: String) = Add("k", "buy screws", "", "2026-12-20", "12:00", "buy screws", JSONObject(fields), 1, null, "p")
         assertEquals("p", add("{}").task().projectId)
@@ -825,8 +826,47 @@ class ModelTest {
             assertTrue(runCatching { Claude.changes(bad) }.exceptionOrNull() is ClaudeException)
         }
 
-        val system = Claude.request("words", today, "21:40", listOf("Home Lab"), emptyList()).getJSONArray("system").getJSONObject(0).getString("text")
-        assertTrue(system.contains("2026-12-22 Tuesday (today)") && system.contains("2026-12-28 Monday") && system.contains("Home Lab"))
+        val system = Claude.request("words", today, "21:40", listOf(Named("p", "Home Lab", null, note = "Servers and \"wires\""), Named("q", "Bare", null)), emptyList()).getJSONArray("system").getJSONObject(0).getString("text")
+        assertTrue(system.contains("2026-12-22 Tuesday (today)") && system.contains("2026-12-28 Monday") && system.contains("""{"name":"Bare"}"""))
+        assertTrue(system.contains(JSONObject().put("name", "Home Lab").put("note", "Servers and \"wires\"").toString()))
+    }
+
+    @Test
+    fun aProjectsNoteIsKeptForRamble() {
+        fun list(json: String) = org.json.JSONArray(json)
+        val s = Snapshot.fromServer(
+            0, list("[]"),
+            list("""[{"id":"a","name":"Work","description":"**Only** for\n\nmy job","deleted_at":null},{"id":"b","name":"Bare","description":"","deleted_at":null},{"id":"c","name":"Long","description":"${"x".repeat(2_500)}","deleted_at":null}]"""),
+            list("[]"), list("[]"),
+        )
+        assertEquals(listOf("Only for my job", "", "x".repeat(2_000)), s.projects.values.map { it.note })
+        // From the cache too.
+        assertEquals(s.projects, Snapshot.parse(s.toJson().toString())!!.projects)
+        // Put somewhere by hand: Claude is told, and a later change keeps the mark.
+        val put = Claude.said(JSONObject("""{"title":"Call Dave","by_hand":true}"""), LocalDate.of(2026, 12, 22), listOf("Work"), emptyList())!!
+        assertTrue(Claude.about(listOf(put), "", "x").contains("\"by_hand\":true"))
+        val later = Claude.apply(listOf(put), list("""[{"task":1,"time":"10:00"}]"""), LocalDate.of(2026, 12, 22), listOf("Work"), emptyList())
+        assertTrue(later[0].source.optBoolean("by_hand"))
+        // Asked for by name, the Inbox is no tag on the line.
+        assertEquals("Call Dave", Claude.apply(listOf(put), list("""[{"task":1,"project":"Inbox"}]"""), LocalDate.of(2026, 12, 22), listOf("Work"), emptyList())[0].line)
+    }
+
+    @Test
+    fun onlyWhatFollowsRambleIsReadOfANote() {
+        val old = "x".repeat(3_000)
+        assertEquals("Repairs and guests.", Notes.forRamble("Links and plans\n$old\n\nRamble: Repairs and **guests**.\n\n- [ ] sell the car"))
+        for (mark in listOf("ramble:", "RAMBLE :", "**Ramble:**", "**Ramble**:", "## Ramble:", "- Ramble:", "  ramble:")) {
+            assertEquals(mark, "Work things", Notes.forRamble("a\n\n$mark Work things\n\nb"))
+        }
+        // On the lines below it, up to an empty line or a heading.
+        assertEquals("Work • Clients • Taxes", Notes.forRamble("Ramble:\r\n\r\nWork\r\n- Clients\r\n- Taxes\r\n\r\nother"))
+        assertEquals("Work", Notes.forRamble("Ramble: Work\n## Log\nother"))
+        assertEquals("One Two", Notes.forRamble("Ramble: One\nramble: Two\n\nthree"))
+        // Only at the start of a line; without it, or with nothing after it.
+        assertEquals("Notes on Ramble: how it works", Notes.forRamble("Notes on Ramble: how it works"))
+        assertEquals("Anything for my job.", Notes.forRamble("Anything for my job."))
+        assertEquals("", Notes.forRamble("My plans\n\nRamble:\n"))
+        assertEquals(2_000, Notes.forRamble("Ramble: $old").length)
     }
 
     @Test

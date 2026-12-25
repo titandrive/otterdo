@@ -88,7 +88,8 @@ data class Task(
     }
 }
 
-data class Named(val id: String, val name: String, val color: String?, val archived: Boolean = false)
+/** A project or label; [note] is what a project's note tells Ramble of what belongs in it ([Notes.forRamble]). */
+data class Named(val id: String, val name: String, val color: String?, val archived: Boolean = false, val note: String = "")
 
 /** An open sub-task, as much as its parent's pane shows of it. */
 data class Sub(val id: String, val parentId: String, val title: String, val priority: Int)
@@ -134,7 +135,7 @@ data class Alarm(val id: String, val taskId: String, val fireAt: Long, val title
 
 /** A description, which is Markdown, as the plain words of a notification. */
 object Notes {
-    /** More than a notification has room for. */
+    /** More than a notification has room for, and enough to say what a project is for: that goes along with every question to Claude. */
     private const val MOST = 2_000
     private val RULES = listOf(
         Regex("""!\[([^\]\n]*)\]\([^)\n]*\)""") to "$1",
@@ -153,6 +154,31 @@ object Notes {
 
     fun plain(markdown: String): String =
         RULES.fold(markdown.take(MOST).replace("\r\n", "\n")) { s, (what, with) -> what.replace(s, with) }.trim()
+
+    /** "Ramble:" at the start of a line, in any case, also as a heading, a list item or in bold. */
+    private val RAMBLE = Regex("""^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+)?[*_]{0,3}ramble[*_]{0,3}[ \t]*:[*_]{0,3}[ \t]*""", RegexOption.IGNORE_CASE)
+    private val HEADING = Regex("""^[ \t]*#{1,6}[ \t]+\S.*""")
+
+    /**
+     * What a project's note tells Ramble, on one line: the paragraph after each "Ramble:", which may
+     * begin on a line below it, and nothing else of the note. Without one, the start of the note.
+     */
+    fun forRamble(markdown: String): String {
+        val lines = markdown.replace("\r\n", "\n").split('\n')
+        val parts = ArrayList<String>()
+        var marked = false
+        var i = 0
+        while (i < lines.size) {
+            val m = RAMBLE.find(lines[i])
+            if (m == null) { i++; continue }
+            marked = true
+            val part = arrayListOf(lines[i++].substring(m.range.last + 1))
+            if (part[0].isBlank()) while (i < lines.size && lines[i].isBlank()) i++
+            while (i < lines.size && lines[i].isNotBlank() && !HEADING.matches(lines[i]) && RAMBLE.find(lines[i]) == null) part.add(lines[i++])
+            parts.add(part.joinToString("\n"))
+        }
+        return plain(if (marked) parts.joinToString("\n") else markdown).replace(Regex("\\s+"), " ").trim()
+    }
 
     /** What a closed notification has room for. */
     fun firstLine(plain: String): String = plain.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
@@ -463,7 +489,7 @@ class Snapshot(
         .put("alarms", JSONArray(alarms.map { JSONObject().put("id", it.id).put("task", it.taskId).put("at", it.fireAt).put("title", it.title).put("notes", it.notes) }))
 
     companion object {
-        private fun named(n: Named) = JSONObject().put("id", n.id).put("name", n.name).put("color", n.color ?: JSONObject.NULL).put("archived", n.archived)
+        private fun named(n: Named) = JSONObject().put("id", n.id).put("name", n.name).put("color", n.color ?: JSONObject.NULL).put("archived", n.archived).apply { if (n.note.isNotEmpty()) put("note", n.note) }
 
         private fun names(a: JSONArray?): Map<String, Named> {
             val out = LinkedHashMap<String, Named>()
@@ -471,7 +497,7 @@ class Snapshot(
                 val o = a.optJSONObject(i) ?: continue
                 if (!o.isNull("deleted_at")) continue
                 val id = o.str("id") ?: continue
-                out[id] = Named(id, o.str("name").orEmpty(), o.str("color"), o.optBoolean("archived", false))
+                out[id] = Named(id, o.str("name").orEmpty(), o.str("color"), o.optBoolean("archived", false), o.str("note") ?: Notes.forRamble(o.str("description").orEmpty()))
             }
             return out
         }

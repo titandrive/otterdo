@@ -141,7 +141,7 @@ class RambleActivity : SheetActivity() {
     private var parser: LocalParser? = null
     private lateinit var setting: JSONObject
     private var projects: Map<String, Named> = emptyMap()
-    /** Where a task goes that no project was said for, null for the Inbox: quick add's default, until another is picked with [put]. */
+    /** Where a task goes that has no project, neither said nor by the projects' notes; null for the Inbox. The setting's, until another is picked with [put]. */
     private var home: String? = null
     /** The projects to pick [home] from, over the pane. */
     private var picker: View? = null
@@ -192,7 +192,7 @@ class RambleActivity : SheetActivity() {
 
         val prefs = Prefs(this)
         home = if (savedInstanceState?.containsKey("home") == true) savedInstanceState.getString("home")?.takeIf { it in projects }
-            else AddTo.project(prefs.addTo, prefs.addedTo, projects.keys)
+            else AddTo.project(prefs.rambleTo, prefs.addedTo, projects.keys)
         words = savedInstanceState?.getString("words").orEmpty()
         when {
             !prefs.configured -> note(getString(R.string.not_set_up), "Open settings") { settings() }
@@ -324,11 +324,14 @@ class RambleActivity : SheetActivity() {
     private fun goes(e: Entry): String? {
         val text = e.line.text.toString()
         val f = e.parsed?.takeIf { it.line == text }?.fields
-        if (f != null) return f.str("project_id") ?: home.takeIf { f.str("sector") == null }
+        if (f != null) return f.str("project_id") ?: base(e).takeIf { f.str("sector") == null }
         // Not read yet: as it was said.
-        val named = e.said.source.str("project")?.takeIf { text == e.seen } ?: return home
-        return projects.values.firstOrNull { it.name.equals(named.trim(), true) }?.id ?: home
+        val named = e.said.source.str("project")?.takeIf { text == e.seen } ?: return base(e)
+        return projects.values.firstOrNull { it.name.equals(named.trim(), true) }?.id ?: base(e)
     }
+
+    /** Where [e] goes when its line has no project: the Inbox when that was asked for by name. */
+    private fun base(e: Entry): String? = if (e.said.source.str("project")?.trim().equals("Inbox", true)) null else home
 
     /** Left of Add: where the tasks go. */
     private fun place() {
@@ -373,11 +376,12 @@ class RambleActivity : SheetActivity() {
     private fun put(to: String?) {
         val all = entries.map { goes(it) }.distinct().size == 1
         home = to
-        if (all && entries.any { goes(it) != to }) {
+        if (entries.isNotEmpty()) {
             commit()
             kept = kept.map { t ->
                 val o = JSONObject(t.source.toString())
-                if (o.str("project").isNullOrBlank()) t else said(o.apply { remove("project") }) ?: t
+                // Marked, so that what is said next does not move it by the notes again.
+                if (!all && !o.str("project").isNullOrBlank()) t else said(o.apply { remove("project"); put("by_hand", true) }) ?: t
             }
             formed = consumed to kept
             lay(kept)
@@ -554,6 +558,9 @@ class RambleActivity : SheetActivity() {
         settled()
     }
 
+    /** The projects as Claude is told of them: without their notes, and so only for tasks they are named for, unless the setting is to go by those. */
+    private fun told(): List<Named> = projects.values.map { if (Prefs(this).rambleTo == AddTo.SMART) it else it.copy(note = "") }
+
     private fun said(o: JSONObject): Said? = Claude.said(o, LocalDate.now(), projects.values.map { it.name }, labels.map { it.name })
 
     /** The sub-tasks of [e] as they stand. */
@@ -577,7 +584,7 @@ class RambleActivity : SheetActivity() {
         val from = lastAsked
         val today = LocalDate.now()
         val now = clock()
-        val boxes = projects.values.map { it.name }
+        val boxes = told()
         val tags = labels.map { it.name }
         liveIo.execute {
             val answer = runCatching { if (more.isBlank()) list else Claude(key).tasks(more, today, now, boxes, tags, list, before) }
@@ -681,7 +688,7 @@ class RambleActivity : SheetActivity() {
         forming = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { body.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
         lay(formed?.second ?: kept)
         lastAsked = SystemClock.elapsedRealtime()
-        val boxes = projects.values.map { it.name }
+        val boxes = told()
         val tags = labels.map { it.name }
         val now = clock()
         Prefs(this).claudeKey?.let { key -> liveIo.execute { runCatching { Claude(key).warm(LocalDate.now(), now, boxes, tags) } } }
@@ -873,6 +880,9 @@ class RambleActivity : SheetActivity() {
                 f.optJSONArray("reminders")?.optJSONObject(0)?.takeIf { it.optString("kind") == "relative" }?.let { put("remind_minutes_before", -it.optInt("offset_minutes")) }
             }
         }
+        // Another project typed, or one taken away, stands; any other edit leaves the choice as it was.
+        val was = e.said.source
+        if (was.optBoolean("by_hand") || !o.str("project").orEmpty().equals(was.str("project").orEmpty(), true)) o.put("by_hand", true)
         return o.put("notes", e.said.notes).put("subtasks", JSONArray(titles(e)))
     }
 
@@ -994,12 +1004,12 @@ class RambleActivity : SheetActivity() {
         for (e in all) {
             val text = e.line.text.toString().trim()
             val p = e.parsed?.takeIf { it.line == e.line.text.toString() }
-            val add = Add(e.key, text, e.said.notes, LocalDate.now().toString(), clock(), p?.title, p?.fields, n++, null, home)
+            val add = Add(e.key, text, e.said.notes, LocalDate.now().toString(), clock(), p?.title, p?.fields, n++, null, base(e))
             Store.addAdd(this, add)
             // For "Last used", as quick add does.
             prefs.addedTo = add.task().projectId.orEmpty()
             // Where the task itself goes; unread, only the server knows.
-            val project = p?.fields?.let { f -> f.str("project_id") ?: home.takeIf { f.str("sector") == null } }
+            val project = p?.fields?.let { f -> f.str("project_id") ?: base(e).takeIf { f.str("sector") == null } }
             for (s in e.subs) {
                 val sub = s.text.toString().trim()
                 if (sub.isNotEmpty()) Store.addAdd(this, Add(UUID.randomUUID().toString(), sub, "", LocalDate.now().toString(), clock(), sub, JSONObject(), n++, Add.ID + e.key, project))

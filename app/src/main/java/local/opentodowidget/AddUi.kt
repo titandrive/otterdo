@@ -12,49 +12,63 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 
-/** Where quick add puts a task whose line names no project: the Inbox, a project, or wherever the last one went. */
+/** Where quick add and Ramble put a task that names no project: the Inbox, a project, wherever the last one went or, for Ramble, where the projects' notes say. */
 object AddTo {
     const val INBOX = ""
     const val LAST = "last"
+    /** Ramble alone: by the projects' notes, and the Inbox when none fits. */
+    const val SMART = "smart"
 
     /** The project [setting] means, null for the Inbox; [last] is where the last task went. A project that is gone is the Inbox. */
     fun project(setting: String, last: String, projects: Set<String>): String? = (if (setting == LAST) last else setting).takeIf { it in projects }
 }
 
-/** The Quick add card: the location a new task starts with. [projects] are the ones to choose from, in order. */
+/** The Quick add card: the location a new task starts with. */
 @Composable
 fun AddCard(setting: String, projects: List<Named>, onChoose: (String) -> Unit) {
+    SectionCard("Quick add", R.drawable.ic_plus) { LocationRow(setting, projects, smart = false, onChoose = onChoose) }
+}
+
+/** The default location, with a sheet to choose another; [projects] are the ones to choose from, in order, and [smart] offers [AddTo.SMART] too. */
+@Composable
+fun LocationRow(setting: String, projects: List<Named>, smart: Boolean, enabled: Boolean = true, onChoose: (String) -> Unit) {
     var picking by remember { mutableStateOf(false) }
     val byId = projects.associateBy { it.id }
-    val chosen = setting.takeIf { it == AddTo.LAST || it in byId } ?: AddTo.INBOX
+    val chosen = setting.takeIf { it == AddTo.LAST || (smart && it == AddTo.SMART) || it in byId } ?: AddTo.INBOX
     fun name(id: String) = when (id) {
+        AddTo.SMART -> "Smart selection"
         AddTo.LAST -> "Last used"
         AddTo.INBOX -> "Inbox"
         else -> byId[id]?.name.orEmpty()
     }
     val picture: @Composable (String) -> Unit = { id ->
         val (icon, tint) = when (id) {
+            AddTo.SMART -> R.drawable.ic_ramble to R.color.mauve
             AddTo.LAST -> R.drawable.ic_clock to R.color.subtext1
             AddTo.INBOX -> R.drawable.ic_inbox to R.color.mauve
             else -> R.drawable.ic_hash to Palette.nearest(byId[id]?.color)
         }
         Icon(painterResource(icon), null, tint = colorResource(tint), modifier = Modifier.size(22.dp))
     }
-    SectionCard("Quick add", R.drawable.ic_plus) {
-        NavRow(title = name(chosen), subtitle = "Default location", leading = { picture(chosen) }) { picking = true }
-        if (picking) {
-            PickerSheet(
-                title = "Default location",
-                options = listOf(AddTo.LAST, AddTo.INBOX) + projects.map { it.id },
-                selected = chosen,
-                name = { name(it) },
-                detail = { if (it == AddTo.LAST) "Where the last task you added went" else null },
-                leading = picture,
-                onDismiss = { picking = false },
-            ) {
-                picking = false
-                onChoose(it)
-            }
+    NavRow(title = name(chosen), subtitle = "Default location", leading = { picture(chosen) }, enabled = enabled) { picking = true }
+    if (picking) {
+        PickerSheet(
+            title = "Default location",
+            options = listOfNotNull(AddTo.SMART.takeIf { smart }, AddTo.LAST, AddTo.INBOX) + projects.map { it.id },
+            selected = chosen,
+            name = { name(it) },
+            detail = {
+                when (it) {
+                    AddTo.SMART -> "Picked by each project\u2019s note in OpenTodo, or the Inbox if none fits"
+                    AddTo.LAST -> "Where the last task you added went"
+                    else -> null
+                }
+            },
+            leading = picture,
+            onDismiss = { picking = false },
+        ) {
+            picking = false
+            onChoose(it)
         }
     }
 }

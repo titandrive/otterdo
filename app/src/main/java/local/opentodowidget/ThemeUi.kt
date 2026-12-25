@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -51,14 +52,15 @@ object OwnTheme {
 
 /** A row that opens something: a title over a note, a picture before them and a chevron after. */
 @Composable
-fun NavRow(title: String, subtitle: String?, leading: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+fun NavRow(title: String, subtitle: String?, leading: (@Composable () -> Unit)? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val tick = rememberHaptic()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable { tick(); onClick() }
+            .clickable(enabled = enabled) { tick(); onClick() }
+            .alpha(if (enabled) 1f else 0.38f)
             .padding(vertical = 8.dp),
     ) {
         leading?.let {

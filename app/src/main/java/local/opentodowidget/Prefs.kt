@@ -161,6 +161,11 @@ class Prefs(context: Context) {
         get() = p.getString("addTo", null).orEmpty()
         set(v) = p.edit().putString("addTo", v).apply()
 
+    /** The same for Ramble, which can also go by the projects' notes, as it does until another is chosen. */
+    var rambleTo: String
+        get() = p.getString("rambleTo", null) ?: AddTo.SMART
+        set(v) = p.edit().putString("rambleTo", v).apply()
+
     var addedTo: String
         get() = p.getString("addedTo", null).orEmpty()
         set(v) = p.edit().putString("addedTo", v).apply()
