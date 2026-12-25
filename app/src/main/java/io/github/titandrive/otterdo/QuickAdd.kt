@@ -810,8 +810,7 @@ class AddActivity : PickerActivity() {
         val priority = f?.optInt("priority", 4) ?: 4
 
         // Only the project has its name on it, as long as leaves room for the rest; those are icons, in colour once the line sets them.
-        val icons = if (priority in 1..3) 5 else 4
-        val room = scroll.width - icons * dp(48f) - dp(46f)
+        val room = scroll.width - 5 * dp(46f) - dp(46f)
         if (project != null) chip(R.drawable.ic_hash, Palette.nearest(project.color), project.name, true, 4.5f, room, tap = pick)
         else chip(R.drawable.ic_inbox, R.color.muted, getString(R.string.inbox), true, 2.5f, room, tap = pick)
 
@@ -823,6 +822,7 @@ class AddActivity : PickerActivity() {
         chip(R.drawable.ic_tag, set(names.isNotEmpty()), if (names.isEmpty()) "Labels" else names.joinToString(), inset = 1.5f) { start("@") }
         chip(R.drawable.ic_alarm, set(reminder != null), reminder ?: "Reminders", inset = 2.5f) { reminderMenu() }
         if (priority in 1..3) chip(R.drawable.ic_flag, Palette.priority(priority), "P$priority") { priorityMenu() }
+        else chip(R.drawable.ic_flag_outline, R.color.subtext1, "Priority") { priorityMenu() }
     }
 
     private fun icon(icon: Int, tint: Int, inset: Float): ImageView = ImageView(this).apply {
@@ -864,7 +864,7 @@ class AddActivity : PickerActivity() {
         }
         v.addView(icon(icon, tint, inset), LinearLayout.LayoutParams(dp(24f), dp(24f)))
         if (worded) v.addView(words(text, R.color.text, 14f).apply { maxWidth = room.coerceAtLeast(dp(48f)) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(6f) })
-        chips.addView(v, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT).apply { if (chips.childCount > 0) marginStart = dp(8f) })
+        chips.addView(v, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT).apply { if (chips.childCount > 0) marginStart = dp(6f) })
     }
 
     private fun updateSend() {
@@ -1004,10 +1004,13 @@ class AddActivity : PickerActivity() {
     private fun deadlineMenu() {
         val today = LocalDate.now()
         val now = current()?.fields?.str("deadline")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        fun pick() = pickDay(now ?: today) { write("deadline", "deadline " + QuickText.dayWords(it, today)) }
+        // Without one there is nothing to choose between.
+        if (now == null) return pick()
         open(
             list(
                 listOf(
-                    Item(R.drawable.ic_hourglass, R.color.subtext1, "Pick a day…") { pickDay(now ?: today) { write("deadline", "deadline " + QuickText.dayWords(it, today)) } },
+                    Item(R.drawable.ic_hourglass, R.color.subtext1, "Pick another day…") { pick() },
                     Item(R.drawable.ic_none, R.color.muted, "No deadline") { write("deadline", null) },
                 ),
                 null, false,
@@ -1024,7 +1027,7 @@ class AddActivity : PickerActivity() {
                 rules.map { rule ->
                     val text = listOfNotNull(Repeat.words(rule), Repeat.on(rule, due)).joinToString(" · ")
                     Item(R.drawable.ic_repeat, if (rule == now) R.color.mauve else R.color.text, text, 2f) { write("recurrence", rule) }
-                } + Item(R.drawable.ic_none, R.color.muted, "No repeat") { write("recurrence", null) },
+                } + listOfNotNull(if (now == null) null else Item(R.drawable.ic_none, R.color.muted, "No repeat") { write("recurrence", null) }),
                 null, false,
             ),
             beside(),
@@ -1035,13 +1038,13 @@ class AddActivity : PickerActivity() {
         fun item(text: String, words: String?) = Item(R.drawable.ic_alarm, if (words == null) R.color.muted else R.color.text, text, 2.5f) { write("reminder", words) }
         open(
             list(
-                listOf(
+                listOfNotNull(
                     item("At time of task", "remind me at due time"),
                     item("10 minutes before", "remind me 10 min before"),
                     item("30 minutes before", "remind me 30 min before"),
                     item("1 hour before", "remind me 1 hour before"),
                     item("1 day before", "remind me 1 day before"),
-                    item("No reminder", null),
+                    if (current()?.tokens("reminder").isNullOrEmpty()) null else item("No reminder", null),
                 ),
                 null, false,
             ),
