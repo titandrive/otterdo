@@ -85,8 +85,11 @@ class Heard {
 }
 
 /**
- * Android's speech recogniser, kept listening. It is made for one phrase and ends at a pause, so
- * each time it does it is started again until [finish] or [close]. The one that works on the phone
+ * Android's speech recogniser, kept listening. It is made for one phrase and ends at a pause, and
+ * what is said before it is started again is lost. So it is asked to hold on through pauses and to
+ * hand over the phrases as they end, which Android 13 and later have for the services that can;
+ * when it ends all the same it is started again until [finish] or [close]. One that falls silent
+ * itself, telling neither words nor sound nor an error, is replaced ([watch]). The one that works on the phone
  * alone is used when the phone has it for the language, else the phone's usual service.
  */
 class Listener(
@@ -111,6 +114,11 @@ class Listener(
     private var failures = 0
     private val again = Runnable { listen() }
     private val giveUp = Runnable { done() }
+    /** Asked to hold on through pauses; no more once that turned out not to work here. */
+    private var through = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    /** The last sign of life from the recogniser, of any kind. */
+    private var alive = 0L
+    private val watch = Runnable { look() }
 
     /** [Heard.firm]. */
     val firm: String get() = heard.firm
@@ -124,6 +132,24 @@ class Listener(
         if (!local && !SpeechRecognizer.isRecognitionAvailable(context)) return stop("This phone has no speech recognition turned on.")
         make()
         listen()
+        main.postDelayed(watch, WATCH_MS)
+    }
+
+    /** Whether the recogniser is still there, and anyone speaking: with pauses held through, neither shows by a phrase that ends. */
+    private fun look() {
+        if (!running || finishing != null) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastHeard > SILENCE_MS) return stop(null)
+        if (now - alive > STUCK_MS) {
+            Log.i(TAG, "yapper: the recogniser fell silent; started anew")
+            note("stuck", "ms" to now - alive)
+            heard.settle(null)
+            onText(heard.text)
+            main.removeCallbacks(again)
+            make()
+            listen()
+        }
+        main.postDelayed(watch, WATCH_MS)
     }
 
     private fun make() {
@@ -138,7 +164,8 @@ class Listener(
 
     private fun listen() {
         if (!running || finishing != null) return
-        note("listen")
+        alive = SystemClock.elapsedRealtime()
+        note("listen", "through_pauses" to through)
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
@@ -147,6 +174,10 @@ class Listener(
             // A wish some services follow: hold on through a pause for thought.
             .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5_000)
             .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 5_000)
+        if (through && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, SILENCE_MS.toInt())
+        }
         try {
             recognizer?.startListening(intent)
         } catch (e: SecurityException) {
@@ -186,6 +217,7 @@ class Listener(
         finishing = null
         main.removeCallbacks(again)
         main.removeCallbacks(giveUp)
+        main.removeCallbacks(watch)
         recognizer?.destroy()
         recognizer = null
     }
@@ -209,6 +241,7 @@ class Listener(
 
     override fun onPartialResults(partialResults: Bundle?) {
         if (!running) return
+        alive = SystemClock.elapsedRealtime()
         val w = words(partialResults)?.takeIf { it.isNotBlank() } ?: return
         lastHeard = SystemClock.elapsedRealtime()
         failures = 0
@@ -232,6 +265,27 @@ class Listener(
         next(0)
     }
 
+    /** A phrase ended, and the recogniser listens on. */
+    override fun onSegmentResults(segmentResults: Bundle) {
+        if (!running) return
+        val w = words(segmentResults)
+        note("phrase", "words" to w.orEmpty(), "listens_on" to true)
+        alive = SystemClock.elapsedRealtime()
+        if (!w.isNullOrBlank()) {
+            lastHeard = alive
+            failures = 0
+        }
+        heard.settle(w)
+        onText(heard.text)
+    }
+
+    override fun onEndOfSegmentedSession() {
+        if (!running) return
+        note("session ends")
+        heard.settle(null)
+        next(0)
+    }
+
     override fun onError(error: Int) {
         if (!running) return
         note("recogniser error", "code" to error)
@@ -245,6 +299,12 @@ class Listener(
                 Log.i(TAG, "yapper: recogniser error $error")
                 failures++
                 when {
+                    // Perhaps it is only this it cannot do.
+                    through && failures > 1 -> {
+                        through = false
+                        make()
+                        next(50)
+                    }
                     // The language is not on the phone, or its own recogniser does not work: the usual service instead.
                     local && (error == LANGUAGE_NOT_SUPPORTED || error == LANGUAGE_UNAVAILABLE || failures > 2) && SpeechRecognizer.isRecognitionAvailable(context) -> {
                         local = false
@@ -263,18 +323,27 @@ class Listener(
     }
 
     override fun onRmsChanged(rmsdB: Float) {
+        alive = SystemClock.elapsedRealtime()
         if (running) onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
     }
 
-    override fun onReadyForSpeech(params: Bundle?) = note("ready")
-    override fun onBeginningOfSpeech() = note("speech begins")
+    private fun sign(what: String) {
+        alive = SystemClock.elapsedRealtime()
+        note(what)
+    }
+
+    override fun onReadyForSpeech(params: Bundle?) = sign("ready")
+    override fun onBeginningOfSpeech() = sign("speech begins")
     override fun onBufferReceived(buffer: ByteArray?) {}
-    override fun onEndOfSpeech() = note("speech ends")
+    override fun onEndOfSpeech() = sign("speech ends")
     override fun onEvent(eventType: Int, params: Bundle?) {}
 
     private companion object {
         const val TAG = "Otterdo"
         const val SILENCE_MS = 45_000L
+        const val WATCH_MS = 2_000L
+        /** No sign of the recogniser for this long: it is stuck. Longer than it is quiet by itself between two words. */
+        const val STUCK_MS = 8_000L
         // SpeechRecognizer's own names for these came with Android 12.
         const val LANGUAGE_NOT_SUPPORTED = 12
         const val LANGUAGE_UNAVAILABLE = 13
