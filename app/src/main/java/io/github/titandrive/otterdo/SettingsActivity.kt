@@ -707,7 +707,8 @@ class SettingsActivity : ComponentActivity() {
     /** The widget as it looks now, over the real wallpaper (see the hole in the page behind it). */
     @Composable
     private fun Preview(opacity: Int, version: Int, fontSize: Int, onBounds: (Rect) -> Unit) {
-        val rows = remember(version) { Lists.rows(this, shown).size.coerceAtMost(3) }
+        val lines = remember(version) { Lists.lines(this, shown, LocalDate.now()).take(4) }
+        val tall = lines.take(3).sumOf { if (it is Line.Task) 54 else 32 }
         Box(
             Modifier
                 .fillMaxWidth()
@@ -718,8 +719,8 @@ class SettingsActivity : ComponentActivity() {
             AndroidView(
                 factory = { WidgetPreview(it, shown) },
                 update = { it.show(opacity, listOf(version, Fonts.version, fontSize)) },
-                // The header and up to three tasks, or room for the line an empty widget shows.
-                modifier = Modifier.fillMaxWidth().height(if (rows == 0) 120.dp else 48.dp + 54.dp * rows * maxOf(1f, fontSize / 100f)),
+                // The header and up to three lines, or room for the line an empty widget shows.
+                modifier = Modifier.fillMaxWidth().height(if (lines.isEmpty()) 120.dp else 48.dp + tall.dp * maxOf(1f, fontSize / 100f)),
             )
         }
     }
@@ -786,7 +787,7 @@ private class WidgetPreview(context: Context, private val shown: Int) : FrameLay
             drawn = version
             removeAllViews()
             val today = LocalDate.now()
-            val rows = Lists.rows(context, shown).take(4)
+            val rows = Lists.lines(context, shown, today).take(4)
             // As wide as the page, less the space around it.
             val wide = resources.displayMetrics.let { it.widthPixels - (24 * it.density).toInt() }
             val widget = TodayWidget.frame(context, shown, wide).apply(context, this)
@@ -795,7 +796,7 @@ private class WidgetPreview(context: Context, private val shown: Int) : FrameLay
                 override fun getCount() = rows.size
                 override fun getItem(position: Int) = rows[position]
                 override fun getItemId(position: Int) = position.toLong()
-                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View = RowViews.build(context, rows[position], today, wide).apply(context, parent)
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View = RowViews.line(context, rows[position], today, wide, first = position == 0).apply(context, parent)
             }
             list.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
             widget.findViewById<View>(R.id.empty).visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE

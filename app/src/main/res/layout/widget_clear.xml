@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Under today's heading when nothing is left for today: a tick where a task has its ring. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingTop="3.5dp"
+    android:paddingEnd="13.2dp"
+    android:paddingBottom="2.5dp">
+
+    <ImageView
+        android:id="@+id/clear_icon"
+        android:layout_width="48dp"
+        android:layout_height="18dp"
+        android:importantForAccessibility="no"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_check"
+        android:tint="@color/green" />
+
+    <TextView
+        android:id="@+id/clear_text"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif"
+        android:includeFontPadding="false"
+        android:singleLine="true"
+        android:textColor="@color/green"
+        android:textSize="13.75sp" />
+</LinearLayout>

@@ -31,6 +31,5 @@
     <!-- Row text that is secondary: the muted tone of the Todoist theme (overlay2 in Latte, overlay1 in Macchiato). -->
     <color name="muted">#7c7f93</color>
     <!-- The line under each row: the text colour at 12%. -->
-    <color name="divider">#1f4c4f69</color>
     <color name="launcher_bg">#24273a</color>
 </resources>

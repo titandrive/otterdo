@@ -116,7 +116,8 @@ class ModelTest {
             task("undated-deadline", "deadline" to "2026-12-01"),
             task("d", "due" to due("2026-12-20"), "position" to 0.5),
         )
-        assertEquals(listOf("late", "a", "b", "p1", "d", "c", "undated-deadline"), ids(s))
+        // What is overdue comes first, by a deadline too.
+        assertEquals(listOf("late", "undated-deadline", "a", "b", "p1", "d", "c"), ids(s))
     }
 
     @Test fun overdueIsBeforeTodayOrATimeThatHasPassed() {
@@ -266,8 +267,31 @@ class ModelTest {
             listOf("late" to "overdue", "late-deadline" to "overdue", "passed" to "2026-12-20", "today" to "2026-12-20", "deadline-today" to "2026-12-20", "ahead" to "2026-12-21", "started" to "2026-12-22"),
             all.map { it.id to it.group },
         )
-        // The other lists have no headings.
-        assertTrue(s.rows(ViewSpec(), today, noon, zone, null).all { it.group == null })
+        // Today has headings too, while something is overdue.
+        assertEquals(
+            listOf("late" to "overdue", "late-deadline" to "overdue", "passed" to "2026-12-20", "today" to "2026-12-20", "started" to "2026-12-20", "deadline-today" to "2026-12-20"),
+            s.rows(ViewSpec(), today, noon, zone, null).map { it.id to it.group },
+        )
+        val hidden = setOf("late", "late-deadline")
+        assertTrue(s.rows(ViewSpec(), today, noon, zone, null, hidden).let { r -> r.size == 4 && r.all { it.group == null } })
+        assertTrue(s.rows(ViewSpec(ViewSpec.INBOX), today, noon, zone, null).all { it.group == null })
+    }
+
+    @Test
+    fun listsSayWhenTodayIsClear() {
+        fun lines(kind: String, vararg due: String) = snapshot(*due.map { task(it, "due" to due(it)) }.toTypedArray())
+            .let { Line.of(it.rows(ViewSpec(kind), today, noon, zone, null), today) }
+            .map { l -> when (l) { is Line.Task -> "- " + l.row.id; is Line.Heading -> l.group; Line.Clear -> "clear" } }
+        assertEquals(listOf("2026-12-20", "clear", "2026-12-21", "- 2026-12-21"), lines(ViewSpec.UPCOMING, "2026-12-21"))
+        assertEquals(listOf("overdue", "- 2026-12-19", "2026-12-20", "clear", "2026-12-21", "- 2026-12-21"), lines(ViewSpec.UPCOMING, "2026-12-19", "2026-12-21"))
+        assertEquals(listOf("overdue", "- 2026-12-19", "2026-12-20", "clear"), lines(ViewSpec.UPCOMING, "2026-12-19"))
+        assertEquals(listOf("2026-12-20", "- 2026-12-20"), lines(ViewSpec.UPCOMING, "2026-12-20"))
+        assertEquals(emptyList<String>(), lines(ViewSpec.UPCOMING))
+        assertEquals(listOf("overdue", "- 2026-12-19", "2026-12-20", "clear"), lines(ViewSpec().kind, "2026-12-19"))
+        assertEquals(listOf("overdue", "- 2026-12-19", "2026-12-20", "- 2026-12-20"), lines(ViewSpec().kind, "2026-12-19", "2026-12-20"))
+        assertEquals(emptyList<String>(), lines(ViewSpec().kind))
+        assertEquals(emptyList<String>(), lines(ViewSpec.INBOX))
+        assertEquals(listOf("- 2026-12-20"), lines(ViewSpec().kind, "2026-12-20"))
     }
 
     @Test
@@ -605,9 +629,8 @@ class ModelTest {
         for (s in shipped) {
             val c = Skins.colors(s.tokens)
             // Every colour this app has takes one of the theme's.
-            assertEquals(s.name, Skins.TOKENS.keys + "divider", c.keys)
+            assertEquals(s.name, Skins.TOKENS.keys, c.keys)
             assertEquals(s.name, 3, Skins.swatch(s.tokens)!!.dots.size)
-            assertEquals(s.name, 0x1f, c.getValue("divider") ushr 24)
         }
         val mocha = shipped.first { it.key == "builtin:catppuccin-mocha" }
         assertEquals("Catppuccin Mocha", mocha.name)

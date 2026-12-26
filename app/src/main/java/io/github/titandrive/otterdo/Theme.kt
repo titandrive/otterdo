@@ -88,8 +88,6 @@ object Skins {
     fun colors(tokens: Map<String, String>): Map<String, Int> {
         val out = LinkedHashMap<String, Int>()
         for ((mine, theirs) in TOKENS) rgb(tokens[theirs])?.let { out[mine] = it }
-        // The line under each row: the text colour at 12%.
-        out["text"]?.let { out["divider"] = (it and 0x00ffffff) or (0x1f shl 24) }
         return out
     }
 
@@ -258,7 +256,7 @@ object Theme {
             "mauve" to R.color.mauve, "accent_fill" to R.color.accent_fill, "on_accent" to R.color.on_accent,
             "red" to R.color.red, "peach" to R.color.peach, "yellow" to R.color.yellow, "green" to R.color.green,
             "teal" to R.color.teal, "sky" to R.color.sky, "blue" to R.color.blue, "lavender" to R.color.lavender,
-            "pink" to R.color.pink, "violet" to R.color.violet, "divider" to R.color.divider,
+            "pink" to R.color.pink, "violet" to R.color.violet,
         )
     }
 

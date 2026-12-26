@@ -244,8 +244,7 @@ class RowsService : RemoteViewsService() {
 
 /** The widget's rows, read from the cache each time the launcher is told the data changed. */
 class RowsFactory(private val context: Context, private val widget: Int) : RemoteViewsService.RemoteViewsFactory {
-    /** Each a [Row], or a String: the [Row.group] whose heading stands there. */
-    private var rows: List<Any> = emptyList()
+    private var lines: List<Line> = emptyList()
     private var today: LocalDate = LocalDate.now()
     private var width = 0
 
@@ -255,48 +254,54 @@ class RowsFactory(private val context: Context, private val widget: Int) : Remot
     override fun onDataSetChanged() {
         today = LocalDate.now()
         width = TodayWidget.width(context, widget)
-        val out = ArrayList<Any>()
-        var group: String? = null
-        for (r in Lists.rows(context, widget)) {
-            if (r.group != null && r.group != group) out.add(r.group)
-            group = r.group
-            out.add(r)
-        }
-        rows = out
+        lines = Lists.lines(context, widget, today)
     }
 
-    override fun getCount(): Int = rows.size
-    override fun getItemId(position: Int): Long = when (val r = rows.getOrNull(position)) {
-        is Row -> r.id.hashCode().toLong()
+    override fun getCount(): Int = lines.size
+    override fun getItemId(position: Int): Long = when (val l = lines.getOrNull(position)) {
+        is Line.Task -> l.row.id.hashCode().toLong()
         // Apart from every task's, which is an Int.
-        is String -> (1L shl 32) + r.hashCode()
+        is Line.Heading -> (1L shl 32) + l.group.hashCode()
+        Line.Clear -> 1L shl 33
         else -> position.toLong()
     }
     override fun hasStableIds(): Boolean = true
-    override fun getViewTypeCount(): Int = 4
+    override fun getViewTypeCount(): Int = 6
     override fun getLoadingView(): RemoteViews = RemoteViews(context.packageName, R.layout.widget_loading)
 
-    override fun getViewAt(position: Int): RemoteViews = when (val r = rows.getOrNull(position)) {
-        is Row -> RowViews.build(context, r, today, width)
-        is String -> RowViews.heading(context, r, today, width, first = position == 0)
-        else -> loadingView
-    }
+    override fun getViewAt(position: Int): RemoteViews =
+        lines.getOrNull(position)?.let { RowViews.line(context, it, today, width, first = position == 0) } ?: loadingView
 }
 
-/** One task as a row of the list. */
+/** The lines of the list. */
 object RowViews {
-    /** The heading of a [Row.group] in Upcoming: Overdue, or the day as "Dec 22 · Today · Tuesday". */
-    fun heading(context: Context, group: String, today: LocalDate, width: Int, first: Boolean = false): RemoteViews {
+    fun line(context: Context, line: Line, today: LocalDate, width: Int, first: Boolean): RemoteViews = when (line) {
+        is Line.Task -> build(context, line.row, today, width)
+        is Line.Heading -> heading(context, line, today, width, first)
+        Line.Clear -> clear(context, width)
+    }
+
+    /** What stands under today when nothing is left for it. */
+    private fun clear(context: Context, width: Int): RemoteViews {
+        val pen = Pen(context)
+        val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_clear_drawn else R.layout.widget_clear)
+        pen.write(v, R.id.clear_text, context.getString(R.string.clear_today), R.color.green, 13.75f, width - pen.px(48f + 13.2f))
+        v.tint(context, R.id.clear_icon, R.color.green)
+        return v
+    }
+
+    /** The heading of a [Row.group]: Overdue, or the day as "Today · Tuesday · Dec 22". */
+    private fun heading(context: Context, line: Line.Heading, today: LocalDate, width: Int, first: Boolean): RemoteViews {
+        val late = line.group == Row.OVERDUE
+        val said = if (late) context.getString(R.string.overdue) else Dates.heading(context, line.group, today)
         val pen = Pen(context)
         val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_heading_drawn else R.layout.widget_heading)
         // The space over a heading sets it off from the day before; the first has the header over it.
         val d = context.resources.displayMetrics.density
-        v.setViewPadding(R.id.heading_text, (16 * d).toInt(), if (first) 0 else (12 * d).toInt(), (13.2f * d).toInt(), (5 * d).toInt())
+        v.setViewPadding(R.id.heading_text, (16 * d).toInt(), if (first) 0 else (8 * d).toInt(), (13.2f * d).toInt(), (5 * d).toInt())
         pen.write(
-            v, R.id.heading_text, if (group == Row.OVERDUE) context.getString(R.string.overdue) else Dates.heading(context, group, today),
-            if (group == Row.OVERDUE) R.color.red else R.color.subtext1, 12.45f, width - pen.px(29.2f), bold = true,
+            v, R.id.heading_text, said, if (late) R.color.red else R.color.subtext1, 12.45f, width - pen.px(29.2f), bold = true,
         )
-        v.ink(context, R.id.divider, "setBackgroundColor", R.color.divider)
         return v
     }
 
@@ -372,6 +377,9 @@ object Lists {
     /** The rows of the widget [id]. */
     fun rows(context: Context, id: Int): List<Row> = rows(context, Prefs(context).view(id))
 
+    /** The same with their headings. */
+    fun lines(context: Context, id: Int, today: LocalDate): List<Line> = Line.of(rows(context, id), today)
+
     fun rows(context: Context, spec: ViewSpec): List<Row> {
         val snapshot = Store.snapshot(context) ?: return emptyList()
         val (held, gone) = Store.pending(context).partition { it.held() }
@@ -410,9 +418,9 @@ object Dates {
         val date = runCatching { LocalDate.parse(day) }.getOrNull() ?: return day
         val skeleton = if (date.year == today.year) "MMMd" else "yMMMd"
         return listOfNotNull(
-            DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(Locale.getDefault(), skeleton), Locale.getDefault()).format(date),
             when (date) { today -> context.getString(R.string.today); today.plusDays(1) -> context.getString(R.string.tomorrow); else -> null },
             date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault()),
+            DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(Locale.getDefault(), skeleton), Locale.getDefault()).format(date),
         ).joinToString(" · ")
     }
 

@@ -22,7 +22,7 @@ import org.json.JSONObject
  *   adb shell am start -n io.github.titandrive.otterdo/.PreviewActivity --es data <base64 JSON> \
  *       --ei left 3 --ei top 796 --ei width 1242 --ei height 672
  *
- * The JSON is `{tasks, projects, labels, reminders, today?, now?}` in the server's shapes. Nothing
+ * The JSON is `{tasks, projects, labels, reminders, today?, now?, list?}` in the server's shapes. Nothing
  * here touches the settings, the cache or the network.
  */
 class PreviewActivity : Activity() {
@@ -36,7 +36,8 @@ class PreviewActivity : Activity() {
             0, data.optJSONArray("tasks") ?: JSONArray(), data.optJSONArray("projects") ?: JSONArray(),
             data.optJSONArray("labels") ?: JSONArray(), data.optJSONArray("reminders") ?: JSONArray(),
         )
-        val rows = snapshot.today(today, now, ZoneId.systemDefault(), null)
+        val spec = ViewSpec(data.str("list") ?: ViewSpec().kind)
+        val rows = Line.of(snapshot.rows(spec, today, now, ZoneId.systemDefault(), null), today)
 
         // What this phone makes of sp sizes (font scaling is not linear on Android 14 and later).
         android.util.Log.i("OTWidget", "sp->px " + (20..40).joinToString(" ") { h ->
@@ -51,7 +52,7 @@ class PreviewActivity : Activity() {
             override fun getCount() = rows.size
             override fun getItem(position: Int) = rows[position]
             override fun getItemId(position: Int) = position.toLong()
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View = RowViews.build(this@PreviewActivity, rows[position], today, wide).apply(this@PreviewActivity, parent)
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View = RowViews.line(this@PreviewActivity, rows[position], today, wide, first = position == 0).apply(this@PreviewActivity, parent)
         }
         widget.findViewById<View>(R.id.empty).visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
         list.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE

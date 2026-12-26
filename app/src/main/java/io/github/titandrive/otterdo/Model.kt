@@ -264,7 +264,7 @@ data class Row(
     val reminders: Int,
     /** Typed into quick add and not on the server yet ([Add]): shown, marked, and not to be ticked or opened. */
     val waiting: Boolean = false,
-    /** In Upcoming, the heading it stands under: a day, or [OVERDUE]. */
+    /** The heading it stands under: a day, or [OVERDUE]. In Upcoming, and in Today when something is overdue. */
     val group: String? = null,
     /** Ticked a moment ago: crossed out, and its ring takes that back. */
     val done: Boolean = false,
@@ -279,6 +279,37 @@ data class Row(
 ) {
     companion object {
         const val OVERDUE = "overdue"
+    }
+}
+
+/** What a widget's list is made of, from the top: each a [Row], a [Heading] or [Clear]. */
+sealed interface Line {
+    data class Task(val row: Row) : Line
+    /** Over the rows of [group], a [Row.group]. */
+    data class Heading(val group: String) : Line
+    /** Under today's heading, when nothing is left for today. */
+    data object Clear : Line
+
+    companion object {
+        /** [rows] with their headings. Where there are headings, today always has its own, after what is overdue. */
+        fun of(rows: List<Row>, today: LocalDate): List<Line> {
+            val out = ArrayList<Line>()
+            val day = today.toString()
+            var clear = rows.isNotEmpty() && rows.none { it.group == null || it.group == day }
+            fun sayClear() {
+                if (clear) { out.add(Heading(day)); out.add(Clear) }
+                clear = false
+            }
+            var group: String? = null
+            for (r in rows) {
+                if (r.group != Row.OVERDUE) sayClear()
+                if (r.group != null && r.group != group) out.add(Heading(r.group))
+                group = r.group
+                out.add(Task(r))
+            }
+            sayClear()
+            return out
+        }
     }
 }
 
@@ -325,7 +356,7 @@ class Snapshot(
                 if (ahead <= 0) rows else rows.filter { it.group == Row.OVERDUE || it.group == null || it.group <= last }
             }
             ViewSpec.INBOX -> mine.filter { it.inbox }.sortedWith(compareBy({ it.position }, { it.id })).map { row(it, null, false) }.toList()
-            else -> today(mine, today, now, zone)
+            else -> today(mine, today, now, zone).let { rows -> grouped(rows, today).takeIf { all -> all.any { it.group == Row.OVERDUE } } ?: rows }
         })
     }
 
@@ -438,12 +469,15 @@ class Snapshot(
         val later = ahead.mapTo(HashSet()) { it.id }
         val due = today(tasks.asSequence(), today, now, zone)
             .filter { it.id !in later || (it.deadline != null && it.deadline <= day) }
-            .map { r ->
-                val late = if (r.date != null && r.date <= day) r.date < day else r.deadline != null && r.deadline < day
-                r.copy(group = if (late) Row.OVERDUE else day)
-            }
         val here = due.mapTo(HashSet()) { it.id }
-        return due.filter { it.group == Row.OVERDUE } + due.filter { it.group != Row.OVERDUE } + ahead.filter { it.id !in here }
+        return grouped(due, today) + ahead.filter { it.id !in here }
+    }
+
+    /** Today's [rows] under Overdue, those due before today, and today. */
+    private fun grouped(rows: List<Row>, today: LocalDate): List<Row> {
+        val day = today.toString()
+        val (late, due) = rows.partition { r -> if (r.date != null && r.date <= day) r.date < day else r.deadline != null && r.deadline < day }
+        return late.map { it.copy(group = Row.OVERDUE) } + due.map { it.copy(group = day) }
     }
 
     /**
