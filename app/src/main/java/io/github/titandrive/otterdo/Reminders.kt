@@ -31,8 +31,8 @@ import org.json.JSONObject
  * next one itself. Nothing is pushed from anywhere.
  *
  * A notification names the task and shows the first line of its description, all of it when opened
- * up, or without one when the task is due; it has Complete and Schedule; a tap opens
- * the task's pane. It goes away when its task is ticked or its reminder moves or is removed,
+ * up, or without one when the task is due; it has the buttons chosen in Settings ([NotifButtons]); a
+ * tap opens the task's pane. It goes away when its task is ticked or its reminder moves or is removed,
  * here or on another device.
  */
 object Reminders {
@@ -50,7 +50,8 @@ object Reminders {
     const val EXTRA_ID = "reminder"
     const val EXTRA_AT = "at"
     const val EXTRA_TITLE = "title"
-    const val EXTRA_SNOOZE = "snooze"
+    /** Which of [NotifButtons] was tapped. */
+    const val EXTRA_BUTTON = "button"
 
     private fun snoozed(prefs: Prefs): List<ReminderPlan.Snoozed> = try {
         val a = org.json.JSONArray(prefs.snoozed)
@@ -67,10 +68,10 @@ object Reminders {
     }
 
     /**
-     * Snooze on a reminder's notification: it goes, and comes back after [Prefs.snoozeMinutes]. On this phone
+     * Snooze on a reminder's notification: it goes, and comes back at [until], unix ms. On this phone
      * only: the API this app uses cannot move a reminder that counts from the due time.
      */
-    fun snooze(context: Context, intent: Intent) {
+    fun snooze(context: Context, intent: Intent, until: Long) {
         val app = context.applicationContext
         val id = intent.getStringExtra(EXTRA_ID) ?: return
         val task = intent.getStringExtra(EXTRA_TASK) ?: return
@@ -78,10 +79,29 @@ object Reminders {
         // The reminder as the server holds it now names the firing this snooze belongs to.
         val of = Store.snapshot(app)?.alarms?.firstOrNull { it.id == id }?.fireAt ?: intent.getLongExtra(EXTRA_AT, 0)
         synchronized(this) {
-            keep(prefs, snoozed(prefs).filter { it.alarm.id != id } + ReminderPlan.Snoozed(Alarm(id, task, System.currentTimeMillis() + prefs.snoozeMinutes * 60_000L, intent.getStringExtra(EXTRA_TITLE).orEmpty()), of))
+            keep(prefs, snoozed(prefs).filter { it.alarm.id != id } + ReminderPlan.Snoozed(Alarm(id, task, until, intent.getStringExtra(EXTRA_TITLE).orEmpty()), of))
         }
         cancel(app, intent)
         arm(app)
+    }
+
+    /**
+     * Tomorrow and This weekend: the task goes to that day at the time it has. A reminder that counts from
+     * the due time goes with it; one at a fixed time does not, so it is also put off to that day
+     * here, which falls away by itself once the reminder is seen to have moved ([ReminderPlan.standing]).
+     */
+    fun move(context: Context, intent: Intent, day: LocalDate, done: () -> Unit) {
+        val app = context.applicationContext
+        val id = intent.getStringExtra(EXTRA_TASK) ?: return done()
+        val zone = ZoneId.systemDefault()
+        val before = Store.snapshot(app)?.task(id)?.due
+        val time = before?.local(zone)?.time?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+        val due = Edits.due(before, day, time, zone)
+        val clock = java.time.Instant.ofEpochMilli(intent.getLongExtra(EXTRA_AT, 0)).atZone(zone).toLocalTime()
+        snooze(app, intent, day.atTime(clock).atZone(zone).toInstant().toEpochMilli())
+        Toast.makeText(app, app.getString(R.string.notif_moved, QuickText.dueLabel(day, time, LocalDate.now(), DateFormat.is24HourFormat(app))), Toast.LENGTH_SHORT).show()
+        if (due == before) return done()
+        Edits.change(app, id, JSONObject().put("due", Edits.dueJson(due)), done) { it.copy(due = due) }
     }
 
     private fun wake(app: Context): PendingIntent =
@@ -171,9 +191,11 @@ object Reminders {
             .putExtra(EXTRA_TASK, a.taskId).putExtra(TaskActivity.ID, a.taskId).putExtra(EXTRA_TAG, tag).putExtra(EXTRA_NID, nid)
             .putExtra(EXTRA_ID, a.id).putExtra(EXTRA_AT, a.fireAt).putExtra(EXTRA_TITLE, a.title)
         val open = PendingIntent.getActivity(app, nid, to(TaskActivity::class.java, "open").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
-        val complete = PendingIntent.getBroadcast(app, nid, to(ReminderActionReceiver::class.java, "complete"), flags)
-        val schedule = PendingIntent.getActivity(app, nid, to(ScheduleActivity::class.java, "schedule").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
-        val snooze = PendingIntent.getBroadcast(app, nid, to(ReminderActionReceiver::class.java, "snooze").putExtra(EXTRA_SNOOZE, true), flags)
+        fun button(which: String): PendingIntent = when (which) {
+            NotifButtons.SCHEDULE -> PendingIntent.getActivity(app, nid, to(ScheduleActivity::class.java, which).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
+            NotifButtons.SNOOZE_FOR -> PendingIntent.getActivity(app, nid, to(SnoozeActivity::class.java, which).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
+            else -> PendingIntent.getBroadcast(app, nid, to(ReminderActionReceiver::class.java, which).putExtra(EXTRA_BUTTON, which), flags)
+        }
 
         val task = snapshot.task(a.taskId)
         val today = LocalDate.now()
@@ -204,9 +226,10 @@ object Reminders {
             .setCategory(Notification.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, app.getString(R.string.notif_complete), complete).build())
-            .addAction(Notification.Action.Builder(null, app.getString(R.string.notif_schedule), schedule).build())
-            .addAction(Notification.Action.Builder(null, app.getString(R.string.notif_snooze), snooze).build())
+            .apply {
+                val prefs = Prefs(app)
+                for (b in NotifButtons.of(prefs)) addAction(Notification.Action.Builder(null, NotifButtons.label(b, today, prefs.weekend), button(b)).build())
+            }
             .build()
     }
 }
@@ -216,10 +239,18 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = Reminders.arm(context)
 }
 
-/** Complete on a reminder's notification: the task is ticked as a tap on its ring ticks it. Snooze: see [Reminders.snooze]. */
+/** A button on a reminder's notification that opens nothing. Complete: the task is ticked as a tap on its ring ticks it. The others: see [Reminders.snooze] and [Reminders.move]. */
 class ReminderActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.getBooleanExtra(Reminders.EXTRA_SNOOZE, false)) return Reminders.snooze(context, intent)
+        val which = intent.getStringExtra(Reminders.EXTRA_BUTTON).orEmpty()
+        val prefs = Prefs(context)
+        if (which == NotifButtons.SNOOZE) return Reminders.snooze(context, intent, System.currentTimeMillis() + prefs.snoozeMinutes * 60_000L)
+        NotifButtons.day(which, LocalDate.now(), prefs.weekend)?.let { day ->
+            // Held until the change is sent or kept.
+            val held = goAsync()
+            return Reminders.move(context, intent, day) { held.finish() }
+        }
+        if (which != NotifButtons.COMPLETE) return
         val id = intent.getStringExtra(Reminders.EXTRA_TASK) ?: return
         Reminders.cancel(context, intent)
         // Held until the tick is sent, or kept for the job when it cannot be.
@@ -255,29 +286,32 @@ object Edits {
         if (d.time != null && d.tz != null) put("tz", d.tz)
     }
 
-    /** The task as it is after [local], or null when no list here holds it (the change is sent all the same). */
-    fun change(context: Context, id: String, patch: JSONObject, local: (Task) -> Task): Task? {
+    /** The task as it is after [local], or null when no list here holds it (the change is sent all the same). [done] runs once it is sent or kept. */
+    fun change(context: Context, id: String, patch: JSONObject, done: () -> Unit = {}, local: (Task) -> Task): Task? {
         val app = context.applicationContext
         val now = Store.snapshot(app)?.task(id)?.let(local)?.let { it.copy(inbox = it.projectId == null && it.due == null && it.start == null && it.parentId == null) }
         if (now != null) {
             Store.replaceTask(app, now)
             TodayWidget.redrawAll(app)
         }
-        send(app, id, patch)
+        send(app, id, patch, done)
         return now
     }
 
     private fun say(app: Context, words: CharSequence) = main.post { Toast.makeText(app, words, Toast.LENGTH_LONG).show() }
 
-    private fun send(app: Context, id: String, patch: JSONObject) {
-        val api = Prefs(app).api() ?: return
+    private fun send(app: Context, id: String, patch: JSONObject, done: () -> Unit) {
+        val api = Prefs(app).api() ?: return done()
         val edit = Edit(id, patch, System.currentTimeMillis())
         val keep = {
             Store.addEdit(app, edit)
             say(app, app.getString(R.string.edit_kept))
             SyncJob.soon(app)
         }
-        if (app.getSystemService(ConnectivityManager::class.java)?.activeNetwork == null) return keep()
+        if (app.getSystemService(ConnectivityManager::class.java)?.activeNetwork == null) {
+            keep()
+            return done()
+        }
         io.execute {
             try {
                 api.patch(path(id, patch), patch)
@@ -290,6 +324,8 @@ object Edits {
                 Sync.runAsync(app)
             } catch (e: IOException) {
                 keep()
+            } finally {
+                done()
             }
         }
     }

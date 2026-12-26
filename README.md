@@ -66,7 +66,7 @@ If a note has a line starting with `Yapper:`, only that paragraph is used. Other
 
 ## Reminders
 
-The widget can show your OpenTodo reminders as notifications, with **Complete**, **Schedule** and **Snooze**. The phone sets the alarms itself, so there is no push service involved. If the OpenTodo app also sends you notifications, turn those off so each reminder shows once.
+The widget can show your OpenTodo reminders as notifications, with up to three buttons that you choose and order in the settings: **Complete**, **Schedule**, **Snooze**, **Tomorrow**, **This weekend** and **Snooze for…**. The phone sets the alarms itself, so there is no push service involved. If the OpenTodo app also sends you notifications, turn those off so each reminder shows once.
 
 ## Settings
 

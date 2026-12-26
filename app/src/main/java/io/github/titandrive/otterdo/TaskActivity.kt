@@ -302,7 +302,7 @@ class TaskActivity : PickerActivity() {
     /** Changes the task: shown at once, here and on the widget, then sent ([Edits]). */
     private fun change(patch: JSONObject, local: (Task) -> Task) {
         if (task == null) return
-        Edits.change(this, id, patch, local)?.let { task = it }
+        Edits.change(this, id, patch, local = local)?.let { task = it }
         if (!patch.isNull("project_id")) Prefs(this).used(patch.optString("project_id"))
         render()
     }

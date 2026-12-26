@@ -66,9 +66,9 @@
     <string name="unreachable">Can\u2019t reach the server.</string>
     <string name="no_date">No date</string>
     <string name="reminders_channel">Reminders</string>
-    <string name="notif_complete">Complete</string>
-    <string name="notif_schedule">Schedule</string>
-    <string name="notif_snooze">Snooze</string>
+    <string name="notif_snooze_for">Snooze for</string>
+    <string name="notif_moved">Moved to %1$s</string>
+    <string name="time_passed">That time has passed.</string>
     <string name="notif_due_now">Your task is due now</string>
     <string name="date_title">Date</string>
     <string name="date_hint">Type a date</string>

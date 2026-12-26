@@ -194,6 +194,15 @@ class Prefs(context: Context) {
         p.edit().putString("projectsUsed", org.json.JSONObject(projectsUsed + (project to System.currentTimeMillis())).toString()).apply()
     }
 
+    /** The buttons of a reminder's notification in their order, and those shown ([NotifButtons]), as names with commas; null until changed. */
+    var notifButtons: String?
+        get() = p.getString("notifButtons", null)
+        set(v) = p.edit().putString("notifButtons", v).apply()
+
+    var notifButtonsShown: String?
+        get() = p.getString("notifButtonsShown", null)
+        set(v) = p.edit().putString("notifButtonsShown", v).apply()
+
     /** The buttons of a task's pane in their order, and those left out ([TaskButtons]), as names with commas. */
     var taskButtons: String
         get() = p.getString("taskButtons", null).orEmpty()

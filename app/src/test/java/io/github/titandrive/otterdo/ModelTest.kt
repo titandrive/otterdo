@@ -1025,4 +1025,34 @@ class ModelTest {
         assertFalse(AllDone.on(today.plusDays(1), zone, listOf(0, noonMs)))
         assertFalse(AllDone.on(today, zone, listOf(0)))
     }
+
+    @Test
+    fun aNotificationShowsUpToThreeButtonsInTheirOrder() {
+        assertEquals(NotifButtons.ALL.keys.toList(), NotifButtons.order(null))
+        assertEquals(setOf("complete", "schedule", "snooze"), NotifButtons.shown(null))
+        assertTrue(NotifButtons.shown("").isEmpty())
+        assertEquals(setOf("tomorrow", "complete", "snooze_for"), NotifButtons.shown("tomorrow,gone,complete,snooze_for,weekend"))
+        assertEquals(listOf("weekend", "snooze", "complete", "schedule", "tomorrow", "snooze_for"), NotifButtons.order("weekend,gone,snooze,weekend"))
+    }
+
+    @Test
+    fun aNotificationsButtonsMoveATaskToTheRightDay() {
+        val friday = java.time.LocalDate.of(2026, 7, 10)
+        assertEquals(friday.plusDays(1), NotifButtons.day("tomorrow", friday, 6))
+        assertEquals(friday.plusDays(1), NotifButtons.day("weekend", friday, 6))
+        assertEquals("This weekend", NotifButtons.label("weekend", friday, 6))
+        // On the day itself it is the next one, and says so.
+        assertEquals(friday.plusDays(8), NotifButtons.day("weekend", friday.plusDays(1), 6))
+        assertEquals("Next weekend", NotifButtons.label("weekend", friday.plusDays(1), 6))
+        assertNull(NotifButtons.day("complete", friday, 6))
+    }
+
+    @Test
+    fun snoozeForOffersTheEveningOnlyWhileItIsAhead() {
+        val noon = java.time.LocalDateTime.of(2026, 7, 10, 12, 0)
+        assertEquals(noon.withHour(18), NotifButtons.snoozes(noon).toMap()["This evening"])
+        assertEquals(noon.plusDays(1).withHour(9), NotifButtons.snoozes(noon).toMap()["Tomorrow morning"])
+        assertNull(NotifButtons.snoozes(noon.withHour(17).withMinute(45)).toMap()["This evening"])
+        assertTrue(NotifButtons.snoozes(noon).all { it.second.isAfter(noon) })
+    }
 }

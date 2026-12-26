@@ -447,12 +447,26 @@ class SettingsActivity : ComponentActivity() {
                         }
                     }
 
-                    SectionCard("Reminders", R.drawable.ic_alarm, action = { Switch(checked = notify.value, onCheckedChange = { setNotify(it) }) }) {
+                    SectionCard("Notifications", R.drawable.ic_alarm, action = { Switch(checked = notify.value, onCheckedChange = { setNotify(it) }) }) {
                         if (notify.value) {
+                            var buttons by remember { mutableStateOf(NotifButtons.order(prefs.notifButtons)) }
+                            var on by remember { mutableStateOf(NotifButtons.shown(prefs.notifButtonsShown)) }
+                            var editing by remember { mutableStateOf(false) }
+                            NavRow(
+                                title = "Buttons",
+                                subtitle = buttons.filter { it in on }.joinToString(" \u00b7 ") { NotifButtons.ALL.getValue(it) }.ifEmpty { "None" },
+                            ) { editing = true }
+                            if (editing) NotifButtonsSheet(buttons, on, onDismiss = { editing = false }) { order, shown ->
+                                prefs.notifButtons = order?.joinToString(",")
+                                prefs.notifButtonsShown = shown?.joinToString(",")
+                                buttons = NotifButtons.order(prefs.notifButtons)
+                                on = NotifButtons.shown(prefs.notifButtonsShown)
+                            }
                             var snooze by remember { mutableIntStateOf(prefs.snoozeMinutes) }
                             var picking by remember { mutableStateOf(false) }
                             val length = { m: Int -> if (m < 60) "$m minutes" else if (m == 60) "1 hour" else "${m / 60} hours" }
-                            NavRow(title = "Snooze for", subtitle = null, value = length(snooze)) { picking = true }
+                            // How long the plain Snooze button puts one off.
+                            if (NotifButtons.SNOOZE in on) NavRow(title = "Snooze for", subtitle = null, value = length(snooze)) { picking = true }
                             if (picking) PickerSheet(title = "Snooze for", options = Reminders.SNOOZES, selected = snooze, name = length, onDismiss = { picking = false }) {
                                 picking = false
                                 snooze = it
