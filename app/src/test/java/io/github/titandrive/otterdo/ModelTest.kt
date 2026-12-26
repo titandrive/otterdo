@@ -873,7 +873,7 @@ class ModelTest {
         assertEquals(2, Claude.changes(answer("end_turn", """{"changes":[{"task":0},{"task":1}]}""")).length())
         assertEquals(1, Claude.changes(answer("end_turn", "```json\n{\"changes\":[{\"task\":1}]}\n```")).length())
         for (bad in listOf(answer("refusal", ""), answer("max_tokens", """{"changes":["""), answer("end_turn", "hello"))) {
-            assertTrue(runCatching { Claude.changes(bad) }.exceptionOrNull() is ClaudeException)
+            assertTrue(runCatching { Claude.changes(bad) }.exceptionOrNull() is AssistantException)
         }
 
         val system = Claude.request("words", today, "21:40", listOf(Named("p", "Home Lab", null, note = "Servers and \"wires\""), Named("q", "Bare", null)), emptyList()).getJSONArray("system").getJSONObject(0).getString("text")
@@ -1054,5 +1054,39 @@ class ModelTest {
         assertEquals(noon.plusDays(1).withHour(9), NotifButtons.snoozes(noon).toMap()["Tomorrow morning"])
         assertNull(NotifButtons.snoozes(noon.withHour(17).withMinute(45)).toMap()["This evening"])
         assertTrue(NotifButtons.snoozes(noon).all { it.second.isAfter(noon) })
+    }
+
+    @Test
+    fun chatGptIsAskedAsClaudeIsAndItsAnswerIsRead() {
+        val today = LocalDate.of(2026, 12, 22)
+        val asked = ChatGpt.request("words", today, "21:40", listOf(Named("p", "Home Lab", null, note = "Servers")), listOf("errand"))
+        val messages = asked.getJSONArray("messages")
+        assertEquals("none", asked.getString("reasoning_effort"))
+        assertFalse(asked.getBoolean("store"))
+        // The same instructions, and the clock apart from them, so they stay the same from one question to the next.
+        assertEquals(Claude.request("words", today, "21:40", listOf(Named("p", "Home Lab", null, note = "Servers")), listOf("errand")).getJSONArray("system").getJSONObject(0).getString("text"), messages.getJSONObject(0).getString("content"))
+        assertFalse("21:40" in messages.getJSONObject(0).getString("content"))
+        assertEquals("words", messages.getJSONObject(2).getString("content"))
+
+        fun answer(reason: String, content: String?, refusal: String? = null) = JSONObject().put("choices", org.json.JSONArray().put(JSONObject().put("finish_reason", reason)
+            .put("message", JSONObject().put("content", content ?: JSONObject.NULL).put("refusal", refusal ?: JSONObject.NULL))))
+        assertEquals(1, ChatGpt.changes(answer("stop", """{"changes":[{"task":0,"title":"Buy milk"}]}""")).length())
+        for (bad in listOf(answer("length", "{"), answer("stop", null, "No."), answer("content_filter", null), answer("stop", "hello"), JSONObject())) {
+            assertTrue(runCatching { ChatGpt.changes(bad) }.exceptionOrNull() is AssistantException)
+        }
+    }
+
+    @Test
+    fun chatGptsRefusalsAreToldApart() {
+        assertTrue("credit" in ChatGpt.problem(429, "credit_balance_exhausted", "insufficient_quota", "x"))
+        assertTrue("credit" in ChatGpt.problem(429, "project_spend_limit_exceeded", null, "x"))
+        assertTrue("Too many" in ChatGpt.problem(429, "rate_limit_exceeded", "requests", "x"))
+        assertTrue("allowed" in ChatGpt.problem(401, null, null, "You have insufficient permissions for this operation. Missing scopes: model.read"))
+        assertTrue("refused the API key" in ChatGpt.problem(401, "invalid_api_key", null, "Incorrect API key provided"))
+        assertTrue("Choose Claude" in ChatGpt.refused("sk-ant-api03-x"))
+        assertTrue("password" in ChatGpt.refused("correct horse"))
+        assertTrue("admin" in ChatGpt.refused("sk-admin-x"))
+        assertEquals(Maker.CLAUDE, Maker.of(null))
+        assertEquals(Maker.CHATGPT, Maker.of("CHATGPT"))
     }
 }

@@ -234,7 +234,8 @@ class SettingsActivity : ComponentActivity() {
             return
         }
         prefs = Prefs(this)
-        keySaved = prefs.claudeKey != null
+        maker = prefs.maker
+        keySaved = prefs.key(maker) != null
         themeLight.value = Skin.parse(prefs.themeLight)
         themeDark.value = Skin.parse(prefs.themeDark)
         themeMode.value = prefs.themeMode
@@ -551,7 +552,9 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
-    /** The Anthropic key as it stands on the page: typed, saved, and what checking and testing it came to. */
+    /** Who Yapper asks. */
+    private var maker by mutableStateOf(Maker.CLAUDE)
+    /** The key for it as it stands on the page: typed, saved, and what checking and testing it came to. */
     private var typedKey by mutableStateOf("")
     private var keySaved by mutableStateOf(false)
     private var keyChecking by mutableStateOf(false)
@@ -560,9 +563,10 @@ class SettingsActivity : ComponentActivity() {
     /** Null before a test, empty when all is well, else what is wrong. */
     private var keyTested by mutableStateOf<String?>(null)
 
-    /** Keeps the typed key if Anthropic knows it, then tests it. */
+    /** Keeps the typed key if its company knows it, then tests it. */
     private fun saveKey() {
         val typed = typedKey.trim()
+        val whose = maker
         if (keyChecking) return
         // Only what can go in a header.
         if (typed.isEmpty() || typed.any { it.code !in 33..126 }) { keyProblem = "Enter an API key."; return }
@@ -571,17 +575,17 @@ class SettingsActivity : ComponentActivity() {
         io.execute {
             var status = 200
             val wrong = try {
-                Claude(typed).check()
+                whose.with(typed).check()
                 null
-            } catch (e: ClaudeException) {
+            } catch (e: AssistantException) {
                 status = e.status
-                if (status == 401) Claude.refused(typed) else e.message ?: "Anthropic did not accept the key."
+                if (status == 401) whose.refused(typed) else e.message ?: "${whose.company} did not accept the key."
             } catch (e: IOException) {
                 status = 0
-                "Can\u2019t reach Anthropic to check the key."
+                "Can\u2019t reach ${whose.company} to check the key."
             }
-            if (wrong == null) prefs.claudeKey = typed
-            android.util.Log.i("Otterdo", "yapper: key ${if (wrong == null) "saved" else "not saved (HTTP $status, ${if (typed.startsWith("sk-ant-")) "looks like a key" else "does not look like a key"})"}")
+            if (wrong == null) prefs.setKey(whose, typed)
+            android.util.Log.i("Otterdo", "yapper: ${whose.title} key ${if (wrong == null) "saved" else "not saved (HTTP $status, ${if (typed.startsWith("sk-")) "looks like a key" else "does not look like a key"})"}")
             runOnUiThread {
                 keyChecking = false
                 keyProblem = wrong
@@ -595,18 +599,19 @@ class SettingsActivity : ComponentActivity() {
     }
 
     private fun testKey() {
-        val stored = prefs.claudeKey
+        val whose = maker
+        val stored = prefs.key(whose)
         if (stored == null) { keyTested = "The saved key can\u2019t be read. Remove it and enter it again."; return }
         keyTesting = true
         keyTested = null
         io.execute {
             val wrong = try {
-                Claude(stored).test()
+                whose.with(stored).test()
                 ""
-            } catch (e: ClaudeException) {
-                e.message ?: "Claude did not answer the test."
+            } catch (e: AssistantException) {
+                e.message ?: "${whose.title} did not answer the test."
             } catch (e: IOException) {
-                "Can\u2019t reach Anthropic to test the key."
+                "Can\u2019t reach ${whose.company} to test the key."
             }
             android.util.Log.i("Otterdo", "yapper: key test ${if (wrong.isEmpty()) "passed" else "failed"}")
             runOnUiThread {
@@ -616,13 +621,24 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
-    /** Yapper's card: the Anthropic key, checked before it is kept, and where its tasks go. */
+    /** Yapper's card: who it asks, the key for that, checked before it is kept, and where its tasks go. */
     @Composable
     private fun YapperCard(projects: List<Named>) {
         var to by remember { mutableStateOf(prefs.yapperTo) }
         SectionCard("Yapper", R.drawable.ic_yapper) {
+            PillSegmented(Maker.entries.toList(), maker, { it.title }) {
+                // Not from under a key that is being looked at.
+                if (it != maker && !keyChecking && !keyTesting) {
+                    maker = it
+                    prefs.maker = it
+                    keySaved = prefs.key(it) != null
+                    typedKey = ""
+                    keyProblem = null
+                    keyTested = null
+                }
+            }
             if (keySaved) {
-                SettingLabel("Claude is set up", "Tap the microphone and start yapping")
+                SettingLabel("${maker.title} is set up", "Tap the microphone and start yapping")
                 LocationRow(to, projects, smart = true, label = "Default task location") {
                     to = it
                     prefs.yapperTo = it
@@ -630,28 +646,28 @@ class SettingsActivity : ComponentActivity() {
                 if (keyTesting) Text("Testing the key\u2026", style = MaterialTheme.typography.bodyMedium, color = noteColor(), modifier = Modifier.padding(top = 8.dp))
                 keyTested?.let {
                     Text(
-                        if (it.isEmpty()) "The key works. Claude turned a test sentence into a task." else it,
+                        if (it.isEmpty()) "The key works. ${maker.title} turned a test sentence into a task." else it,
                         style = MaterialTheme.typography.bodyMedium, color = if (it.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
                 QuietButton("Remove API key", enabled = !keyTesting) {
-                    prefs.claudeKey = null
+                    prefs.setKey(maker, null)
                     keySaved = false
                     keyTested = null
                 }
             } else {
                 Text(
-                    "Claude turns what you say into tasks, with your own API key from platform.claude.com.",
+                    "${maker.title} turns what you say into tasks, with your own API key from ${maker.keysAt}.",
                     style = MaterialTheme.typography.bodySmall, color = noteColor(),
                 )
                 Spacer(Modifier.height(4.dp))
                 Form {
-                    Field(typedKey, { typedKey = it }, "Anthropic API key", KeyboardType.Password, secret = true) { saveKey() }
+                    Field(typedKey, { typedKey = it }, "${maker.company} API key", KeyboardType.Password, secret = true) { saveKey() }
                     keyProblem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
                     PrimaryButton("Save key", busy = keyChecking) { saveKey() }
                 }
-                // Nothing to choose for until Claude is set up.
+                // Nothing to choose for until it is set up.
                 LocationRow(to, projects, smart = true, enabled = false, label = "Default task location") {}
             }
         }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- The widget talks to your OpenTodo server; Yapper, once given a key, also to Anthropic. -->
+    <!-- The widget talks to your OpenTodo server; Yapper, once given a key, also to Anthropic or OpenAI. -->
     <!-- The click for a tap on the widget. -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -76,7 +76,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
-        <!-- Talk, and Claude makes tasks of it. Folding or turning the phone must not cut the listening short. -->
+        <!-- Talk, and Claude or ChatGPT makes tasks of it. Folding or turning the phone must not cut the listening short. -->
         <activity
             android:name=".YapperActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|density"

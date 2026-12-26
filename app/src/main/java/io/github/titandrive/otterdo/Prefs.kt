@@ -36,6 +36,25 @@ class Prefs(context: Context) {
         get() = p.getString("claudeKey", null)?.let { Sealed.open(it) }
         set(v) = p.edit().putString("claudeKey", v?.takeIf { it.isNotBlank() }?.let { Sealed.seal(it.trim()) }).apply()
 
+    /** The same for OpenAI. */
+    var openaiKey: String?
+        get() = p.getString("openaiKey", null)?.let { Sealed.open(it) }
+        set(v) = p.edit().putString("openaiKey", v?.takeIf { it.isNotBlank() }?.let { Sealed.seal(it.trim()) }).apply()
+
+    /** Who Yapper asks. */
+    var maker: Maker
+        get() = Maker.of(p.getString("maker", null))
+        set(v) = p.edit().putString("maker", v.name).apply()
+
+    fun key(of: Maker): String? = if (of == Maker.CHATGPT) openaiKey else claudeKey
+
+    fun setKey(of: Maker, key: String?) {
+        if (of == Maker.CHATGPT) openaiKey = key else claudeKey = key
+    }
+
+    /** The one chosen, with its key, or null while it has none. */
+    val assistant: Assistant? get() = maker.let { m -> key(m)?.let { m.with(it) } }
+
     /** The signed-in account's id, to leave out tasks assigned to someone else as the app's Today does. */
     var userId: String?
         get() = p.getString("userId", null)

@@ -198,7 +198,7 @@ class YapperActivity : SheetActivity() {
         words = savedInstanceState?.getString("words").orEmpty()
         when {
             !prefs.configured -> note(getString(R.string.not_set_up), "Open settings") { settings() }
-            prefs.claudeKey == null -> note("Yapper turns what you say into tasks with Claude. Add your Anthropic API key in the widget\u2019s settings first.", "Open settings") { settings() }
+            prefs.assistant == null -> note("Yapper turns what you say into tasks with ${prefs.maker.title}. Add your ${prefs.maker.company} API key in the widget\u2019s settings first.", "Open settings") { settings() }
             savedInstanceState?.getString("list") != null -> restore(savedInstanceState)
             else -> begin()
         }
@@ -561,7 +561,7 @@ class YapperActivity : SheetActivity() {
         settled()
     }
 
-    /** The projects as Claude is told of them: without their notes, and so only for tasks they are named for, unless the setting is to go by those. */
+    /** The projects as the assistant is told of them: without their notes, and so only for tasks they are named for, unless the setting is to go by those. */
     private fun told(): List<Named> = projects.values.map { if (Prefs(this).yapperTo == AddTo.SMART) it else it.copy(note = "") }
 
     private fun said(o: JSONObject): Said? = Claude.said(o, LocalDate.now(), projects.values.map { it.name }, labels.map { it.name })
@@ -575,7 +575,7 @@ class YapperActivity : SheetActivity() {
      * answer is about the most is shown.
      */
     private fun launch(said: String) {
-        val key = Prefs(this).claudeKey ?: return
+        val assistant = Prefs(this).assistant ?: return
         val more = rest(said)
         val list = kept
         val before = consumed
@@ -590,15 +590,15 @@ class YapperActivity : SheetActivity() {
         val boxes = told()
         val tags = labels.map { it.name }
         liveIo.execute {
-            val answer = runCatching { if (more.isBlank()) list else Claude(key).tasks(more, today, now, boxes, tags, list, before) }
+            val answer = runCatching { if (more.isBlank()) list else assistant.tasks(more, today, now, boxes, tags, list, before) }
             val tasks = answer.getOrNull()
             val wrong = answer.exceptionOrNull()
             runOnUiThread {
                 flying--
                 if (asking == said) asking = null
-                Log.i("Otterdo", "yapper: ${if (tasks == null) "no answer (${(wrong as? ClaudeException)?.status ?: wrong?.javaClass?.simpleName})" else "${list.size} to ${tasks.size} tasks, ${tasks.sumOf { it.subs.size }} sub-tasks"} after ${SystemClock.elapsedRealtime() - from} ms")
+                Log.i("Otterdo", "yapper: ${if (tasks == null) "no answer (${(wrong as? AssistantException)?.status ?: wrong?.javaClass?.simpleName})" else "${list.size} to ${tasks.size} tasks, ${tasks.sumOf { it.subs.size }} sub-tasks"} after ${SystemClock.elapsedRealtime() - from} ms")
                 if (isFinishing || isDestroyed || r != round) return@runOnUiThread
-                val problem = (wrong as? ClaudeException)?.message ?: "Can\u2019t reach Claude right now."
+                val problem = (wrong as? AssistantException)?.message ?: "Can\u2019t reach ${assistant.maker.title} right now."
                 if (tasks != null && n >= answered) {
                     answered = n
                     missed = 0
@@ -613,7 +613,7 @@ class YapperActivity : SheetActivity() {
                     keep()
                     lay(tasks)
                 } else if (tasks == null && step == Step.LISTEN) {
-                    if ((wrong as? ClaudeException)?.status == 429) {
+                    if ((wrong as? AssistantException)?.status == 429) {
                         // Too many for the account's rate: slower, and these words once more.
                         every = minOf(every * 2, 8_000)
                         heard()
@@ -700,7 +700,7 @@ class YapperActivity : SheetActivity() {
         val boxes = told()
         val tags = labels.map { it.name }
         val now = clock()
-        Prefs(this).claudeKey?.let { key -> liveIo.execute { runCatching { Claude(key).warm(LocalDate.now(), now, boxes, tags) } } }
+        Prefs(this).assistant?.let { assistant -> liveIo.execute { runCatching { assistant.warm(LocalDate.now(), now, boxes, tags) } } }
         if (words.isNotEmpty() && !same(formed?.first.orEmpty(), words)) heard()
         if (on) hear() else quiet()
     }
@@ -810,7 +810,7 @@ class YapperActivity : SheetActivity() {
     /** Has the words that are not in the list yet read, if there are any. */
     private fun last() {
         if (words.isBlank() || same(words, formed?.first.orEmpty())) return conclude()
-        if (Prefs(this).claudeKey == null) return note("Add your Anthropic API key in the widget\u2019s settings first.", "Open settings") { settings() }
+        if (Prefs(this).assistant == null) return note("Add your ${Prefs(this).maker.company} API key in the widget\u2019s settings first.", "Open settings") { settings() }
         // Waits for the reading on its way, if it is of all the words.
         val on = asking?.takeIf { same(it, words) }
         awaiting = on ?: words

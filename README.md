@@ -9,7 +9,7 @@ Not affiliated with OpenTodo.
 - Android 10 or later (themes need Android 12)
 - An OpenTodo server reachable over `https://`
 - An account that isn't end-to-end encrypted: the server can't show an encrypted account's tasks to a widget
-- For Yapper only: an Anthropic API key
+- For Yapper only: an Anthropic or OpenAI API key
 
 ## Setup
 
@@ -50,7 +50,7 @@ Tap the microphone and talk. Tasks appear while you're still speaking, with thei
 - **Or by hand:** tap a task to edit it.
 - **Tap the microphone** to pause and go on. The arrow clears the list and starts over, with 5 seconds to undo.
 
-It needs your own [Anthropic API key](https://platform.claude.com), which is paid per use. Add it in the widget's settings. Yapper uses Claude Haiku.
+It uses Claude (Haiku 5.5) or ChatGPT (GPT-6 Luna), whichever you choose in the widget's settings, with your own API key from [Anthropic](https://platform.claude.com) or [OpenAI](https://platform.openai.com). Both are paid per use; a Claude or ChatGPT subscription is something else. The instructions were written for and tested with Claude.
 
 ### Which project a task goes to
 
@@ -77,8 +77,8 @@ The widget can show your OpenTodo reminders as notifications, with up to three b
 ## Privacy
 
 - The OpenTodo token is encrypted on the phone and sent only to your server.
-- The Anthropic key is encrypted the same way and sent only to Anthropic.
-- Nothing goes to Anthropic unless you use Yapper, apart from checking the key when you save it. Opening it sends your project and label names, and with Smart selection the part of your project notes described above, up to 2,000 characters each. As you talk, it also sends your words and the list so far.
+- The Anthropic and OpenAI keys are encrypted the same way, and each is sent only to its own company.
+- Nothing goes to Anthropic or OpenAI unless you use Yapper, and then only to the one you chose, apart from checking the key when you save it. Opening it sends your project and label names, and with Smart selection the part of your project notes described above, up to 2,000 characters each. As you talk, it also sends your words and the list so far.
 - Speech is turned into text by Android. It happens on the phone when your language is available there, and otherwise through the phone's usual speech service.
 - There are no analytics and no servers of its own.
 

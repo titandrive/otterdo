@@ -1,8 +1,6 @@
 package io.github.titandrive.otterdo
 
-import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URL
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -11,9 +9,6 @@ import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
-
-/** Claude could not turn the words into tasks; [message] says why, for the pane. */
-class ClaudeException(message: String, val status: Int = 0) : IOException(message)
 
 /** One task Claude made of what was said, written out as a quick-add line. */
 class Said(
@@ -62,63 +57,25 @@ class Doubt {
 }
 
 /**
- * Anthropic's Messages API with the user's own key, for one thing: spoken words in, tasks out. It
- * answers with changes to the list so far rather than with the list, so nothing on it is lost by
- * being left out, and the answer is short. It is sent the words, this list, the date, the names
- * of the projects and labels and the projects' notes; no tasks from OpenTodo.
+ * Anthropic's Messages API. The instructions, and what is made of the changes that come back, are
+ * here for [ChatGpt] too.
  */
-class Claude(private val key: String) {
-    /** The [list] with what the [words] make of it; [before] is what was said ahead of them and is in it already. */
-    fun tasks(words: String, today: LocalDate, now: String, projects: List<Named>, labels: List<String>, list: List<Said> = emptyList(), before: String = ""): List<Said> {
-        val answer = call("POST", "/messages", request(about(list, before, words), today, now, projects, labels))
-        return apply(list, changes(answer), today, projects.map { it.name }, labels, "$before $words")
+class Claude(key: String) : Assistant(key) {
+    override val maker get() = Maker.CLAUDE
+    override val root get() = "https://api.anthropic.com/v1"
+    override val model get() = MODEL
+    override val path get() = "/messages"
+
+    override fun sign(c: HttpURLConnection) {
+        c.setRequestProperty("x-api-key", key)
+        c.setRequestProperty("anthropic-version", "2023-06-01")
     }
 
-    /** A question of no consequence, just like those that follow: the connection, the answer's shape and the instructions are then ready when the first words come. */
-    fun warm(today: LocalDate, now: String, projects: List<Named>, labels: List<String>) {
-        call("POST", "/messages", request(about(emptyList(), "", "um"), today, now, projects, labels))
-    }
-
-    /** Asks for the model by name, which costs nothing: throws when the key or the model is no good. */
-    fun check() {
-        call("GET", "/models/$MODEL", null)
-    }
-
-    /** Has a task made of a few words, as Yapper does: an account without credit passes [check] but not this. */
-    fun test() {
-        if (tasks("buy milk tomorrow", LocalDate.now(), "12:00", emptyList(), emptyList()).isEmpty()) throw ClaudeException("Claude answered, but made no task of the test.")
-    }
-
-    private fun call(method: String, path: String, body: JSONObject?): JSONObject {
-        val c = URL(ROOT + path).openConnection() as HttpURLConnection
-        var kept = false
-        try {
-            c.requestMethod = method
-            c.connectTimeout = 10_000
-            c.readTimeout = 90_000
-            // The key goes to this address and no other.
-            c.instanceFollowRedirects = false
-            c.setRequestProperty("x-api-key", key)
-            c.setRequestProperty("anthropic-version", "2023-06-01")
-            c.setRequestProperty("Accept", "application/json")
-            if (body != null) {
-                c.doOutput = true
-                c.setRequestProperty("Content-Type", "application/json")
-                c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            }
-            val status = c.responseCode
-            val text = (if (status < 400) c.inputStream else c.errorStream)?.use { it.bufferedReader().readText() }.orEmpty()
-            if (status != 200) throw ClaudeException(problem(status, runCatching { JSONObject(text).optJSONObject("error")?.str("message") }.getOrNull()), status)
-            // Read to its end: the connection is left open for the next question, which then need not wait for one.
-            kept = true
-            return try { JSONObject(text) } catch (e: Exception) { throw ClaudeException("Claude\u2019s answer could not be read.") }
-        } finally {
-            if (!kept) c.disconnect()
-        }
-    }
+    override fun ask(words: String, today: LocalDate, now: String, projects: List<Named>, labels: List<String>) = request(words, today, now, projects, labels)
+    override fun read(answer: JSONObject) = changes(answer)
+    override fun wrong(status: Int, error: JSONObject?) = AssistantException(problem(status, error?.str("message")), status)
 
     companion object {
-        private const val ROOT = "https://api.anthropic.com/v1"
         /** The quickest one: it is asked again and again while someone talks, and the work is easy. */
         const val MODEL = "claude-haiku-5-5"
 
@@ -216,7 +173,8 @@ With nothing to change: {"changes":[]}"""
             return out.append("\nSaid now:\n").append(words).toString()
         }
 
-        fun request(words: String, today: LocalDate, now: String, projects: List<Named>, labels: List<String>): JSONObject {
+        /** The instructions, the days, the projects and the labels: what stays the same from one question to the next. */
+        fun steady(today: LocalDate, projects: List<Named>, labels: List<String>): String {
             // Counting weekdays is where a date goes wrong, so they are written out.
             val calendar = (0L..20L).joinToString("\n") {
                 val d = today.plusDays(it)
@@ -227,11 +185,14 @@ With nothing to change: {"changes":[]}"""
                     else -> ""
                 }
             }
-            // What stays the same from one question to the next comes first and is kept ready by the API; the clock does not.
-            val steady = RULES + "\n\nCalendar:\n$calendar\n\n$NOTES\nProjects: ${JSONArray(projects.map { p -> JSONObject().put("name", p.name).apply { if (p.note.isNotEmpty()) put("note", p.note) } })}\nLabels: ${JSONArray(labels)}"
+            return RULES + "\n\nCalendar:\n$calendar\n\n$NOTES\nProjects: ${JSONArray(projects.map { p -> JSONObject().put("name", p.name).apply { if (p.note.isNotEmpty()) put("note", p.note) } })}\nLabels: ${JSONArray(labels)}"
+        }
+
+        fun request(words: String, today: LocalDate, now: String, projects: List<Named>, labels: List<String>): JSONObject {
             fun type(t: String) = JSONObject().put("type", t)
+            // What stays the same comes first and is kept ready by the API; the clock does not.
             val system = JSONArray()
-                .put(type("text").put("text", steady).put("cache_control", type("ephemeral")))
+                .put(type("text").put("text", steady(today, projects, labels)).put("cache_control", type("ephemeral")))
                 .put(type("text").put("text", "It is $now now."))
             return JSONObject()
                 .put("model", MODEL)
@@ -246,15 +207,22 @@ With nothing to change: {"changes":[]}"""
         fun changes(answer: JSONObject): JSONArray {
             when (answer.str("stop_reason")) {
                 "end_turn" -> {}
-                "refusal" -> throw ClaudeException("Claude declined to read this.")
-                "max_tokens" -> throw ClaudeException("That was too much at once. Try it in two parts.")
-                else -> throw ClaudeException("Claude did not finish its answer. Try again.")
+                "refusal" -> throw AssistantException("Claude declined to read this.")
+                "max_tokens" -> throw AssistantException("That was too much at once. Try it in two parts.")
+                else -> throw AssistantException("Claude did not finish its answer. Try again.")
             }
             val content = answer.optJSONArray("content") ?: JSONArray()
             // Its thinking may come first, as blocks of another type.
             val text = (0 until content.length()).mapNotNull { content.optJSONObject(it) }.filter { it.str("type") == "text" }.joinToString("") { it.optString("text") }
             // The shape is asked for in words, not enforced: a schema with this many optional fields is refused by the API.
-            return try { JSONObject(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1)).getJSONArray("changes") } catch (e: Exception) { throw ClaudeException("Claude\u2019s answer could not be read.") }
+            return listed(text) ?: throw AssistantException("Claude\u2019s answer could not be read.")
+        }
+
+        /** The changes in what was answered, or null when there is no reading it. */
+        fun listed(text: String): JSONArray? = try {
+            JSONObject(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1)).getJSONArray("changes")
+        } catch (e: Exception) {
+            null
         }
 
         private fun texts(a: JSONArray?): List<String> = (0 until (a?.length() ?: 0)).map { a!!.optString(it).replace(Regex("\\s+"), " ").trim() }.filter { it.isNotEmpty() }
