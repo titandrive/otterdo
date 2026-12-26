@@ -27,6 +27,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -216,5 +220,35 @@ fun ThemeRows(
             leading = { ThemeSwatch(swatch(it)) },
             onDismiss = { onOpen(false) },
         ) { onChoose(it) }
+    }
+}
+
+/** The choice of [FontRow] that is no font yet. */
+private const val PICK = "pick"
+
+/** The font's row of the Appearance card. [onUse] is told the kind chosen; [onPick] has another file picked. */
+@Composable
+fun FontRow(note: String?, onPick: () -> Unit, onUse: (String) -> Unit) {
+    val context = LocalContext.current
+    val (kinds, kind) = remember(Fonts.version) { Fonts.kinds(context) to Fonts.kind(context) }
+    var open by remember { mutableStateOf(false) }
+    NavRow(title = Fonts.name(context, kind), subtitle = "Font", leading = {
+        Box(
+            Modifier.size(width = 46.dp, height = 38.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.Center,
+        ) { Text("Aa", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary) }
+    }) { open = true }
+    note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+    if (open) {
+        PickerSheet(
+            title = "Font",
+            options = kinds + PICK,
+            selected = kind,
+            name = { if (it == PICK) "Custom font (Upload TTF or OTF)" else Fonts.name(context, it) },
+            onDismiss = { open = false },
+        ) {
+            open = false
+            if (it == PICK) onPick() else onUse(it)
+        }
     }
 }

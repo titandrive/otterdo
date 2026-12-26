@@ -44,13 +44,14 @@ class PreviewActivity : Activity() {
             "$sp=" + "%.2f".format(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics))
         })
         val root = FrameLayout(this)
-        val widget = TodayWidget.frame(this, 0).apply(this, root)
+        val wide = intent.getIntExtra("width", resources.displayMetrics.widthPixels)
+        val widget = TodayWidget.frame(this, 0, wide).apply(this, root)
         val list = widget.findViewById<ListView>(R.id.list)
         list.adapter = object : BaseAdapter() {
             override fun getCount() = rows.size
             override fun getItem(position: Int) = rows[position]
             override fun getItemId(position: Int) = position.toLong()
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View = RowViews.build(this@PreviewActivity, rows[position], today).apply(this@PreviewActivity, parent)
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View = RowViews.build(this@PreviewActivity, rows[position], today, wide).apply(this@PreviewActivity, parent)
         }
         widget.findViewById<View>(R.id.empty).visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
         list.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE

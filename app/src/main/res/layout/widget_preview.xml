@@ -17,7 +17,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:fontFamily="@font/jetbrains_mono"
+            android:fontFamily="@font/inter"
             android:text="@string/today"
             android:textColor="@color/mauve"
             android:textSize="17sp" />
@@ -35,7 +35,7 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:fontFamily="@font/jetbrains_mono"
+        android:fontFamily="@font/inter"
         android:gravity="center"
         android:text="@string/widget_description"
         android:textColor="@color/subtext1"

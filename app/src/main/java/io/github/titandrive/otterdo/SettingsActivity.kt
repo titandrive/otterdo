@@ -16,6 +16,7 @@ import android.widget.ImageView
 import android.widget.ListView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -90,6 +91,21 @@ class SettingsActivity : ComponentActivity() {
     private val reading = mutableStateOf(false)
     private val themeNote = mutableStateOf<String?>(null)
     private var kit: ThemeKit? = null
+    /** What was wrong with the font file last picked. */
+    private val fontNote = mutableStateOf<String?>(null)
+    private val fontFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        io.execute {
+            val wrong = Fonts.add(this, uri)
+            runOnUiThread {
+                fontNote.value = wrong
+                if (wrong == null) {
+                    Fonts.changed()
+                    TodayWidget.redrawAll(this)
+                }
+            }
+        }
+    }
     /** The themes were read while this page was open. */
     private var themesRead = false
 
@@ -417,6 +433,11 @@ class SettingsActivity : ComponentActivity() {
                             },
                             onChoose = { choose(it) }, onMode = { setMode(it) },
                         )
+                        FontRow(fontNote.value, onPick = { fontFile.launch(arrayOf("*/*")) }) {
+                            fontNote.value = null
+                            Fonts.use(this@SettingsActivity, it)
+                            TodayWidget.redrawAll(this@SettingsActivity)
+                        }
                         SettingLabel("Background opacity", value = "$opacity%")
                         StepSlider(opacity, 0..100, step = 5) { opacity = it }
                         var haptics by remember { mutableStateOf(prefs.haptics) }
@@ -686,7 +707,7 @@ class SettingsActivity : ComponentActivity() {
         ) {
             AndroidView(
                 factory = { WidgetPreview(it, shown) },
-                update = { it.show(opacity, version) },
+                update = { it.show(opacity, version to Fonts.version) },
                 // The header and up to three tasks, or room for the line an empty widget shows.
                 modifier = Modifier.fillMaxWidth().height(if (rows == 0) 120.dp else 48.dp + 54.dp * rows),
             )
@@ -746,23 +767,25 @@ class SettingsActivity : ComponentActivity() {
  * is only to look at, so touches pass through to the page (which scrolls) and its buttons do nothing.
  */
 private class WidgetPreview(context: Context, private val shown: Int) : FrameLayout(context) {
-    private var drawn = -1
+    private var drawn: Pair<Int, Int>? = null
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
 
-    fun show(opacity: Int, version: Int) {
+    fun show(opacity: Int, version: Pair<Int, Int>) {
         if (drawn != version) {
             drawn = version
             removeAllViews()
             val today = LocalDate.now()
             val rows = Lists.rows(context, shown).take(4)
-            val widget = TodayWidget.frame(context, shown).apply(context, this)
+            // As wide as the page, less the space around it.
+            val wide = resources.displayMetrics.let { it.widthPixels - (24 * it.density).toInt() }
+            val widget = TodayWidget.frame(context, shown, wide).apply(context, this)
             val list = widget.findViewById<ListView>(R.id.list)
             list.adapter = object : BaseAdapter() {
                 override fun getCount() = rows.size
                 override fun getItem(position: Int) = rows[position]
                 override fun getItemId(position: Int) = position.toLong()
-                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View = RowViews.build(context, rows[position], today).apply(context, parent)
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View = RowViews.build(context, rows[position], today, wide).apply(context, parent)
             }
             list.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
             widget.findViewById<View>(R.id.empty).visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE

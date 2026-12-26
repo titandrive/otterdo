@@ -1137,4 +1137,21 @@ class ModelTest {
         for (w in listOf("call mom and", "call mom, and then", "call mom And ")) assertEquals("call mom", sent(w))
         for (w in listOf("call mom and dad", "find the band", "and")) assertEquals(w, sent(w))
     }
+
+    @Test
+    fun aFontFileIsKnownByItsStartAndNamedAfterItself() {
+        assertTrue(Fonts.isFont(byteArrayOf(0, 1, 0, 0)) && Fonts.isFont("OTTO".toByteArray()))
+        for (other in listOf("wOF2", "ttcf", "PK\u0003\u0004", "", "OT")) assertFalse(other, Fonts.isFont(other.toByteArray()))
+        for ((file, name) in listOf(
+            "FiraSans-Regular.ttf" to "FiraSans", "Comic_Neue.OTF" to "Comic Neue", "Inter[opsz,wght].ttf" to "Inter",
+            "Lora-VariableFont_wght.ttf" to "Lora", "Rubik-Bold.ttf" to "Rubik-Bold", "" to "Your font", ".ttf" to "Your font",
+        )) assertEquals(name, Fonts.title(file))
+        assertEquals("Your font", Fonts.title(null))
+    }
+
+    @Test
+    fun wordsWithEmojiAreDrawnInColour() {
+        for (t in listOf("Buy \uD83C\uDF4E", "\u2600 trip", "\u2764\uFE0F")) assertTrue(t, Pen.coloured(t))
+        for (t in listOf("Buy apples", "Caf\u00e9 \u2013 \u201cnow\u201d", "\u65e5\u672c")) assertFalse(t, Pen.coloured(t))
+    }
 }

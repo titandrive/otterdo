@@ -119,6 +119,17 @@ class Prefs(context: Context) {
         get() = p.getInt("daysAhead", 0).takeIf { it in AHEAD } ?: 0
         set(v) = p.edit().putInt("daysAhead", v).apply()
 
+    /** The font the user added: the file it is kept in and its name, and which font is in use, of [Fonts]' kinds. */
+    var fontFile: String
+        get() = p.getString("fontFile", null).orEmpty()
+        set(v) = p.edit().putString("fontFile", v).apply()
+    var fontName: String
+        get() = p.getString("fontName", null).orEmpty()
+        set(v) = p.edit().putString("fontName", v).apply()
+    var font: String
+        get() = p.getString("font", null) ?: Fonts.INTER
+        set(v) = p.edit().putString("font", v).apply()
+
     /** Which otter an all-finished Today shows, of [AllDone.OTTERS]. */
     var otter: String
         get() = p.getString("otter", null)?.takeIf { it in AllDone.OTTERS } ?: AllDone.BROWN

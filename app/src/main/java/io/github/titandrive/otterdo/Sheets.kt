@@ -88,6 +88,7 @@ abstract class SheetActivity : Activity() {
     protected fun sheet(layout: Int) {
         Live.apply(this)
         setContentView(layout)
+        Fonts.lay(this)
         val scrim = findViewById<View>(R.id.scrim)
         scrim.setOnClickListener { finish() }
         // Keep the card above the navigation bar and the keyboard.
@@ -157,7 +158,7 @@ abstract class SheetActivity : Activity() {
         }
     }
 
-    protected val mono: Typeface by lazy { resources.getFont(R.font.jetbrains_mono) }
+    protected val mono: Typeface by lazy { Fonts.face(this) }
 
     protected fun px(dp: Float): Int = (dp * resources.displayMetrics.density).roundToInt()
 
@@ -204,7 +205,7 @@ class MenuActivity : SheetActivity() {
         prefs = Prefs(this)
         items = findViewById(R.id.items)
         scroll = findViewById(R.id.sheet)
-        font = resources.getFont(R.font.jetbrains_mono)
+        font = mono
         widget = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         if (widget == AppWidgetManager.INVALID_APPWIDGET_ID) widget = Lists.firstWidget(this)
         spec = prefs.view(widget)

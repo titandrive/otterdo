@@ -50,3 +50,31 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
 }
+
+/**
+ * The widget's layouts once more with a picture in place of each text, for words
+ * the app draws itself, as the launcher cannot be relied on for the font. The same ids and sizes, so there is one set to keep.
+ */
+abstract class DrawnLayouts : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val layouts: ConfigurableFileCollection
+    @get:OutputDirectory abstract val out: DirectoryProperty
+
+    @TaskAction
+    fun make() {
+        val dir = out.get().dir("layout").asFile.apply { deleteRecursively(); mkdirs() }
+        for (f in layouts) {
+            val text = Regex("<TextView([^>]*)/>").replace(f.readText()) { m ->
+                val own = m.groupValues[1].lines().filterNot { Regex("android:(fontFamily|textSize|textColor|textStyle|text|singleLine|maxLines|maxWidth|ellipsize|includeFontPadding|gravity)=").containsMatchIn(it) }
+                    .joinToString("\n").trimEnd()
+                val scale = if (m.value.contains("gravity=\"center\"")) "centerInside" else "fitStart"
+                "<ImageView$own\n android:scaleType=\"$scale\" />"
+            }
+            File(dir, f.nameWithoutExtension + "_drawn.xml").writeText(text)
+        }
+    }
+}
+
+val drawnLayouts = tasks.register<DrawnLayouts>("drawnLayouts") {
+    layouts.from(listOf("widget_today", "widget_row", "widget_heading").map { "src/main/res/layout/$it.xml" })
+}
+androidComponents { onVariants { it.sources.res?.addGeneratedSourceDirectory(drawnLayouts, DrawnLayouts::out) } }

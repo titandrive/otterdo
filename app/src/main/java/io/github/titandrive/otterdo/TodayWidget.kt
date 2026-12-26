@@ -9,8 +9,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.text.format.DateFormat
-import android.text.SpannableString
-import android.text.style.StrikethroughSpan
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
@@ -34,7 +32,11 @@ class TodayWidget : AppWidgetProvider() {
 
     /** Resized: the "all done" screen has a shape for a low widget. */
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) =
-        draw(context, manager, intArrayOf(id))
+        intArrayOf(id).let {
+            draw(context, manager, it)
+            // Words drawn as pictures were cut to the width before.
+            if (Fonts.kind(context) != Fonts.SYSTEM) manager.notifyAppWidgetViewDataChanged(it, R.id.list)
+        }
 
     override fun onEnabled(context: Context) {
         SyncJob.schedule(context)
@@ -97,14 +99,24 @@ class TodayWidget : AppWidgetProvider() {
             return height in 1 until 230
         }
 
+        /** How wide the widget [id] is, px. */
+        fun width(context: Context, id: Int): Int {
+            val m = context.resources.displayMetrics
+            val upright = context.resources.configuration.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            val dp = AppWidgetManager.getInstance(context).getAppWidgetOptions(id)
+                .getInt(if (upright) AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0)
+            return if (dp > 0) minOf((dp * m.density).toInt(), maxOf(m.widthPixels, m.heightPixels)) else m.widthPixels
+        }
+
         /** The widget without its rows: background, header and its taps, and what an empty list says. */
-        fun frame(context: Context, id: Int): RemoteViews {
+        fun frame(context: Context, id: Int, width: Int = width(context, id)): RemoteViews {
             val prefs = Prefs(context)
             val error = prefs.lastError
             val spec = prefs.view(id)
             val immutable = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             run {
-                val v = RemoteViews(context.packageName, R.layout.widget_today)
+                val pen = Pen(context)
+                val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_today_drawn else R.layout.widget_today)
                 // The background's colour carries the opacity itself: a tint laid over the picture's own
                 // alpha was drawn solid. Before Android 12 there is no tint, and the picture's alpha does it.
                 val alpha = prefs.opacity * 255 / 100
@@ -120,21 +132,17 @@ class TodayWidget : AppWidgetProvider() {
                     v.setInt(R.id.background, "setImageAlpha", alpha)
                 }
                 // The colours the layout names, said again: the launcher draws this and knows no theme.
-                v.textColor(context, R.id.title, R.color.mauve)
                 v.tint(context, R.id.chevron, R.color.mauve)
                 v.paint(context, R.id.refresh_busy, "setIndeterminateTintList", R.color.mauve)
                 v.tint(context, R.id.open, R.color.mauve)
                 v.tint(context, R.id.add, R.color.mauve)
                 v.tint(context, R.id.yapper, R.color.mauve)
-                v.textColor(context, R.id.empty_text, R.color.subtext1)
-                for (line in listOf(R.id.done_title, R.id.done_low_title)) v.textColor(context, line, R.color.text)
-                for (line in listOf(R.id.done_note, R.id.done_low_note)) v.textColor(context, line, R.color.subtext1)
 
                 // One adapter per widget: the data Uri makes the intents distinct.
                 val rows = Intent(context, RowsService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                 rows.data = Uri.parse(rows.toUri(Intent.URI_INTENT_SCHEME))
                 v.setRemoteAdapter(R.id.list, rows)
-                v.setTextViewText(R.id.title, Lists.title(context, spec))
+                pen.write(v, R.id.title, Lists.title(context, spec), R.color.mauve, 17f, pen.px(190f))
                 v.setEmptyView(R.id.list, R.id.empty)
                 v.setPendingIntentTemplate(R.id.list, RowAction.template(context))
 
@@ -150,10 +158,13 @@ class TodayWidget : AppWidgetProvider() {
                     if (shown) v.addView(art, AllDone.otter(context, prefs.otter))
                 }
                 val (line, note) = AllDone.saying(LocalDate.now())
-                for (t in listOf(R.id.done_title, R.id.done_low_title)) v.setTextViewText(t, line)
-                for (t in listOf(R.id.done_note, R.id.done_low_note)) v.setTextViewText(t, note)
-                v.setTextViewText(
-                    R.id.empty_text,
+                val beside = width - pen.px(98f)
+                pen.write(v, R.id.done_title, line, R.color.text, 15f, width - pen.px(40f), lines = 3, center = true)
+                pen.write(v, R.id.done_note, note, R.color.subtext1, 12.5f, width - pen.px(40f), lines = 3, center = true)
+                pen.write(v, R.id.done_low_title, line, R.color.text, 13.5f, beside, lines = 2)
+                pen.write(v, R.id.done_low_note, note, R.color.subtext1, 12f, beside, lines = 2)
+                pen.write(
+                    v, R.id.empty_text,
                     when {
                         !prefs.configured -> context.getString(R.string.not_set_up)
                         Store.snapshot(context) == null && error != null -> error
@@ -163,6 +174,7 @@ class TodayWidget : AppWidgetProvider() {
                         spec.kind == ViewSpec.INBOX -> context.getString(R.string.empty_inbox)
                         else -> context.getString(R.string.empty_today)
                     },
+                    R.color.subtext1, 12.5f, width - pen.px(48f), lines = 6, center = true,
                 )
                 val settings = PendingIntent.getActivity(context, 1, Intent(context, SettingsActivity::class.java), immutable)
                 // OpenTodo at the list this widget shows.
@@ -235,12 +247,14 @@ class RowsFactory(private val context: Context, private val widget: Int) : Remot
     /** Each a [Row], or a String: the [Row.group] whose heading stands there. */
     private var rows: List<Any> = emptyList()
     private var today: LocalDate = LocalDate.now()
+    private var width = 0
 
     override fun onCreate() {}
     override fun onDestroy() {}
 
     override fun onDataSetChanged() {
         today = LocalDate.now()
+        width = TodayWidget.width(context, widget)
         val out = ArrayList<Any>()
         var group: String? = null
         for (r in Lists.rows(context, widget)) {
@@ -259,12 +273,12 @@ class RowsFactory(private val context: Context, private val widget: Int) : Remot
         else -> position.toLong()
     }
     override fun hasStableIds(): Boolean = true
-    override fun getViewTypeCount(): Int = 2
+    override fun getViewTypeCount(): Int = 4
     override fun getLoadingView(): RemoteViews = RemoteViews(context.packageName, R.layout.widget_loading)
 
     override fun getViewAt(position: Int): RemoteViews = when (val r = rows.getOrNull(position)) {
-        is Row -> RowViews.build(context, r, today)
-        is String -> RowViews.heading(context, r, today, first = position == 0)
+        is Row -> RowViews.build(context, r, today, width)
+        is String -> RowViews.heading(context, r, today, width, first = position == 0)
         else -> loadingView
     }
 }
@@ -272,25 +286,29 @@ class RowsFactory(private val context: Context, private val widget: Int) : Remot
 /** One task as a row of the list. */
 object RowViews {
     /** The heading of a [Row.group] in Upcoming: Overdue, or the day as "Dec 22 · Today · Tuesday". */
-    fun heading(context: Context, group: String, today: LocalDate, first: Boolean = false): RemoteViews {
-        val v = RemoteViews(context.packageName, R.layout.widget_heading)
+    fun heading(context: Context, group: String, today: LocalDate, width: Int, first: Boolean = false): RemoteViews {
+        val pen = Pen(context)
+        val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_heading_drawn else R.layout.widget_heading)
         // The space over a heading sets it off from the day before; the first has the header over it.
         val d = context.resources.displayMetrics.density
         v.setViewPadding(R.id.heading_text, (16 * d).toInt(), if (first) 0 else (12 * d).toInt(), (13.2f * d).toInt(), (5 * d).toInt())
-        v.setTextViewText(R.id.heading_text, if (group == Row.OVERDUE) context.getString(R.string.overdue) else Dates.heading(context, group, today))
-        v.textColor(context, R.id.heading_text, if (group == Row.OVERDUE) R.color.red else R.color.subtext1)
+        pen.write(
+            v, R.id.heading_text, if (group == Row.OVERDUE) context.getString(R.string.overdue) else Dates.heading(context, group, today),
+            if (group == Row.OVERDUE) R.color.red else R.color.subtext1, 12.45f, width - pen.px(29.2f), bold = true,
+        )
         v.ink(context, R.id.divider, "setBackgroundColor", R.color.divider)
         return v
     }
 
-    fun build(context: Context, r: Row, today: LocalDate): RemoteViews {
-        val v = RemoteViews(context.packageName, R.layout.widget_row)
-        v.setTextViewText(R.id.title, if (r.done) SpannableString(r.title).apply { setSpan(StrikethroughSpan(), 0, length, 0) } else r.title)
+    /** [width] is the widget's, px. */
+    fun build(context: Context, r: Row, today: LocalDate, width: Int): RemoteViews {
+        val pen = Pen(context)
+        val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_row_drawn else R.layout.widget_row)
+        // What is left of the line, for words that are pictures: they do not give way by themselves.
+        val room = width - pen.px(48f + 13.2f) - pen.px(minOf(r.depth, 3) * 28f)
+        var under = room - pen.px(12f)
         // The colours the layout names, said again: the launcher draws this and knows no theme.
-        v.textColor(context, R.id.title, if (r.done) R.color.muted else R.color.text)
         v.tint(context, R.id.alarm, R.color.subtext1)
-        v.textColor(context, R.id.alarm_count, R.color.subtext1)
-        v.textColor(context, R.id.labels, R.color.muted)
 
         // The ring: thin and muted without a priority, heavier and tinted with one.
         v.setContentDescription(R.id.check, context.getString(if (r.done) R.string.undo_complete else R.string.complete))
@@ -305,18 +323,15 @@ object RowViews {
         v.setViewVisibility(R.id.date, if (label != null) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.repeat, if (label != null && r.recurring) View.VISIBLE else View.GONE)
         if (label != null) {
-            v.setTextViewText(R.id.date, label)
-            v.textColor(context, R.id.date, tone)
+            under -= pen.px(15.4f) + pen.write(v, R.id.date, label, tone, 12.45f, under) + if (r.recurring) pen.px(14.8f) else 0
             v.tint(context, R.id.date_icon, tone)
             v.tint(context, R.id.repeat, tone)
         }
 
         v.setViewVisibility(R.id.alarm, if (r.reminders > 0) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.alarm_count, if (r.reminders > 0) View.VISIBLE else View.GONE)
-        v.setTextViewText(R.id.alarm_count, r.reminders.toString())
-
-        // A task that is not on the server yet says so where its labels would be.
-        v.setTextViewText(R.id.labels, if (r.waiting) context.getString(R.string.row_waiting) else r.labels.joinToString(" ") { "@" + it.name })
+        val count = pen.write(v, R.id.alarm_count, r.reminders.toString(), R.color.subtext1, 12.45f, room)
+        if (r.reminders > 0) under -= count + pen.px(20.3f)
 
         // A sub-task is set in under its parent. With nothing to say under the title, a row is one low line.
         val d = context.resources.displayMetrics.density
@@ -326,15 +341,22 @@ object RowViews {
         v.setViewVisibility(R.id.details, if (low) View.GONE else View.VISIBLE)
 
         // The project: beside the title of a low row, else at the end of the line under it; not for a sub-task in its parent's.
+        var beside = 0
         for ((name, icon, here) in listOf(Triple(R.id.project, R.id.project_icon, !low), Triple(R.id.project_beside, R.id.project_beside_icon, low))) {
             val shown = if (here && !r.sameProject) View.VISIBLE else View.GONE
             v.setViewVisibility(name, shown)
             v.setViewVisibility(icon, shown)
-            v.textColor(context, name, R.color.subtext1)
-            v.setTextViewText(name, r.project?.name ?: context.getString(if (r.habit) R.string.habit else R.string.inbox))
+            if (pen.draws && shown == View.GONE) continue
+            val said = r.project?.name ?: context.getString(if (r.habit) R.string.habit else R.string.inbox)
+            val wide = pen.write(v, name, said, R.color.subtext1, 12.45f, if (low) pen.px(130f) else under - pen.px(14.2f))
+            if (shown == View.VISIBLE) if (low) beside = wide + pen.px(22.2f) else under -= wide + pen.px(14.2f)
             v.setImageViewResource(icon, if (r.project != null) R.drawable.ic_hash else if (r.habit) R.drawable.ic_habit else R.drawable.ic_inbox)
             v.tint(context, icon, if (r.project == null) R.color.mauve else Palette.nearest(r.project.color))
         }
+
+        pen.write(v, R.id.title, r.title, if (r.done) R.color.muted else R.color.text, 13.75f, room - beside, lines = 2, struck = r.done)
+        // A task that is not on the server yet says so where its labels would be.
+        pen.write(v, R.id.labels, if (r.waiting) context.getString(R.string.row_waiting) else r.labels.joinToString(" ") { "@" + it.name }, R.color.muted, 12.45f, under)
 
         v.setOnClickFillInIntent(R.id.check, RowAction.fillComplete(r.id))
         v.setOnClickFillInIntent(R.id.open, RowAction.fillOpen(r.id))

@@ -75,7 +75,7 @@
                         android:layout_marginStart="9.5dp"
                         android:layout_weight="1"
                         android:background="@null"
-                        android:fontFamily="@font/jetbrains_mono"
+                        android:fontFamily="@font/inter"
                         android:hint="@string/subtask_name"
                         android:imeOptions="actionSend"
                         android:importantForAutofill="no"

@@ -10,7 +10,7 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">@bool/light_bars</item>
         <item name="android:windowLightNavigationBar">@bool/light_bars</item>
-        <item name="android:fontFamily">@font/jetbrains_mono</item>
+        <item name="android:fontFamily">@font/inter</item>
     </style>
 
     <!-- Settings: the window shows the wallpaper, which the widget's preview sits on; the screen paints the rest. -->
@@ -34,7 +34,7 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowAnimationStyle">@android:style/Animation.InputMethod</item>
-        <item name="android:fontFamily">@font/jetbrains_mono</item>
+        <item name="android:fontFamily">@font/inter</item>
     </style>
 
     <style name="MenuItem">

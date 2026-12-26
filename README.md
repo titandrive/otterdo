@@ -72,6 +72,7 @@ The widget can show your OpenTodo reminders as notifications, with up to three b
 
 - **Updates:** check every 15, 30 or 60 minutes, or **Live**, which refreshes the moment a task changes. Live keeps a connection open and shows a silent notification.
 - **Theme:** follows the theme you use in OpenTodo, or pick another one.
+- **Font:** Inter like OpenTodo, the system font, or a TTF or OTF file of your own.
 - **Background opacity**, haptics, how many days Upcoming shows, snooze length, week start and weekend, the default location for new tasks, and the otter.
 
 ## Privacy
@@ -107,7 +108,7 @@ node themes.mjs /path/to/OpenTodo
 - The built-in theme palettes: [their authors and licenses](app/OpenTodo-Themes-CREDITS.md)
 - [Lucide](https://lucide.dev): the icons ([license](app/Lucide-LICENSE.txt))
 - [Fluent Emoji](https://github.com/microsoft/fluentui-emoji): the otter, MIT ([license](app/Fluent-Emoji-LICENSE.txt))
-- [JetBrains Mono](https://www.jetbrains.com/lp/mono/): the font, SIL Open Font License ([license](app/JetBrainsMono-OFL.txt))
+- [Inter](https://rsms.me/inter/): the default font, SIL Open Font License ([license](app/Inter-OFL.txt))
 
 ## License
 

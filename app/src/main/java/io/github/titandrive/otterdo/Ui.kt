@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.colorResource
@@ -67,6 +68,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -80,10 +82,11 @@ import kotlin.math.roundToInt
 /*
  * The parts the settings screen is built from, the same ones as the Obsidian widget's: a plain page
  * header, a card per topic with an icon tile, sliding pill pickers and a stepped slider. Colours are
- * the widget's own (Catppuccin Latte or Macchiato, with the system), the font JetBrains Mono.
+ * the widget's own (Catppuccin Latte or Macchiato, with the system), the font the one chosen ([Fonts]).
  */
 
 /** The app's theme: the page on base, cards on mantle, mauve as the accent. */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
     val bg = colorResource(R.color.base)
@@ -108,12 +111,13 @@ fun AppTheme(content: @Composable () -> Unit) {
         surfaceContainerHigh = card, surfaceContainerHighest = card,
         outline = faint, outlineVariant = faint.copy(alpha = 0.5f),
     )
-    val font = remember {
-        FontFamily(
-            Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
-            Font(R.font.jetbrains_mono_medium, FontWeight.Medium),
-            Font(R.font.jetbrains_mono_bold, FontWeight.Bold),
-        )
+    val context = LocalContext.current
+    val font = remember(Fonts.version) {
+        when (Fonts.kind(context)) {
+            Fonts.SYSTEM -> FontFamily.SansSerif
+            Fonts.FILE -> FontFamily(Font(Fonts.file(context)!!))
+            else -> FontFamily(listOf(400, 500, 600, 700).map { Font(R.font.inter_variable, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it))) })
+        }
     }
     val base = Typography()
     val type = Typography(

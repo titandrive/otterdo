@@ -618,7 +618,7 @@ class AddActivity : PickerActivity() {
         scroll.addOnLayoutChangeListener { v, l, _, r, _, oldL, _, oldR, _ -> if (r - l != oldR - oldL) v.post { if (!isFinishing) drawChips() } }
         send = findViewById(R.id.send)
         status = findViewById(R.id.status)
-        font = resources.getFont(R.font.jetbrains_mono)
+        font = mono
         Store.snapshot(this)?.let { s ->
             projects = s.projects.filterValues { !it.archived }
             labels = s.labels.values.sortedBy { it.name.lowercase() }
