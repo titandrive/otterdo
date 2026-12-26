@@ -2,6 +2,6 @@
 <resources>
     <!-- The corners of every pane, menu and question. -->
     <dimen name="pane_corner">14dp</dimen>
-    <!-- Between quick add's or Blather's card and the edges of the screen or the keyboard. -->
+    <!-- Between quick add's or Yapper's card and the edges of the screen or the keyboard. -->
     <dimen name="pane_gap">4dp</dimen>
 </resources>

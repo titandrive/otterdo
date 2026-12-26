@@ -93,7 +93,7 @@ data class Task(
     }
 }
 
-/** A project or label; [note] is what a project's note tells Blather of what belongs in it ([Notes.forBlather]). */
+/** A project or label; [note] is what a project's note tells Yapper of what belongs in it ([Notes.forYapper]). */
 data class Named(
     val id: String, val name: String, val color: String?, val archived: Boolean = false, val note: String = "",
     /** Of a project: its place among those under the same [parent], and when a task was last added to it, unix ms (0: never). */
@@ -164,26 +164,26 @@ object Notes {
     fun plain(markdown: String): String =
         RULES.fold(markdown.take(MOST).replace("\r\n", "\n")) { s, (what, with) -> what.replace(s, with) }.trim()
 
-    /** "Blather:" at the start of a line, in any case, also as a heading, a list item or in bold. */
-    private val BLATHER = Regex("""^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+)?[*_]{0,3}blather[*_]{0,3}[ \t]*:[*_]{0,3}[ \t]*""", RegexOption.IGNORE_CASE)
+    /** "Yapper:" (or a name it had before) at the start of a line, in any case, also as a heading, a list item or in bold. */
+    private val YAPPER = Regex("""^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+)?[*_]{0,3}(?:yapper|blather|ramble)[*_]{0,3}[ \t]*:[*_]{0,3}[ \t]*""", RegexOption.IGNORE_CASE)
     private val HEADING = Regex("""^[ \t]*#{1,6}[ \t]+\S.*""")
 
     /**
-     * What a project's note tells Blather, on one line: the paragraph after each "Blather:", which may
+     * What a project's note tells Yapper, on one line: the paragraph after each "Yapper:", which may
      * begin on a line below it, and nothing else of the note. Without one, the start of the note.
      */
-    fun forBlather(markdown: String): String {
+    fun forYapper(markdown: String): String {
         val lines = markdown.replace("\r\n", "\n").split('\n')
         val parts = ArrayList<String>()
         var marked = false
         var i = 0
         while (i < lines.size) {
-            val m = BLATHER.find(lines[i])
+            val m = YAPPER.find(lines[i])
             if (m == null) { i++; continue }
             marked = true
             val part = arrayListOf(lines[i++].substring(m.range.last + 1))
             if (part[0].isBlank()) while (i < lines.size && lines[i].isBlank()) i++
-            while (i < lines.size && lines[i].isNotBlank() && !HEADING.matches(lines[i]) && BLATHER.find(lines[i]) == null) part.add(lines[i++])
+            while (i < lines.size && lines[i].isNotBlank() && !HEADING.matches(lines[i]) && YAPPER.find(lines[i]) == null) part.add(lines[i++])
             parts.add(part.joinToString("\n"))
         }
         return plain(if (marked) parts.joinToString("\n") else markdown).replace(Regex("\\s+"), " ").trim()
@@ -514,7 +514,7 @@ class Snapshot(
                 val o = a.optJSONObject(i) ?: continue
                 if (!o.isNull("deleted_at")) continue
                 val id = o.str("id") ?: continue
-                out[id] = Named(id, o.str("name").orEmpty(), o.str("color"), o.optBoolean("archived", false), o.str("note") ?: Notes.forBlather(o.str("description").orEmpty()),
+                out[id] = Named(id, o.str("name").orEmpty(), o.str("color"), o.optBoolean("archived", false), o.str("note") ?: Notes.forYapper(o.str("description").orEmpty()),
                     o.optDouble("position", 0.0).takeIf { it.isFinite() } ?: 0.0, o.str("parent_id"), o.optLong("used", 0))
             }
             return out

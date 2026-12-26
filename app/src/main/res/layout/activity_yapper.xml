@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Blather: quick add's card, with a heading, what is said or made of it, and a row of buttons. -->
+<!-- Yapper: quick add's card, with a heading, what is said or made of it, and a row of buttons. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/scrim"
     android:layout_width="match_parent"

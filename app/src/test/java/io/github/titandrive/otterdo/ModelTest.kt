@@ -882,7 +882,7 @@ class ModelTest {
     }
 
     @Test
-    fun aProjectsNoteIsKeptForBlather() {
+    fun aProjectsNoteIsKeptForYapper() {
         fun list(json: String) = org.json.JSONArray(json)
         val s = Snapshot.fromServer(
             0, list("[]"),
@@ -902,21 +902,21 @@ class ModelTest {
     }
 
     @Test
-    fun onlyWhatFollowsBlatherIsReadOfANote() {
+    fun onlyWhatFollowsYapperIsReadOfANote() {
         val old = "x".repeat(3_000)
-        assertEquals("Repairs and guests.", Notes.forBlather("Links and plans\n$old\n\nBlather: Repairs and **guests**.\n\n- [ ] sell the car"))
-        for (mark in listOf("blather:", "BLATHER :", "**Blather:**", "**Blather**:", "## Blather:", "- Blather:", "  blather:")) {
-            assertEquals(mark, "Work things", Notes.forBlather("a\n\n$mark Work things\n\nb"))
+        assertEquals("Repairs and guests.", Notes.forYapper("Links and plans\n$old\n\nYapper: Repairs and **guests**.\n\n- [ ] sell the car"))
+        for (mark in listOf("yapper:", "YAPPER :", "**Yapper:**", "**Yapper**:", "## Yapper:", "- Yapper:", "  yapper:", "Blather:", "**Ramble:**")) {
+            assertEquals(mark, "Work things", Notes.forYapper("a\n\n$mark Work things\n\nb"))
         }
         // On the lines below it, up to an empty line or a heading.
-        assertEquals("Work • Clients • Taxes", Notes.forBlather("Blather:\r\n\r\nWork\r\n- Clients\r\n- Taxes\r\n\r\nother"))
-        assertEquals("Work", Notes.forBlather("Blather: Work\n## Log\nother"))
-        assertEquals("One Two", Notes.forBlather("Blather: One\nblather: Two\n\nthree"))
+        assertEquals("Work • Clients • Taxes", Notes.forYapper("Yapper:\r\n\r\nWork\r\n- Clients\r\n- Taxes\r\n\r\nother"))
+        assertEquals("Work", Notes.forYapper("Yapper: Work\n## Log\nother"))
+        assertEquals("One Two", Notes.forYapper("Yapper: One\nyapper: Two\n\nthree"))
         // Only at the start of a line; without it, or with nothing after it.
-        assertEquals("Notes on Blather: how it works", Notes.forBlather("Notes on Blather: how it works"))
-        assertEquals("Anything for my job.", Notes.forBlather("Anything for my job."))
-        assertEquals("", Notes.forBlather("My plans\n\nBlather:\n"))
-        assertEquals(2_000, Notes.forBlather("Blather: $old").length)
+        assertEquals("Notes on Yapper: how it works", Notes.forYapper("Notes on Yapper: how it works"))
+        assertEquals("Anything for my job.", Notes.forYapper("Anything for my job."))
+        assertEquals("", Notes.forYapper("My plans\n\nYapper:\n"))
+        assertEquals(2_000, Notes.forYapper("Yapper: $old").length)
     }
 
     @Test

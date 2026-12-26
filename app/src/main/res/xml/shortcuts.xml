@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Long press on the app's icon: quick add and Blather, which a launcher can also pin as icons of their own or start with a gesture. -->
+<!-- Long press on the app's icon: quick add and Yapper, which a launcher can also pin as icons of their own or start with a gesture. Yapper keeps the id of its first name, so those already pinned go on working. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:enabled="true"
@@ -14,13 +14,13 @@
     </shortcut>
     <shortcut
         android:enabled="true"
-        android:icon="@mipmap/ic_shortcut_blather"
+        android:icon="@mipmap/ic_shortcut_yapper"
         android:shortcutId="blather"
-        android:shortcutLongLabel="@string/blather"
-        android:shortcutShortLabel="@string/shortcut_blather">
+        android:shortcutLongLabel="@string/yapper"
+        android:shortcutShortLabel="@string/shortcut_yapper">
         <intent
-            android:action="io.github.titandrive.otterdo.BLATHER"
-            android:targetClass="io.github.titandrive.otterdo.BlatherActivity"
+            android:action="io.github.titandrive.otterdo.YAPPER"
+            android:targetClass="io.github.titandrive.otterdo.YapperActivity"
             android:targetPackage="io.github.titandrive.otterdo" />
     </shortcut>
 </shortcuts>

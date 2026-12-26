@@ -516,7 +516,7 @@ class SettingsActivity : ComponentActivity() {
                         prefs.addTo = it
                     }
 
-                    BlatherCard(boxes)
+                    YapperCard(boxes)
 
                     SectionCard("Dates", R.drawable.ic_cal) {
                         val days = listOf(1, 2, 3, 4, 5, 6, 7)
@@ -570,7 +570,7 @@ class SettingsActivity : ComponentActivity() {
                 "Can\u2019t reach Anthropic to check the key."
             }
             if (wrong == null) prefs.claudeKey = typed
-            android.util.Log.i("Otterdo", "blather: key ${if (wrong == null) "saved" else "not saved (HTTP $status, ${if (typed.startsWith("sk-ant-")) "looks like a key" else "does not look like a key"})"}")
+            android.util.Log.i("Otterdo", "yapper: key ${if (wrong == null) "saved" else "not saved (HTTP $status, ${if (typed.startsWith("sk-ant-")) "looks like a key" else "does not look like a key"})"}")
             runOnUiThread {
                 keyChecking = false
                 keyProblem = wrong
@@ -597,7 +597,7 @@ class SettingsActivity : ComponentActivity() {
             } catch (e: IOException) {
                 "Can\u2019t reach Anthropic to test the key."
             }
-            android.util.Log.i("Otterdo", "blather: key test ${if (wrong.isEmpty()) "passed" else "failed"}")
+            android.util.Log.i("Otterdo", "yapper: key test ${if (wrong.isEmpty()) "passed" else "failed"}")
             runOnUiThread {
                 keyTesting = false
                 keyTested = wrong
@@ -605,16 +605,16 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
-    /** Blather's card: the Anthropic key, checked before it is kept, and where its tasks go. */
+    /** Yapper's card: the Anthropic key, checked before it is kept, and where its tasks go. */
     @Composable
-    private fun BlatherCard(projects: List<Named>) {
-        var to by remember { mutableStateOf(prefs.blatherTo) }
-        SectionCard("Blather", R.drawable.ic_blather) {
+    private fun YapperCard(projects: List<Named>) {
+        var to by remember { mutableStateOf(prefs.yapperTo) }
+        SectionCard("Yapper", R.drawable.ic_yapper) {
             if (keySaved) {
                 SettingLabel("Claude is set up", "Tap the microphone on the widget and say what you need to do.")
                 LocationRow(to, projects, smart = true) {
                     to = it
-                    prefs.blatherTo = it
+                    prefs.yapperTo = it
                 }
                 if (keyTesting) Text("Testing the key\u2026", style = MaterialTheme.typography.bodyMedium, color = noteColor(), modifier = Modifier.padding(top = 8.dp))
                 keyTested?.let {

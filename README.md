@@ -9,7 +9,7 @@ Not affiliated with OpenTodo.
 - Android 10 or later (themes need Android 12)
 - An OpenTodo server reachable over `https://`
 - An account that isn't end-to-end encrypted: the server can't show an encrypted account's tasks to a widget
-- For Blather only: an Anthropic API key
+- For Yapper only: an Anthropic API key
 
 ## Setup
 
@@ -24,7 +24,7 @@ To get back to the settings later, long-press the widget and choose to configure
 - **Tap the title** to choose what it shows: Today, Upcoming or the Inbox, narrowed to projects or labels, with or without habits. Each widget keeps its own choice.
 - **Tap a circle** to complete a task. It stays crossed out for 2 seconds, so you can take it back.
 - **Tap a task** to open it: edit it, reschedule it, add sub-tasks and comments, or change its priority, reminders, labels, deadline and project.
-- **Buttons at the top:** open OpenTodo, refresh, Blather and quick add. Refresh is hidden while live updates are on.
+- **Buttons at the top:** open OpenTodo, refresh, Yapper and quick add. Refresh is hidden while live updates are on.
 - **When today is finished**, an otter tells you so.
 
 Without a connection the widget keeps showing the last list. What you add, change or tick is saved on the phone and sent once the server can be reached.
@@ -42,7 +42,7 @@ Type a task the way you'd say it. The dates, projects and labels it recognizes a
 
 It reads the line with OpenTodo's own parser, on the phone. Long-press the date button to set the date to today.
 
-## Blather
+## Yapper
 
 Tap the microphone and talk. Tasks appear while you're still speaking, with their dates, sub-tasks and projects, and nothing is added until you tap **Add**.
 
@@ -50,7 +50,7 @@ Tap the microphone and talk. Tasks appear while you're still speaking, with thei
 - **Or by hand:** tap a task to edit it.
 - **Tap the microphone** to pause and go on. The arrow clears the list and starts over, with 5 seconds to undo.
 
-It needs your own [Anthropic API key](https://platform.claude.com), which is paid per use. Add it in the widget's settings. Blather uses Claude Haiku.
+It needs your own [Anthropic API key](https://platform.claude.com), which is paid per use. Add it in the widget's settings. Yapper uses Claude Haiku.
 
 ### Which project a task goes to
 
@@ -59,10 +59,10 @@ A project you name out loud always wins. Otherwise it depends on **Default locat
 Smart selection goes by the notes on your projects in OpenTodo. Write what belongs in a project:
 
 ```
-Blather: Anything about the house, repairs and the garden.
+Yapper: Anything about the house, repairs and the garden.
 ```
 
-If a note has a line starting with `Blather:`, only that paragraph is used. Otherwise the start of the note is. When no project clearly fits, the task goes to the Inbox.
+If a note has a line starting with `Yapper:`, only that paragraph is used. Otherwise the start of the note is. When no project clearly fits, the task goes to the Inbox.
 
 ## Reminders
 
@@ -78,7 +78,7 @@ The widget can show your OpenTodo reminders as notifications, with **Complete**,
 
 - The OpenTodo token is encrypted on the phone and sent only to your server.
 - The Anthropic key is encrypted the same way and sent only to Anthropic.
-- Nothing goes to Anthropic unless you use Blather, apart from checking the key when you save it. Opening it sends your project and label names, and with Smart selection the part of your project notes described above, up to 2,000 characters each. As you talk, it also sends your words and the list so far.
+- Nothing goes to Anthropic unless you use Yapper, apart from checking the key when you save it. Opening it sends your project and label names, and with Smart selection the part of your project notes described above, up to 2,000 characters each. As you talk, it also sends your words and the list so far.
 - Speech is turned into text by Android. It happens on the phone when your language is available there, and otherwise through the phone's usual speech service.
 - There are no analytics and no servers of its own.
 

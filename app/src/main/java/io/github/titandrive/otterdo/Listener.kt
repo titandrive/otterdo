@@ -128,7 +128,7 @@ class Listener(
         recognizer?.destroy()
         recognizer = (if (local && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context))
             .also { it.setRecognitionListener(this) }
-        Log.i(TAG, "blather: listening " + if (local) "on the phone" else "through the phone's speech service")
+        Log.i(TAG, "yapper: listening " + if (local) "on the phone" else "through the phone's speech service")
     }
 
     private fun listen() {
@@ -205,7 +205,7 @@ class Listener(
         lastHeard = SystemClock.elapsedRealtime()
         failures = 0
         // Not what was said, only that it happened.
-        if (heard.partial(w, lastHeard)) Log.i(TAG, "blather: the recogniser began anew; earlier words kept")
+        if (heard.partial(w, lastHeard)) Log.i(TAG, "yapper: the recogniser began anew; earlier words kept")
         onText(heard.text)
     }
 
@@ -229,7 +229,7 @@ class Listener(
             SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> next(50)
             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> stop("The microphone is not allowed for this app.")
             else -> {
-                Log.i(TAG, "blather: recogniser error $error")
+                Log.i(TAG, "yapper: recogniser error $error")
                 failures++
                 when {
                     // The language is not on the phone, or its own recogniser does not work: the usual service instead.

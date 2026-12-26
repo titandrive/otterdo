@@ -99,12 +99,12 @@
             </FrameLayout>
 
             <ImageView
-                android:id="@+id/blather"
+                android:id="@+id/yapper"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:contentDescription="@string/blather"
+                android:contentDescription="@string/yapper"
                 android:padding="12dp"
-                android:src="@drawable/ic_blather"
+                android:src="@drawable/ic_yapper"
                 android:tint="@color/mauve" />
 
             <ImageView

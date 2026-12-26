@@ -84,7 +84,7 @@ class Claude(private val key: String) {
         call("GET", "/models/$MODEL", null)
     }
 
-    /** Has a task made of a few words, as Blather does: an account without credit passes [check] but not this. */
+    /** Has a task made of a few words, as Yapper does: an account without credit passes [check] but not this. */
     fun test() {
         if (tasks("buy milk tomorrow", LocalDate.now(), "12:00", emptyList(), emptyList()).isEmpty()) throw ClaudeException("Claude answered, but made no task of the test.")
     }
@@ -125,9 +125,9 @@ class Claude(private val key: String) {
         /** Why Anthropic does not know the [key] that was entered, as far as its looks tell. */
         fun refused(key: String): String = when {
             !key.startsWith("sk-ant-") -> "That isn\u2019t an Anthropic API key. They start with sk-ant-. Did a password manager fill in your password?"
-            key.startsWith("sk-ant-admin") -> "That is an admin key. Blather needs a normal API key."
+            key.startsWith("sk-ant-admin") -> "That is an admin key. Yapper needs a normal API key."
             key.startsWith("sk-ant-api") -> "Anthropic doesn\u2019t know this key. It may be incomplete, disabled or deleted. Copy it again or create a new one."
-            else -> "That is another kind of Anthropic key. Blather needs an API key, which starts with sk-ant-api."
+            else -> "That is another kind of Anthropic key. Yapper needs an API key, which starts with sk-ant-api."
         }
 
         fun problem(status: Int, message: String?): String = when {

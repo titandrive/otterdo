@@ -12,11 +12,11 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 
-/** Where quick add and Blather put a task that names no project: the Inbox, a project, wherever the last one went or, for Blather, where the projects' notes say. */
+/** Where quick add and Yapper put a task that names no project: the Inbox, a project, wherever the last one went or, for Yapper, where the projects' notes say. */
 object AddTo {
     const val INBOX = ""
     const val LAST = "last"
-    /** Blather alone: by the projects' notes, and the Inbox when none fits. */
+    /** Yapper alone: by the projects' notes, and the Inbox when none fits. */
     const val SMART = "smart"
 
     /** The project [setting] means, null for the Inbox; [last] is where the last task went. A project that is gone is the Inbox. */
@@ -46,7 +46,7 @@ fun LocationRow(setting: String, projects: List<Named>, smart: Boolean, enabled:
     }
     val picture: @Composable (String) -> Unit = { id ->
         val (icon, tint) = when (id) {
-            AddTo.SMART -> R.drawable.ic_blather to R.color.mauve
+            AddTo.SMART -> R.drawable.ic_yapper to R.color.mauve
             AddTo.LAST -> R.drawable.ic_clock to R.color.subtext1
             AddTo.INBOX -> R.drawable.ic_inbox to R.color.mauve
             else -> R.drawable.ic_hash to Palette.nearest(byId[id]?.color)
