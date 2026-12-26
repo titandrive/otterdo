@@ -298,7 +298,7 @@ object RowViews {
         val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_heading_drawn else R.layout.widget_heading)
         // The space over a heading sets it off from the day before; the first has the header over it.
         val d = context.resources.displayMetrics.density
-        v.setViewPadding(R.id.heading_text, (16 * d).toInt(), if (first) 0 else (8 * d).toInt(), (13.2f * d).toInt(), (5 * d).toInt())
+        v.setViewPadding(R.id.heading_text, (16 * d).toInt(), if (first) 0 else (6 * d).toInt(), (13.2f * d).toInt(), 0)
         pen.write(
             v, R.id.heading_text, said, if (late) R.color.red else R.color.subtext1, 12.45f, width - pen.px(29.2f), bold = true,
         )
