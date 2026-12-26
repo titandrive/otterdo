@@ -219,7 +219,7 @@ class YapperActivity : SheetActivity() {
         if (step == Step.NOTE) return
         if (changed) commit()
         outState.putString("words", words)
-        outState.putString("read", formed?.first ?: consumed)
+        outState.putString("read", taken())
         outState.putString("list", JSONArray(entries.map { it.said.source }).toString())
     }
 
@@ -502,10 +502,13 @@ class YapperActivity : SheetActivity() {
         return said.substring(i).trimStart { !it.isLetterOrDigit() }
     }
 
+    /** The words that are in the list as last read. Those that nothing came of are not: they are sent again with what follows, so that a thought finished later is not lost. */
+    private fun taken(): String = formed?.takeIf { f -> f.second.size != kept.size || f.second.indices.any { !alike(f.second[it], kept[it]) } }?.first ?: consumed
+
     /** Settles the list as last read, once the words it was read from are firm. */
     private fun keep() {
         val f = formed ?: return
-        if (bare(f.first).length <= bare(consumed).length || bare(f.first) !in firms) return
+        if (bare(f.first).length <= bare(consumed).length || bare(f.first) !in firms || taken() != f.first) return
         kept = f.second
         consumed = f.first
     }
@@ -551,7 +554,7 @@ class YapperActivity : SheetActivity() {
             said(source(e))?.let { e.said = it }
             e.seen = text
         }
-        consumed = formed?.first ?: consumed
+        consumed = taken()
         kept = entries.map { it.said }
         formed = consumed to kept
         changed = false

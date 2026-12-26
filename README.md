@@ -50,7 +50,7 @@ Tap the microphone and talk. Tasks appear while you're still speaking, with thei
 - **Or by hand:** tap a task to edit it.
 - **Tap the microphone** to pause and go on. The arrow clears the list and starts over, with 5 seconds to undo.
 
-It uses Claude (Haiku 5.5) or ChatGPT (GPT-6 Luna), whichever you choose in the widget's settings, with your own API key from [Anthropic](https://platform.claude.com) or [OpenAI](https://platform.openai.com). Both are paid per use; a Claude or ChatGPT subscription is something else. The instructions were written for and tested with Claude.
+It uses Claude (Haiku 5.5) or ChatGPT (GPT-6 Luna), whichever you choose in the widget's settings, with your own API key from [Anthropic](https://platform.claude.com) or [OpenAI](https://platform.openai.com). Both are paid per use; a Claude or ChatGPT subscription is something else.
 
 ### Which project a task goes to
 

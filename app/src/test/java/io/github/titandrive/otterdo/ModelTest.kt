@@ -1089,4 +1089,52 @@ class ModelTest {
         assertEquals(Maker.CLAUDE, Maker.of(null))
         assertEquals(Maker.CHATGPT, Maker.of("CHATGPT"))
     }
+
+    @Test
+    fun aWeekdayByItselfIsTheOneAhead() {
+        val today = LocalDate.of(2026, 12, 23) // a wednesday
+        fun day(on: String, taken: String) = Claude.nearest(on, LocalDate.parse(taken), today).toString()
+        assertEquals("2026-12-24", day("thursday at 2", "2026-12-31"))
+        assertEquals("2026-12-25", day("on Friday at 5pm", "2027-01-01"))
+        assertEquals("2026-12-24", day("this thursday", "2026-12-24"))
+        // Said to be another one, or today's own.
+        for (on in listOf("next thursday", "thursday next week", "thursday after next", "thursday the 31st", "a week from thursday")) assertEquals(on, "2026-12-31", day(on, "2026-12-31"))
+        assertEquals("2026-12-30", day("wednesday", "2026-12-30"))
+        val made = Claude.apply(emptyList(), org.json.JSONArray("""[{"task":0,"title":"Go to the dentist","when":"thursday at 2","date":"2026-12-31","time":"14:00"}]"""), today, emptyList(), emptyList())
+        assertEquals("Go to the dentist tomorrow 14:00", made.single().line)
+    }
+
+    @Test
+    fun whatWasNotSaidIsNotTakenFromAnAssistant() {
+        val today = LocalDate.of(2026, 12, 22)
+        fun made(list: List<Said>, json: String, heard: String) =
+            Claude.apply(list, org.json.JSONArray(json), today, listOf("Home", "Home Lab", "Garden"), listOf("errand"), heard, setOf("Garden")).map { it.line }
+        // No note and not named, or a label nobody asked for.
+        assertEquals(listOf("Mow the lawn"), made(emptyList(), """[{"task":0,"title":"Mow the lawn","project":"Home","labels":["errand"]}]""", "mow the lawn"))
+        assertEquals(listOf("Call the vet #Home @errand"), made(emptyList(), """[{"task":0,"title":"Call the vet","project":"Home","labels":["errand"]}]""", "add call the vet to home label it errand"))
+        for (heard in listOf("in home lab", "in homelab", "for the lab")) assertEquals(listOf("Buy a switch #HomeLab"), made(emptyList(), """[{"task":0,"title":"Buy a switch","project":"Home Lab"}]""", "buy a switch $heard"))
+        // One with a note is the assistant's to choose, but not for a task put somewhere by hand.
+        assertEquals(listOf("Order pots #Garden"), made(emptyList(), """[{"task":0,"title":"Order pots","project":"Garden"}]""", "order pots"))
+        val put = Claude.said(JSONObject("""{"title":"Order pots","by_hand":true}"""), today, emptyList(), emptyList())!!
+        assertEquals(listOf("Order pots"), made(listOf(put), """[{"task":1,"project":"Garden"}]""", "order pots for the plants"))
+        assertEquals(listOf("Order pots #Garden"), made(listOf(put), """[{"task":1,"project":"Garden"}]""", "order pots put that in garden"))
+    }
+
+    @Test
+    fun aNewTaskIsNotWrittenOverAnother() {
+        val today = LocalDate.of(2026, 12, 22)
+        val mom = Claude.said(JSONObject("""{"title":"Call mom","when":"tomorrow","date":"2026-12-23"}"""), today, emptyList(), emptyList())!!
+        fun made(json: String) = Claude.apply(listOf(mom), org.json.JSONArray(json), today, emptyList(), emptyList(), "", emptySet()).map { it.title }
+        assertEquals(listOf("Call mom", "Clean the garage"), made("""[{"task":1,"title":"Clean the garage","when":"on saturday","date":"2026-12-26"}]"""))
+        // A new name, or the same thing on another day, is still a change.
+        assertEquals(listOf("Family"), made("""[{"task":1,"title":"Family"}]"""))
+        assertEquals(listOf("Call mom back"), made("""[{"task":1,"title":"Call mom back","when":"on saturday","date":"2026-12-26"}]"""))
+    }
+
+    @Test
+    fun anAndWithNothingAfterItIsNotSent() {
+        fun sent(words: String) = Claude.about(emptyList(), "", words).substringAfter("Said now:\n")
+        for (w in listOf("call mom and", "call mom, and then", "call mom And ")) assertEquals("call mom", sent(w))
+        for (w in listOf("call mom and dad", "find the band", "and")) assertEquals(w, sent(w))
+    }
 }

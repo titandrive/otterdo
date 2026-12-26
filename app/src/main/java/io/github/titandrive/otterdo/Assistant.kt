@@ -48,7 +48,7 @@ abstract class Assistant(protected val key: String) {
     /** The [list] with what the [words] make of it; [before] is what was said ahead of them and is in it already. */
     fun tasks(words: String, today: LocalDate, now: String, projects: List<Named>, labels: List<String>, list: List<Said> = emptyList(), before: String = ""): List<Said> {
         val answer = call("POST", path, ask(Claude.about(list, before, words), today, now, projects, labels))
-        return Claude.apply(list, read(answer), today, projects.map { it.name }, labels, "$before $words")
+        return Claude.apply(list, read(answer), today, projects.map { it.name }, labels, "$before $words", projects.filter { it.note.isNotBlank() }.mapTo(HashSet()) { it.name })
     }
 
     /** A question of no consequence, just like those that follow: the connection and the instructions are then ready when the first words come. */

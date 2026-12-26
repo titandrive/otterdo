@@ -70,6 +70,8 @@ class ChatGpt(key: String) : Assistant(key) {
                 // Without a think ahead of the answer, and nothing kept at OpenAI for later.
                 .put("reasoning_effort", "none")
                 .put("store", false)
+                // Ahead of the queue, for twice the price of very little: these answers are waited for.
+                .put("service_tier", "fast")
                 .put("response_format", JSONObject().put("type", "json_object"))
                 // What stays the same comes first: the API keeps that ready by itself.
                 .put("messages", JSONArray().put(says("developer", Claude.steady(today, projects, labels))).put(says("developer", "It is $now now.")).put(says("user", words)))

@@ -646,7 +646,7 @@ class SettingsActivity : ComponentActivity() {
                 if (keyTesting) Text("Testing the key\u2026", style = MaterialTheme.typography.bodyMedium, color = noteColor(), modifier = Modifier.padding(top = 8.dp))
                 keyTested?.let {
                     Text(
-                        if (it.isEmpty()) "The key works. ${maker.title} turned a test sentence into a task." else it,
+                        if (it.isEmpty()) "The key works." else it,
                         style = MaterialTheme.typography.bodyMedium, color = if (it.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(top = 8.dp),
                     )
