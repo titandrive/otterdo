@@ -278,6 +278,19 @@ class ModelTest {
     }
 
     @Test
+    fun yapperLogLinesAreReadableAndOldOnesGo() {
+        val lines = listOf("2026-12-01", "2026-12-10", "2026-12-19", "2026-12-20").map { YapLog.line("${it}T10:00:00.000", "hears", "words" to "say \"hi\"\nnow", "none" to null, "list" to listOf("a", "b")) }
+        val o = JSONObject(lines[0])
+        assertEquals("2026-12-01T10:00:00.000", o.getString("at"))
+        assertEquals("say \"hi\"\nnow", o.getString("words"))
+        assertEquals("b", o.getJSONArray("list").getString(1))
+        assertTrue(!o.has("none") && lines.none { '\n' in it })
+        assertEquals(lines.drop(1), YapLog.trimmed(lines, "2026-12-06T10:00:00.000", false))
+        assertEquals(lines.drop(2), YapLog.trimmed(lines, "2026-11-01T00:00:00.000", true))
+        assertEquals(emptyList<String>(), YapLog.trimmed(lines, "2027-01-01T00:00:00.000", false))
+    }
+
+    @Test
     fun listsSayWhenTodayIsClear() {
         fun lines(kind: String, vararg due: String) = snapshot(*due.map { task(it, "due" to due(it)) }.toTypedArray())
             .let { Line.of(it.rows(ViewSpec(kind), today, noon, zone, null), today) }

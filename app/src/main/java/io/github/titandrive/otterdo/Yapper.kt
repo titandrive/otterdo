@@ -237,10 +237,21 @@ class YapperActivity : SheetActivity() {
 
     override fun onDestroy() {
         listener?.close()
+        note("closed", "added" to saved)
         parser?.close()
         main.removeCallbacksAndMessages(null)
         liveIo.shutdown()
         super.onDestroy()
+    }
+
+    private fun note(what: String, vararg facts: Pair<String, Any?>) = YapLog.put(this, what, *facts)
+
+    /** [tasks] for the log. */
+    private fun plain(tasks: List<Said>): JSONArray = JSONArray(tasks.map { plain(it.line, it.subs, it.notes) })
+
+    private fun plain(line: String, subs: List<String>, notes: String = ""): JSONObject = JSONObject().put("line", line).apply {
+        if (subs.isNotEmpty()) put("subs", JSONArray(subs))
+        if (notes.isNotEmpty()) put("notes", notes)
     }
 
     private fun clock(): String = LocalTime.now().let { "%02d:%02d".format(it.hour, it.minute) }
@@ -377,6 +388,7 @@ class YapperActivity : SheetActivity() {
      */
     private fun put(to: String?) {
         val all = entries.map { goes(it) }.distinct().size == 1
+        note("place chosen", "from" to entries.map { e -> goes(e)?.let { projects[it]?.name } ?: "Inbox" }, "to" to (projects[to]?.name ?: "Inbox"), "list" to plain(entries.map { it.said }))
         home = to
         if (entries.isNotEmpty()) {
             commit()
@@ -551,6 +563,7 @@ class YapperActivity : SheetActivity() {
         for (e in entries) {
             val text = e.line.text.toString()
             if (text == e.seen && titles(e) == e.said.subs) continue
+            note("changed by hand", "from" to plain(e.said.line, e.said.subs), "to" to plain(text, titles(e)))
             said(source(e))?.let { e.said = it }
             e.seen = text
         }
@@ -592,14 +605,22 @@ class YapperActivity : SheetActivity() {
         val now = clock()
         val boxes = told()
         val tags = labels.map { it.name }
+        note("asks", "n" to n, "words" to more, "before" to before, "list" to plain(list))
+        var changes: JSONArray? = null
         liveIo.execute {
-            val answer = runCatching { if (more.isBlank()) list else assistant.tasks(more, today, now, boxes, tags, list, before) }
+            val answer = runCatching { if (more.isBlank()) list else assistant.tasks(more, today, now, boxes, tags, list, before) { changes = it } }
             val tasks = answer.getOrNull()
             val wrong = answer.exceptionOrNull()
             runOnUiThread {
                 flying--
                 if (asking == said) asking = null
                 Log.i("Otterdo", "yapper: ${if (tasks == null) "no answer (${(wrong as? AssistantException)?.status ?: wrong?.javaClass?.simpleName})" else "${list.size} to ${tasks.size} tasks, ${tasks.sumOf { it.subs.size }} sub-tasks"} after ${SystemClock.elapsedRealtime() - from} ms")
+                note(
+                    "answer", "n" to n, "ms" to SystemClock.elapsedRealtime() - from, "changes" to changes, "list" to tasks?.let { plain(it) },
+                    "error" to wrong?.let { (it as? AssistantException)?.status?.toString() ?: it.javaClass.simpleName },
+                    // The list was changed meanwhile, or a later answer is there already.
+                    "unused" to (r != round || (tasks != null && n < answered)).takeIf { it },
+                )
                 if (isFinishing || isDestroyed || r != round) return@runOnUiThread
                 val problem = (wrong as? AssistantException)?.message ?: "Can\u2019t reach ${assistant.maker.title} right now."
                 if (tasks != null && n >= answered) {
@@ -673,6 +694,7 @@ class YapperActivity : SheetActivity() {
 
     /** Takes a task off the pane. */
     private fun drop(e: Entry) {
+        note("removed by hand", "task" to plain(e.said.line, e.said.subs))
         if (e.view.hasFocus()) unfocus()
         entries.remove(e)
         forming?.removeView(e.view)
@@ -713,6 +735,7 @@ class YapperActivity : SheetActivity() {
 
     /** The microphone off, with the pane left as it is; the last words still find their way into the list. */
     private fun pause() {
+        note("pause")
         quiet()
         listener?.finish { last ->
             if (step != Step.LISTEN) return@finish
@@ -748,6 +771,9 @@ class YapperActivity : SheetActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         ahead = words
         missed = 0
+        val prefs = Prefs(this)
+        YapLog.tidy(this)
+        note("start", "with" to prefs.maker.title, "smart" to (prefs.yapperTo == AddTo.SMART), "projects" to projects.values.map { it.name }, "with_note" to projects.values.filter { it.note.isNotBlank() }.map { it.name }, "words" to words)
         listener?.close()
         listener = Listener(
             this,
@@ -783,6 +809,7 @@ class YapperActivity : SheetActivity() {
     private fun finishListening() {
         if (adding) return
         adding = true
+        note("add tapped", "words" to words)
         title.text = "Adding\u2026"
         say(null)
         hideKeyboard()
@@ -835,6 +862,7 @@ class YapperActivity : SheetActivity() {
 
     /** What went wrong, and the way on without Claude: the words as one task. */
     private fun failed(problem: String) {
+        note("not added", "why" to problem)
         back()
         say(problem)
         foot(FAILED) {
@@ -1008,6 +1036,9 @@ class YapperActivity : SheetActivity() {
         }
     }
 
+    /** The tasks were added, for the log. */
+    private var saved = false
+
     private fun save(all: List<Entry>) {
         val prefs = Prefs(this)
         val at = System.currentTimeMillis()
@@ -1018,6 +1049,7 @@ class YapperActivity : SheetActivity() {
             val p = e.parsed?.takeIf { it.line == e.line.text.toString() }
             val add = Add(e.key, text, e.said.notes, LocalDate.now().toString(), clock(), p?.title, p?.fields, n++, null, base(e))
             Store.addAdd(this, add)
+            note("added", "key" to e.key, "task" to plain(text, titles(e), e.said.notes), "project" to (add.task().projectId?.let { projects[it]?.name } ?: "Inbox"))
             // For "Last used", as quick add does.
             prefs.addedTo = add.task().projectId.orEmpty()
             // Where the task itself goes; unread, only the server knows.
@@ -1027,6 +1059,7 @@ class YapperActivity : SheetActivity() {
                 if (sub.isNotEmpty()) Store.addAdd(this, Add(UUID.randomUUID().toString(), sub, "", LocalDate.now().toString(), clock(), sub, JSONObject(), n++, Add.ID + e.key, project))
             }
         }
+        saved = true
         TodayWidget.redrawAll(this)
         Sync.runAsync(this)
         SyncJob.soon(this)
@@ -1067,6 +1100,7 @@ class YapperActivity : SheetActivity() {
 
     /** Throws away all that was said and made of it, and listens anew; [takeBack] undoes it for a moment. */
     private fun startOver() {
+        note("discarded", "words" to words, "list" to plain(entries.map { it.said }))
         listener?.close()
         hideKeyboard()
         awaiting = null
@@ -1082,6 +1116,7 @@ class YapperActivity : SheetActivity() {
     /** Back to where Discard was tapped; what was said since goes. */
     private fun takeBack() {
         val g = gone ?: return
+        note("discard undone")
         gone = null
         main.removeCallbacks(forget)
         listener?.close()

@@ -105,6 +105,8 @@ class Listener(
     private var running = false
     private var finishing: ((String) -> Unit)? = null
     private var lastHeard = 0L
+    /** As last put in the log. */
+    private var noted = ""
     /** Failures in a row, without a word in between. */
     private var failures = 0
     private val again = Runnable { listen() }
@@ -129,10 +131,14 @@ class Listener(
         recognizer = (if (local && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context))
             .also { it.setRecognitionListener(this) }
         Log.i(TAG, "yapper: listening " + if (local) "on the phone" else "through the phone's speech service")
+        note("recogniser", "on_phone" to local)
     }
+
+    private fun note(what: String, vararg facts: Pair<String, Any?>) = YapLog.put(context, what, *facts)
 
     private fun listen() {
         if (!running || finishing != null) return
+        note("listen")
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
@@ -162,12 +168,14 @@ class Listener(
         val then = finishing ?: return
         heard.settle(null)
         val text = heard.text
+        note("finished", "words" to text)
         close()
         then(text)
     }
 
     private fun stop(why: String?) {
         heard.settle(null)
+        note("stopped by itself", "why" to (why ?: "silence"), "words" to heard.text)
         onText(heard.text)
         close()
         onStop(why)
@@ -205,13 +213,17 @@ class Listener(
         lastHeard = SystemClock.elapsedRealtime()
         failures = 0
         // Not what was said, only that it happened.
-        if (heard.partial(w, lastHeard)) Log.i(TAG, "yapper: the recogniser began anew; earlier words kept")
+        val anew = heard.partial(w, lastHeard)
+        if (anew) Log.i(TAG, "yapper: the recogniser began anew; earlier words kept")
+        if (w != noted) note("hears", "words" to w, "anew" to anew.takeIf { it })
+        noted = w
         onText(heard.text)
     }
 
     override fun onResults(results: Bundle?) {
         if (!running) return
         val w = words(results)
+        note("phrase", "words" to w.orEmpty())
         if (!w.isNullOrBlank()) {
             lastHeard = SystemClock.elapsedRealtime()
             failures = 0
@@ -222,6 +234,7 @@ class Listener(
 
     override fun onError(error: Int) {
         if (!running) return
+        note("recogniser error", "code" to error)
         heard.settle(null)
         if (finishing != null) return done()
         when (error) {
@@ -253,10 +266,10 @@ class Listener(
         if (running) onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
     }
 
-    override fun onReadyForSpeech(params: Bundle?) {}
-    override fun onBeginningOfSpeech() {}
+    override fun onReadyForSpeech(params: Bundle?) = note("ready")
+    override fun onBeginningOfSpeech() = note("speech begins")
     override fun onBufferReceived(buffer: ByteArray?) {}
-    override fun onEndOfSpeech() {}
+    override fun onEndOfSpeech() = note("speech ends")
     override fun onEvent(eventType: Int, params: Bundle?) {}
 
     private companion object {

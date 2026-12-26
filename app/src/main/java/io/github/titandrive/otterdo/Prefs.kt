@@ -202,6 +202,11 @@ class Prefs(context: Context) {
         get() = p.getString("blatherTo", null) ?: AddTo.SMART
         set(v) = p.edit().putString("blatherTo", v).apply()
 
+    /** Whether [YapLog] keeps what is said. */
+    var yapLog: Boolean
+        get() = p.getBoolean("yapLog", false)
+        set(v) = p.edit().putBoolean("yapLog", v).apply()
+
     var addedTo: String
         get() = p.getString("addedTo", null).orEmpty()
         set(v) {

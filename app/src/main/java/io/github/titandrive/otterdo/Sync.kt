@@ -170,7 +170,7 @@ object Sync {
             val next = Store.adds(context).firstOrNull() ?: break
             // A parent that was refused is not coming: its sub-tasks are kept as tasks.
             val add = if (next.parent?.startsWith(Add.ID) == true) next.under(null) else next
-            val adopt = { id: String -> Store.adopt(context, add.key, id) }
+            val adopt = { id: String -> Store.adopt(context, add.key, id); YapLog.sent(context, add.key, id) }
             try {
                 add.send(api, adopt)
             } catch (e: ApiException) {

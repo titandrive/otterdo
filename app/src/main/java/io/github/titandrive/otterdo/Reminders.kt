@@ -289,7 +289,9 @@ object Edits {
     /** The task as it is after [local], or null when no list here holds it (the change is sent all the same). [done] runs once it is sent or kept. */
     fun change(context: Context, id: String, patch: JSONObject, done: () -> Unit = {}, local: (Task) -> Task): Task? {
         val app = context.applicationContext
-        val now = Store.snapshot(app)?.task(id)?.let(local)?.let { it.copy(inbox = it.projectId == null && it.due == null && it.start == null && it.parentId == null) }
+        val was = Store.snapshot(app)?.task(id)
+        YapLog.changed(app, id, was, patch)
+        val now = was?.let(local)?.let { it.copy(inbox = it.projectId == null && it.due == null && it.start == null && it.parentId == null) }
         if (now != null) {
             Store.replaceTask(app, now)
             TodayWidget.redrawAll(app)

@@ -80,6 +80,7 @@ The widget can show your OpenTodo reminders as notifications, with up to three b
 - The OpenTodo token is encrypted on the phone and sent only to your server.
 - The Anthropic and OpenAI keys are encrypted the same way, and each is sent only to its own company.
 - Nothing goes to Anthropic or OpenAI unless you use Yapper, and then only to the one you chose, apart from checking the key when you save it. Opening it sends your project and label names, and with Smart selection the part of your project notes described above, up to 2,000 characters each. As you talk, it also sends your words and the list so far.
+- **Keep a log** under Yapper is off unless you turn it on. It saves what you said, the answers and your corrections in a file on the phone, for finding out why something went wrong. The file is never sent anywhere, and lines older than 14 days go the next time you use Yapper.
 - Speech is turned into text by Android. It happens on the phone when your language is available there, and otherwise through the phone's usual speech service.
 - There are no analytics and no servers of its own.
 

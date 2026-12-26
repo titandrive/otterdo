@@ -682,6 +682,22 @@ class SettingsActivity : ComponentActivity() {
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
+                if (YapLog.possible) {
+                    var log by remember { mutableStateOf(prefs.yapLog) }
+                    var logged by remember { mutableStateOf(YapLog.kept(this@SettingsActivity)) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { SettingLabel("Keep a log", "Saves what you say and what comes of it on this phone for ${YapLog.DAYS} days") }
+                        Switch(checked = log, onCheckedChange = {
+                            log = it
+                            prefs.yapLog = it
+                            Haptics.click(this@SettingsActivity)
+                        })
+                    }
+                    if (logged) QuietButton("Delete the log") {
+                        YapLog.delete(this@SettingsActivity)
+                        logged = false
+                    }
+                }
                 QuietButton("Remove API key", enabled = !keyTesting) {
                     prefs.setKey(maker, null)
                     keySaved = false
