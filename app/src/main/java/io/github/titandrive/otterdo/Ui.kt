@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
@@ -119,16 +120,18 @@ fun AppTheme(content: @Composable () -> Unit) {
             else -> FontFamily(listOf(400, 500, 600, 700).map { Font(R.font.inter_variable, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it))) })
         }
     }
+    val size = remember(Fonts.version) { Prefs(context).fontSize / 100f }
+    fun sized(s: TextStyle) = s.copy(fontFamily = font, fontSize = s.fontSize * size, lineHeight = s.lineHeight * size)
     val base = Typography()
     val type = Typography(
-        displayLarge = base.displayLarge.copy(fontFamily = font), displayMedium = base.displayMedium.copy(fontFamily = font),
-        displaySmall = base.displaySmall.copy(fontFamily = font), headlineLarge = base.headlineLarge.copy(fontFamily = font),
-        headlineMedium = base.headlineMedium.copy(fontFamily = font), headlineSmall = base.headlineSmall.copy(fontFamily = font),
-        titleLarge = base.titleLarge.copy(fontFamily = font), titleMedium = base.titleMedium.copy(fontFamily = font),
-        titleSmall = base.titleSmall.copy(fontFamily = font), bodyLarge = base.bodyLarge.copy(fontFamily = font),
-        bodyMedium = base.bodyMedium.copy(fontFamily = font), bodySmall = base.bodySmall.copy(fontFamily = font),
-        labelLarge = base.labelLarge.copy(fontFamily = font), labelMedium = base.labelMedium.copy(fontFamily = font),
-        labelSmall = base.labelSmall.copy(fontFamily = font),
+        displayLarge = sized(base.displayLarge), displayMedium = sized(base.displayMedium),
+        displaySmall = sized(base.displaySmall), headlineLarge = sized(base.headlineLarge),
+        headlineMedium = sized(base.headlineMedium), headlineSmall = sized(base.headlineSmall),
+        titleLarge = sized(base.titleLarge), titleMedium = sized(base.titleMedium),
+        titleSmall = sized(base.titleSmall), bodyLarge = sized(base.bodyLarge),
+        bodyMedium = sized(base.bodyMedium), bodySmall = sized(base.bodySmall),
+        labelLarge = sized(base.labelLarge), labelMedium = sized(base.labelMedium),
+        labelSmall = sized(base.labelSmall),
     )
     MaterialTheme(colorScheme = scheme, typography = type, content = content)
 }
@@ -223,9 +226,9 @@ fun SettingLabel(title: String, description: String? = null, value: String? = nu
     }
 }
 
-/** A slider that snaps to every [step] in [range], with tick marks and a light tick on each step. */
+/** A slider that snaps to every [step] in [range], with tick marks and a light tick on each step. [onDone] runs once the finger is off it. */
 @Composable
-fun StepSlider(value: Int, range: IntRange, step: Int, onChange: (Int) -> Unit) {
+fun StepSlider(value: Int, range: IntRange, step: Int, onDone: (() -> Unit)? = null, onChange: (Int) -> Unit) {
     val tick = rememberHaptic()
     Slider(
         value = value.toFloat(),
@@ -236,6 +239,7 @@ fun StepSlider(value: Int, range: IntRange, step: Int, onChange: (Int) -> Unit) 
                 onChange(snapped)
             }
         },
+        onValueChangeFinished = onDone,
         valueRange = range.first.toFloat()..range.last.toFloat(),
         steps = (range.last - range.first) / step - 1,
         colors = SliderDefaults.colors(

@@ -130,6 +130,11 @@ class Prefs(context: Context) {
         get() = p.getString("font", null) ?: Fonts.INTER
         set(v) = p.edit().putString("font", v).apply()
 
+    /** How large the words are, in percent of what they are by the phone's own setting. */
+    var fontSize: Int
+        get() = p.getInt("fontSize", 100)
+        set(v) = p.edit().putInt("fontSize", v.coerceIn(Fonts.SIZES)).apply()
+
     /** Which otter an all-finished Today shows, of [AllDone.OTTERS]. */
     var otter: String
         get() = p.getString("otter", null)?.takeIf { it in AllDone.OTTERS } ?: AllDone.BROWN

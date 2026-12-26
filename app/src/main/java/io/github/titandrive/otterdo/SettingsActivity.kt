@@ -287,6 +287,7 @@ class SettingsActivity : ComponentActivity() {
         var problem by remember { mutableStateOf<String?>(null) }
         // Kept on Save.
         var opacity by remember { mutableIntStateOf(prefs.opacity) }
+        var fontSize by remember { mutableIntStateOf(prefs.fontSize) }
         var check by remember { mutableIntStateOf(if (prefs.live) LIVE else prefs.intervalMinutes) }
         // Counts up whenever the tasks may have changed, so the preview and the counts are read again.
         var version by remember { mutableIntStateOf(0) }
@@ -382,7 +383,7 @@ class SettingsActivity : ComponentActivity() {
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Preview(opacity, version) { previewBounds = it }
+                    Preview(opacity, version, fontSize) { previewBounds = it }
 
                     SectionCard("Server", R.drawable.ic_server, action = if (!connected) null else ({
                         CompactButton("Disconnect") {
@@ -437,6 +438,15 @@ class SettingsActivity : ComponentActivity() {
                             fontNote.value = null
                             Fonts.use(this@SettingsActivity, it)
                             TodayWidget.redrawAll(this@SettingsActivity)
+                        }
+                        SettingLabel("Font size", value = "$fontSize%")
+                        // The preview follows the finger; this page and the widget once it is lifted, or the slider would move away under it.
+                        StepSlider(fontSize, Fonts.SIZES, step = 5, onDone = {
+                            Fonts.changed()
+                            TodayWidget.redrawAll(this@SettingsActivity)
+                        }) {
+                            prefs.fontSize = it
+                            fontSize = it
                         }
                         SettingLabel("Background opacity", value = "$opacity%")
                         StepSlider(opacity, 0..100, step = 5) { opacity = it }
@@ -696,7 +706,7 @@ class SettingsActivity : ComponentActivity() {
 
     /** The widget as it looks now, over the real wallpaper (see the hole in the page behind it). */
     @Composable
-    private fun Preview(opacity: Int, version: Int, onBounds: (Rect) -> Unit) {
+    private fun Preview(opacity: Int, version: Int, fontSize: Int, onBounds: (Rect) -> Unit) {
         val rows = remember(version) { Lists.rows(this, shown).size.coerceAtMost(3) }
         Box(
             Modifier
@@ -707,9 +717,9 @@ class SettingsActivity : ComponentActivity() {
         ) {
             AndroidView(
                 factory = { WidgetPreview(it, shown) },
-                update = { it.show(opacity, version to Fonts.version) },
+                update = { it.show(opacity, listOf(version, Fonts.version, fontSize)) },
                 // The header and up to three tasks, or room for the line an empty widget shows.
-                modifier = Modifier.fillMaxWidth().height(if (rows == 0) 120.dp else 48.dp + 54.dp * rows),
+                modifier = Modifier.fillMaxWidth().height(if (rows == 0) 120.dp else 48.dp + 54.dp * rows * maxOf(1f, fontSize / 100f)),
             )
         }
     }
@@ -767,11 +777,11 @@ class SettingsActivity : ComponentActivity() {
  * is only to look at, so touches pass through to the page (which scrolls) and its buttons do nothing.
  */
 private class WidgetPreview(context: Context, private val shown: Int) : FrameLayout(context) {
-    private var drawn: Pair<Int, Int>? = null
+    private var drawn: List<Int>? = null
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
 
-    fun show(opacity: Int, version: Pair<Int, Int>) {
+    fun show(opacity: Int, version: List<Int>) {
         if (drawn != version) {
             drawn = version
             removeAllViews()

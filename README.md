@@ -72,7 +72,7 @@ The widget can show your OpenTodo reminders as notifications, with up to three b
 
 - **Updates:** check every 15, 30 or 60 minutes, or **Live**, which refreshes the moment a task changes. Live keeps a connection open and shows a silent notification.
 - **Theme:** follows the theme you use in OpenTodo, or pick another one.
-- **Font:** Inter like OpenTodo, the system font, or a TTF or OTF file of your own.
+- **Font:** Inter like OpenTodo, the system font, or a TTF or OTF file of your own, and its size.
 - **Background opacity**, haptics, how many days Upcoming shows, snooze length, week start and weekend, the default location for new tasks, and the otter.
 
 ## Privacy

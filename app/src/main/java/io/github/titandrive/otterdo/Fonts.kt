@@ -32,6 +32,8 @@ object Fonts {
     const val INTER = "inter"
     const val SYSTEM = "system"
     const val FILE = "file"
+    /** Percent. */
+    val SIZES = 80..130
     /** Large enough for a font with all of Chinese, Japanese and Korean. */
     private const val MOST = 40L * 1024 * 1024
 
@@ -161,6 +163,7 @@ class Pen(private val context: Context) {
     /** The words are pictures. */
     val draws = face != null
     private val metrics = context.resources.displayMetrics
+    private val size = Prefs(context).fontSize / 100f
 
     fun px(dp: Float): Int = (dp * metrics.density).toInt()
 
@@ -169,6 +172,7 @@ class Pen(private val context: Context) {
         val words: CharSequence = if (struck) SpannableString(text).apply { setSpan(StrikethroughSpan(), 0, length, 0) } else text
         if (face == null) {
             v.setTextViewText(id, words)
+            v.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, sp * size)
             v.textColor(context, id, color)
             return 0
         }
@@ -180,7 +184,7 @@ class Pen(private val context: Context) {
         val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG or TextPaint.SUBPIXEL_TEXT_FLAG).apply {
             // Drawn heavier when the file has no bold of its own.
             typeface = if (bold) Typeface.create(face, 700, false) else face
-            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, metrics)
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp * size, metrics)
             density = metrics.density
         }
         val whole = ceil(Layout.getDesiredWidth(words, paint)).toInt() + 1

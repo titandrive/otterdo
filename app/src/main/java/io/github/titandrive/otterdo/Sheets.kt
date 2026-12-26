@@ -3,8 +3,10 @@ package io.github.titandrive.otterdo
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.appwidget.AppWidgetManager
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.os.Build
 import android.os.SystemClock
@@ -30,6 +32,13 @@ import kotlin.math.roundToInt
 
 /** A card at the bottom of the screen over the dimmed home screen; a tap outside it closes. */
 abstract class SheetActivity : Activity() {
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        // Everything in sp follows, whether a layout or the code says so.
+        val size = Prefs(base).fontSize
+        if (size != 100) applyOverrideConfiguration(Configuration().apply { fontScale = base.resources.configuration.fontScale * size / 100f })
+    }
+
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         Theme.apply(this)
         super.onCreate(savedInstanceState)
