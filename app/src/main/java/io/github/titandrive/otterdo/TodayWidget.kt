@@ -145,7 +145,9 @@ class TodayWidget : AppWidgetProvider() {
                 v.setViewVisibility(R.id.done_low, if (done && low) View.VISIBLE else View.GONE)
                 for (art in listOf(R.id.done_art, R.id.done_low_art)) {
                     v.removeAllViews(art)
-                    if (done) v.addView(art, AllDone.otter(context, prefs.otter))
+                    val shown = done && prefs.otter != AllDone.NONE
+                    v.setViewVisibility(art, if (shown) View.VISIBLE else View.GONE)
+                    if (shown) v.addView(art, AllDone.otter(context, prefs.otter))
                 }
                 val (line, note) = AllDone.saying(LocalDate.now())
                 for (t in listOf(R.id.done_title, R.id.done_low_title)) v.setTextViewText(t, line)

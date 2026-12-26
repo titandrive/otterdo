@@ -23,18 +23,9 @@ object AddTo {
     fun project(setting: String, last: String, projects: Set<String>): String? = (if (setting == LAST) last else setting).takeIf { it in projects }
 }
 
-/** The Quick add card: the location a new task starts with, and the order projects are listed in. */
-@Composable
-fun AddCard(setting: String, projects: List<Named>, order: ProjectOrder, onOrder: (ProjectOrder) -> Unit, onChoose: (String) -> Unit) {
-    SectionCard("Quick add", R.drawable.ic_plus) {
-        LocationRow(setting, projects, smart = false, onChoose = onChoose)
-        ProjectOrderRow(order, onOrder)
-    }
-}
-
 /** The default location, with a sheet to choose another; [projects] are the ones to choose from, in order, and [smart] offers [AddTo.SMART] too. */
 @Composable
-fun LocationRow(setting: String, projects: List<Named>, smart: Boolean, enabled: Boolean = true, onChoose: (String) -> Unit) {
+fun LocationRow(setting: String, projects: List<Named>, smart: Boolean, enabled: Boolean = true, label: String = "Default location", onChoose: (String) -> Unit) {
     var picking by remember { mutableStateOf(false) }
     val byId = projects.associateBy { it.id }
     val chosen = setting.takeIf { it == AddTo.LAST || (smart && it == AddTo.SMART) || it in byId } ?: AddTo.INBOX
@@ -53,7 +44,7 @@ fun LocationRow(setting: String, projects: List<Named>, smart: Boolean, enabled:
         }
         Icon(painterResource(icon), null, tint = colorResource(tint), modifier = Modifier.size(22.dp))
     }
-    NavRow(title = name(chosen), subtitle = "Default location", leading = { picture(chosen) }, enabled = enabled) { picking = true }
+    NavRow(title = name(chosen), subtitle = label, leading = { picture(chosen) }, enabled = enabled) { picking = true }
     if (picking) {
         PickerSheet(
             title = "Default location",

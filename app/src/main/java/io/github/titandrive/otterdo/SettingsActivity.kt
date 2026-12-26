@@ -32,6 +32,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -364,25 +367,26 @@ class SettingsActivity : ComponentActivity() {
                 ) {
                     Preview(opacity, version) { previewBounds = it }
 
-                    SectionCard("Server", R.drawable.ic_server) {
+                    SectionCard("Server", R.drawable.ic_server, action = if (!connected) null else ({
+                        CompactButton("Disconnect") {
+                            prefs.signOut()
+                            Live.apply(this@SettingsActivity)
+                            Store.clear(this@SettingsActivity)
+                            TodayWidget.redrawAll(this@SettingsActivity)
+                            connected = false
+                            token = ""
+                            problem = null
+                            status = Status.line(this@SettingsActivity)
+                            version++
+                        }
+                    })) {
                         if (connected) {
                             val name = remember(version) { prefs.userName }
-                            val count = remember(version) { Lists.rows(this@SettingsActivity, shown).count { !it.done && !it.along } }
-                            SettingLabel(
-                                if (name != null) "Connected as $name" else "Connected",
-                                "${prefs.server.removePrefix("https://")} · $count ${if (count == 1) "task" else "tasks"} in Today",
+                            val host = prefs.server.removePrefix("https://")
+                            Text(
+                                if (name != null) "Signed in as $name on $host" else "Signed in on $host",
+                                style = MaterialTheme.typography.bodySmall, color = noteColor(),
                             )
-                            QuietButton("Disconnect") {
-                                prefs.signOut()
-                                Live.apply(this@SettingsActivity)
-                                Store.clear(this@SettingsActivity)
-                                TodayWidget.redrawAll(this@SettingsActivity)
-                                connected = false
-                                token = ""
-                                problem = null
-                                status = Status.line(this@SettingsActivity)
-                                version++
-                            }
                         } else {
                             Text(getString(R.string.token_help), style = MaterialTheme.typography.bodySmall, color = noteColor())
                             Spacer(Modifier.height(4.dp))
@@ -395,25 +399,76 @@ class SettingsActivity : ComponentActivity() {
                         }
                     }
 
-                    SectionCard("Appearance", R.drawable.ic_palette) {
+                    SectionCard("Appearance", R.drawable.ic_palette, action = if (!Theme.supported) null else ({
+                        IconButton(onClick = { readThemes() }, enabled = !reading.value, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                painterResource(R.drawable.ic_refresh), "Refresh themes from OpenTodo",
+                                tint = if (reading.value) noteColor() else MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    })) {
+                        ThemeRows(
+                            themeLight.value, themeDark.value, themeFollow.value, themeMode.value, skins.value, picking.value, reading.value, themeNote.value,
+                            // The list opens with the server's themes and the account's own in it, read then.
+                            onOpen = {
+                                picking.value = it
+                                if (it && !themesRead && !reading.value && prefs.configured) readThemes()
+                            },
+                            onChoose = { choose(it) }, onMode = { setMode(it) },
+                        )
                         SettingLabel("Background opacity", value = "$opacity%")
                         StepSlider(opacity, 0..100, step = 5) { opacity = it }
                         var haptics by remember { mutableStateOf(prefs.haptics) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) { SettingLabel("Haptics", "A light vibration when you tap the widget and its panes") }
+                            Box(Modifier.weight(1f)) { SettingLabel("Haptics") }
                             Switch(checked = haptics, onCheckedChange = {
                                 haptics = it
                                 prefs.haptics = it
                                 Haptics.click(this@SettingsActivity)
                             })
                         }
+                        var otter by remember { mutableStateOf(prefs.otter) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { SettingLabel("Otter", "Shows once everything for today is finished") }
+                            // The very view the widget gets, so the choice can be seen with tasks still open.
+                            androidx.compose.runtime.key(otter, version) {
+                                Box(Modifier.size(64.dp)) {
+                                    if (otter != AllDone.NONE) AndroidView(
+                                        factory = { c -> FrameLayout(c).apply { addView(AllDone.otter(c, otter).apply(c, this)) } },
+                                        modifier = Modifier.size(64.dp),
+                                    )
+                                }
+                            }
+                        }
+                        PillSegmented(AllDone.OTTERS, otter, { it.replaceFirstChar(Char::uppercase) }) {
+                            otter = it
+                            prefs.otter = it
+                            TodayWidget.redrawAll(this@SettingsActivity)
+                        }
                     }
 
-                    SectionCard("Upcoming", R.drawable.ic_upcoming) {
+                    SectionCard("Reminders", R.drawable.ic_alarm, action = { Switch(checked = notify.value, onCheckedChange = { setNotify(it) }) }) {
+                        if (notify.value) {
+                            var snooze by remember { mutableIntStateOf(prefs.snoozeMinutes) }
+                            var picking by remember { mutableStateOf(false) }
+                            val length = { m: Int -> if (m < 60) "$m minutes" else if (m == 60) "1 hour" else "${m / 60} hours" }
+                            NavRow(title = "Snooze for", subtitle = null, value = length(snooze)) { picking = true }
+                            if (picking) PickerSheet(title = "Snooze for", options = Reminders.SNOOZES, selected = snooze, name = length, onDismiss = { picking = false }) {
+                                picking = false
+                                snooze = it
+                                prefs.snoozeMinutes = it
+                            }
+                        }
+                    }
+
+                    var addTo by remember { mutableStateOf(prefs.addTo) }
+                    var order by remember { mutableStateOf(prefs.projectOrder) }
+                    val boxes = remember(version, order) { ProjectOrder.sorted(this@SettingsActivity, Store.snapshot(this@SettingsActivity)?.projects?.values?.filter { !it.archived }.orEmpty()) }
+                    SectionCard("Tasks", R.drawable.ic_lines) {
                         var ahead by remember { mutableIntStateOf(prefs.daysAhead) }
                         var picking by remember { mutableStateOf(false) }
                         val name = { d: Int -> if (d == 0) "No limit" else if (d == 1) "1 day" else "$d days" }
-                        NavRow(title = name(ahead), subtitle = "Days ahead to show. Overdue and today always show") { picking = true }
+                        NavRow(title = name(ahead), subtitle = "Days shown in Upcoming") { picking = true }
                         if (picking) PickerSheet(title = "Days ahead", options = AHEAD, selected = ahead, name = name, onDismiss = { picking = false }) {
                             picking = false
                             ahead = it
@@ -421,24 +476,26 @@ class SettingsActivity : ComponentActivity() {
                             TodayWidget.redrawAll(this@SettingsActivity)
                             version++
                         }
-                    }
-
-                    SectionCard("All done", R.drawable.ic_check) {
-                        var otter by remember { mutableStateOf(prefs.otter) }
-                        SettingLabel("Otter", "Shows once everything for today is finished")
-                        // The very view the widget gets, so the choice can be seen with tasks still open.
-                        androidx.compose.runtime.key(otter, version) {
-                            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                                AndroidView(
-                                    factory = { c -> FrameLayout(c).apply { addView(AllDone.otter(c, otter).apply(c, this)) } },
-                                    modifier = Modifier.size(104.dp),
-                                )
-                            }
+                        LocationRow(addTo, boxes, smart = false, label = "Quick add\u2019s default location") {
+                            addTo = it
+                            prefs.addTo = it
                         }
-                        PillSegmented(AllDone.OTTERS, otter, { if (it == AllDone.THEME) "Theme" else if (it == AllDone.OUTLINE) "Outline" else "Brown" }) {
-                            otter = it
-                            prefs.otter = it
-                            TodayWidget.redrawAll(this@SettingsActivity)
+                        ProjectOrderRow(order) {
+                            prefs.projectOrder = it
+                            order = it
+                        }
+                        val days = listOf(1, 2, 3, 4, 5, 6, 7)
+                        val dayName = { d: Int -> java.time.DayOfWeek.of(d).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).take(2) }
+                        SettingLabel("Week starts on", "The calendar's first column, and the day Next week means")
+                        PillSegmented(days, weekStart.intValue, dayName) {
+                            weekStart.intValue = it
+                            prefs.weekStart = it
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        SettingLabel("Weekend", "The day This weekend and Next weekend mean")
+                        PillSegmented(days, weekend.intValue, dayName) {
+                            weekend.intValue = it
+                            prefs.weekend = it
                         }
                     }
 
@@ -472,67 +529,7 @@ class SettingsActivity : ComponentActivity() {
                         }
                     }
 
-                    ThemeCard(
-                        themeLight.value, themeDark.value, themeFollow.value, themeMode.value, skins.value, picking.value, reading.value, themeNote.value,
-                        // The list opens with the server's themes and the account's own in it, read then.
-                        onOpen = {
-                            picking.value = it
-                            if (it && !themesRead && !reading.value && prefs.configured) readThemes()
-                        },
-                        onChoose = { choose(it) }, onMode = { setMode(it) }, onFetch = { readThemes() },
-                    )
-
-                    SectionCard("Reminders", R.drawable.ic_alarm) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) {
-                                SettingLabel(
-                                    "Reminder notifications",
-                                    "Shows your reminders, with Complete, Schedule and Snooze. Turn off Notifications through the app in OpenTodo so each shows once",
-                                )
-                            }
-                            Switch(checked = notify.value, onCheckedChange = { setNotify(it) })
-                        }
-                        if (notify.value) {
-                            var snooze by remember { mutableIntStateOf(prefs.snoozeMinutes) }
-                            var picking by remember { mutableStateOf(false) }
-                            val length = { m: Int -> if (m < 60) "$m minutes" else if (m == 60) "1 hour" else "${m / 60} hours" }
-                            NavRow(title = length(snooze), subtitle = "Snooze for") { picking = true }
-                            if (picking) PickerSheet(title = "Snooze for", options = Reminders.SNOOZES, selected = snooze, name = length, onDismiss = { picking = false }) {
-                                picking = false
-                                snooze = it
-                                prefs.snoozeMinutes = it
-                            }
-                        }
-                    }
-
-                    var addTo by remember { mutableStateOf(prefs.addTo) }
-                    var order by remember { mutableStateOf(prefs.projectOrder) }
-                    val boxes = remember(version, order) { ProjectOrder.sorted(this@SettingsActivity, Store.snapshot(this@SettingsActivity)?.projects?.values?.filter { !it.archived }.orEmpty()) }
-                    AddCard(addTo, boxes, order, onOrder = {
-                        prefs.projectOrder = it
-                        order = it
-                    }) {
-                        addTo = it
-                        prefs.addTo = it
-                    }
-
                     YapperCard(boxes)
-
-                    SectionCard("Dates", R.drawable.ic_cal) {
-                        val days = listOf(1, 2, 3, 4, 5, 6, 7)
-                        val name = { d: Int -> java.time.DayOfWeek.of(d).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).take(2) }
-                        SettingLabel("Week starts on", "The calendar's first column, and the day Next week means")
-                        PillSegmented(days, weekStart.intValue, name) {
-                            weekStart.intValue = it
-                            prefs.weekStart = it
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        SettingLabel("Weekend", "The day This weekend and Next weekend mean")
-                        PillSegmented(days, weekend.intValue, name) {
-                            weekend.intValue = it
-                            prefs.weekend = it
-                        }
-                    }
 
                     Spacer(Modifier.height(8.dp))
                 }
@@ -611,8 +608,8 @@ class SettingsActivity : ComponentActivity() {
         var to by remember { mutableStateOf(prefs.yapperTo) }
         SectionCard("Yapper", R.drawable.ic_yapper) {
             if (keySaved) {
-                SettingLabel("Claude is set up", "Tap the microphone on the widget and say what you need to do.")
-                LocationRow(to, projects, smart = true) {
+                SettingLabel("Claude is set up", "Tap the microphone and start yapping")
+                LocationRow(to, projects, smart = true, label = "Default task location") {
                     to = it
                     prefs.yapperTo = it
                 }
@@ -641,7 +638,7 @@ class SettingsActivity : ComponentActivity() {
                     PrimaryButton("Save key", busy = keyChecking) { saveKey() }
                 }
                 // Nothing to choose for until Claude is set up.
-                LocationRow(to, projects, smart = true, enabled = false) {}
+                LocationRow(to, projects, smart = true, enabled = false, label = "Default task location") {}
             }
         }
     }

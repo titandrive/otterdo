@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
 enum class ProjectOrder(val title: String, val detail: String) {
     ALPHA("Alphabetical", "A to Z"),
     SERVER("Match OpenTodo", "The order of your sidebar in OpenTodo"),
-    RECENT("Most recent", "The last one you added a task to comes first");
+    RECENT("Recently used", "The last one you added a task to comes first");
 
     /**
      * [projects] in this order; [here] is when each was last used on this phone, unix ms, which the

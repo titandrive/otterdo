@@ -50,9 +50,9 @@ object OwnTheme {
     val DARK = Swatch(0xff24273a.toInt(), 0xff1e2030.toInt(), 0xffcad3f5.toInt(), listOf(0xffc6a0f6.toInt(), 0xfff5a97f.toInt(), 0xff8aadf4.toInt()))
 }
 
-/** A row that opens something: a title over a note, a picture before them and a chevron after. */
+/** A row that opens something: a title over a note, a picture before them, and what is set and a chevron after. */
 @Composable
-fun NavRow(title: String, subtitle: String?, leading: (@Composable () -> Unit)? = null, enabled: Boolean = true, onClick: () -> Unit) {
+fun NavRow(title: String, subtitle: String?, leading: (@Composable () -> Unit)? = null, enabled: Boolean = true, value: String? = null, onClick: () -> Unit) {
     val tick = rememberHaptic()
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -71,6 +71,7 @@ fun NavRow(title: String, subtitle: String?, leading: (@Composable () -> Unit)? 
             Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = noteColor(), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
+        value?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 8.dp)) }
         Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
     }
 }
@@ -172,52 +173,48 @@ fun <T> PickerSheet(
 }
 
 /**
- * The Theme card: the theme, light or dark or as the phone is. The themes are the server's and
+ * The theme's part of the Appearance card: the theme, light or dark or as the phone is. The themes are the server's and
  * the account's own; the first choice, and the one until another is made, is whatever OpenTodo
  * itself is set to ([follow]). [light] and [dark] are the variants in use.
  */
 @Composable
-fun ThemeCard(
+fun ThemeRows(
     light: Skin?, dark: Skin?, follow: Boolean, mode: String, skins: List<Skin>, picking: Boolean, busy: Boolean, note: String?,
-    onOpen: (Boolean) -> Unit, onChoose: (Family?) -> Unit, onMode: (String) -> Unit, onFetch: () -> Unit,
+    onOpen: (Boolean) -> Unit, onChoose: (Family?) -> Unit, onMode: (String) -> Unit,
 ) {
-    SectionCard("Theme", R.drawable.ic_palette) {
-        if (!Theme.supported) {
-            Text("Themes need Android 12 or later.", style = MaterialTheme.typography.bodySmall, color = noteColor())
-            return@SectionCard
-        }
-        // The side this page is in, which a theme's picture is drawn for.
-        val night = isSystemInDarkTheme()
-        val families = remember(skins) { Families.of(skins) }
-        // The one in use: the pair as chosen, else the theme this side of the phone is showing (OpenTodo
-        // may be set to one theme for light and another for dark).
-        val showing = (if (night) dark else light) ?: light ?: dark
-        val chosen = families.firstOrNull { it.isChosen(light?.key, dark?.key) }
-            ?: showing?.let { s -> families.firstOrNull { it.light?.key == s.key || it.dark?.key == s.key } ?: Family(s.name, light, dark) }
-        val options: List<Family?> = families + listOfNotNull(chosen?.takeIf { it !in families })
-        val inUse = ((if (night) dark else light) ?: light ?: dark)?.let { Skins.swatch(it.tokens) } ?: if (night) OwnTheme.DARK else OwnTheme.LIGHT
-        fun swatch(f: Family?): Swatch? = if (f == null) inUse else f.side(night)?.let { Skins.swatch(it.tokens) }
-        fun detail(f: Family?): String = when {
-            f == null -> listOfNotNull(light?.name, dark?.name).distinct().joinToString(" \u00b7 ").ifEmpty { if (busy) "Reading\u2026" else "Not read yet" }
-            f.source == "instance" -> f.detail + ", from your server"
-            else -> f.detail
-        }
-        NavRow(title = chosen?.name ?: if (busy) "Reading\u2026" else "Not read yet", subtitle = if (follow) "Theme, as in OpenTodo" else "Theme", leading = { ThemeSwatch(swatch(chosen)) }) { onOpen(true) }
-        SettingLabel("Light or dark")
-        PillSegmented(listOf("system", "light", "dark"), mode, { it.replaceFirstChar(Char::uppercase) }) { onMode(it) }
-        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = noteColor(), modifier = Modifier.padding(top = 4.dp)) }
-        QuietButton(if (busy) "Reading\u2026" else "Refresh themes from OpenTodo", enabled = !busy) { onFetch() }
+    if (!Theme.supported) {
+        Text("Themes need Android 12 or later.", style = MaterialTheme.typography.bodySmall, color = noteColor())
+        return
+    }
+    // The side this page is in, which a theme's picture is drawn for.
+    val night = isSystemInDarkTheme()
+    val families = remember(skins) { Families.of(skins) }
+    // The one in use: the pair as chosen, else the theme this side of the phone is showing (OpenTodo
+    // may be set to one theme for light and another for dark).
+    val showing = (if (night) dark else light) ?: light ?: dark
+    val chosen = families.firstOrNull { it.isChosen(light?.key, dark?.key) }
+        ?: showing?.let { s -> families.firstOrNull { it.light?.key == s.key || it.dark?.key == s.key } ?: Family(s.name, light, dark) }
+    val options: List<Family?> = families + listOfNotNull(chosen?.takeIf { it !in families })
+    val inUse = ((if (night) dark else light) ?: light ?: dark)?.let { Skins.swatch(it.tokens) } ?: if (night) OwnTheme.DARK else OwnTheme.LIGHT
+    fun swatch(f: Family?): Swatch? = if (f == null) inUse else f.side(night)?.let { Skins.swatch(it.tokens) }
+    fun detail(f: Family?): String = when {
+        f == null -> listOfNotNull(light?.name, dark?.name).distinct().joinToString(" \u00b7 ").ifEmpty { if (busy) "Reading\u2026" else "Not read yet" }
+        f.source == "instance" -> f.detail + ", from your server"
+        else -> f.detail
+    }
+    NavRow(title = chosen?.name ?: if (busy) "Reading\u2026" else "Not read yet", subtitle = if (follow) "Theme, as in OpenTodo" else "Theme", leading = { ThemeSwatch(swatch(chosen)) }) { onOpen(true) }
+    PillSegmented(listOf("system", "light", "dark"), mode, { it.replaceFirstChar(Char::uppercase) }) { onMode(it) }
+    note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = noteColor(), modifier = Modifier.padding(top = 4.dp)) }
 
-        if (picking) {
-            PickerSheet(
-                title = "Theme",
-                options = options,
-                selected = chosen,
-                name = { it?.name ?: OwnTheme.SAME },
-                detail = { detail(it) },
-                leading = { ThemeSwatch(swatch(it)) },
-                onDismiss = { onOpen(false) },
-            ) { onChoose(it) }
-        }
+    if (picking) {
+        PickerSheet(
+            title = "Theme",
+            options = options,
+            selected = chosen,
+            name = { it?.name ?: OwnTheme.SAME },
+            detail = { detail(it) },
+            leading = { ThemeSwatch(swatch(it)) },
+            onDismiss = { onOpen(false) },
+        ) { onChoose(it) }
     }
 }

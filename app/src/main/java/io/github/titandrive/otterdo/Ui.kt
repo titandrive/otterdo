@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -170,7 +171,7 @@ fun PageHeader(title: String, onBack: () -> Unit) {
 
 /** A settings card: an icon in a small tile and a title, then its settings. */
 @Composable
-fun SectionCard(title: String, icon: Int, content: @Composable () -> Unit) {
+fun SectionCard(title: String, icon: Int, action: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     Card(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
@@ -184,7 +185,8 @@ fun SectionCard(title: String, icon: Int, content: @Composable () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
                 IconTile(icon)
                 Spacer(Modifier.width(12.dp))
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                action?.invoke()
             }
             content()
         }
@@ -319,6 +321,13 @@ fun PrimaryButton(label: String, enabled: Boolean = true, busy: Boolean = false,
 fun QuietButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     val tick = rememberHaptic()
     TextButton(onClick = { tick(); onClick() }, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text(label) }
+}
+
+/** The same at the end of a line, as wide as its words. */
+@Composable
+fun CompactButton(label: String, onClick: () -> Unit) {
+    val tick = rememberHaptic()
+    TextButton(onClick = { tick(); onClick() }, contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.height(32.dp)) { Text(label) }
 }
 
 /** A one-line text field; a [secret] one shows dots. */

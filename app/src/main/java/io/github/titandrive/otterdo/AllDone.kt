@@ -49,7 +49,9 @@ object AllDone {
     const val BROWN = "brown"
     const val THEME = "theme"
     const val OUTLINE = "outline"
-    val OTTERS = listOf(BROWN, THEME, OUTLINE)
+    /** The words alone. */
+    const val NONE = "none"
+    val OTTERS = listOf(BROWN, THEME, OUTLINE, NONE)
 
     /** The chosen otter, as large as what it is put in. */
     fun otter(context: Context, which: String): RemoteViews = when (which) {
