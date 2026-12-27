@@ -1190,4 +1190,11 @@ class ModelTest {
         for (t in listOf("Buy \uD83C\uDF4E", "\u2600 trip", "\u2764\uFE0F")) assertTrue(t, Pen.coloured(t))
         for (t in listOf("Buy apples", "Caf\u00e9 \u2013 \u201cnow\u201d", "\u65e5\u672c")) assertFalse(t, Pen.coloured(t))
     }
+
+    @Test
+    fun anEmptyWidgetOpensOpenTodoUntilAnotherIsChosen() {
+        assertEquals(EmptyTap.OPENTODO, EmptyTap.of(null))
+        assertEquals(EmptyTap.OPENTODO, EmptyTap.of("gone"))
+        for (tap in EmptyTap.entries) assertEquals(tap, EmptyTap.of(tap.name))
+    }
 }

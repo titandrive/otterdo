@@ -477,6 +477,13 @@ class SettingsActivity : ComponentActivity() {
                             prefs.otter = it
                             TodayWidget.redrawAll(this@SettingsActivity)
                         }
+                        var emptyTap by remember { mutableStateOf(prefs.emptyTap) }
+                        SettingLabel("Tap on empty widget", "What opens when there are no tasks to show")
+                        PillSegmented(EmptyTap.entries, emptyTap, { it.title }) {
+                            emptyTap = it
+                            prefs.emptyTap = it
+                            TodayWidget.redrawAll(this@SettingsActivity)
+                        }
                     }
 
                     SectionCard("Notifications", R.drawable.ic_alarm, action = { Switch(checked = notify.value, onCheckedChange = { setNotify(it) }) }) {

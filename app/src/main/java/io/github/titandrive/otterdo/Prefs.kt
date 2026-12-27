@@ -10,6 +10,16 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** What a tap on a widget with nothing on its list opens. */
+enum class EmptyTap(val title: String) {
+    OPENTODO("OpenTodo"), ADD("Quick add"), YAPPER("Yapper");
+
+    companion object {
+        /** The one stored as [name]; OpenTodo until another is chosen. */
+        fun of(name: String?): EmptyTap = entries.firstOrNull { it.name == name } ?: OPENTODO
+    }
+}
+
 /** The choices for [Prefs.daysAhead]; 0 is no limit. */
 val AHEAD = listOf(0, 1, 3, 7, 14, 30, 90)
 
@@ -139,6 +149,10 @@ class Prefs(context: Context) {
     var otter: String
         get() = p.getString("otter", null)?.takeIf { it in AllDone.OTTERS } ?: AllDone.BROWN
         set(v) = p.edit().putString("otter", v).apply()
+
+    var emptyTap: EmptyTap
+        get() = EmptyTap.of(p.getString("emptyTap", null))
+        set(v) = p.edit().putString("emptyTap", v.name).apply()
 
     /** When [notify] was turned on, unix ms: reminders from before it are not this app's to show. */
     var notifySince: Long

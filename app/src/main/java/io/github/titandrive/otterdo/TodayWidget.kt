@@ -180,20 +180,22 @@ class TodayWidget : AppWidgetProvider() {
                 // OpenTodo at the list this widget shows.
                 val opentodo = RowAction.app(context, spec.path)
                 v.setOnClickPendingIntent(R.id.open, opentodo)
-                v.setOnClickPendingIntent(
-                    R.id.empty,
-                    if (prefs.configured && Store.snapshot(context) != null) opentodo else settings,
-                )
                 // The menu is told which widget it is for; the data Uri keeps one widget's intent from replacing another's.
                 val menu = Intent(context, MenuActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).setData(Uri.parse("widget:$id"))
                 v.setOnClickPendingIntent(R.id.heading, PendingIntent.getActivity(context, 2, menu, immutable))
+                val add = if (prefs.configured) PendingIntent.getActivity(context, 3, Intent(context, AddActivity::class.java), immutable) else settings
+                val yapper = if (prefs.configured) PendingIntent.getActivity(context, 6, Intent(context, YapperActivity::class.java), immutable) else settings
+                v.setOnClickPendingIntent(R.id.add, add)
+                v.setOnClickPendingIntent(R.id.yapper, yapper)
                 v.setOnClickPendingIntent(
-                    R.id.add,
-                    if (prefs.configured) PendingIntent.getActivity(context, 3, Intent(context, AddActivity::class.java), immutable) else settings,
-                )
-                v.setOnClickPendingIntent(
-                    R.id.yapper,
-                    if (prefs.configured) PendingIntent.getActivity(context, 6, Intent(context, YapperActivity::class.java), immutable) else settings,
+                    R.id.empty,
+                    // Nothing read yet is not an empty list: why is in Settings.
+                    if (!prefs.configured || Store.snapshot(context) == null) settings
+                    else when (prefs.emptyTap) {
+                        EmptyTap.OPENTODO -> opentodo
+                        EmptyTap.ADD -> add
+                        EmptyTap.YAPPER -> yapper
+                    },
                 )
                 v.setOnClickPendingIntent(R.id.refresh, RowAction.refresh(context))
                 // Live updates refresh by themselves: no button for it.
