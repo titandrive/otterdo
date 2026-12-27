@@ -21,7 +21,7 @@ class ChatGpt(key: String) : Assistant(key) {
         if (e.status != LIMITED) throw e else Unit
     }
 
-    override fun ask(words: String, today: LocalDate, now: String, projects: List<Named>, labels: List<String>) = request(words, today, now, projects, labels)
+    override fun ask(words: String, today: LocalDate, now: String, projects: List<Named>, labels: List<String>, choose: Boolean) = request(words, today, now, projects, labels, choose)
     override fun read(answer: JSONObject) = changes(answer)
     override fun wrong(status: Int, error: JSONObject?): AssistantException {
         val code = error?.str("code")
@@ -62,7 +62,7 @@ class ChatGpt(key: String) : Assistant(key) {
             else -> "ChatGPT refused the request (HTTP $status)" + (message?.let { ": ${it.take(200)}" } ?: ".")
         }
 
-        fun request(words: String, today: LocalDate, now: String, projects: List<Named>, labels: List<String>): JSONObject {
+        fun request(words: String, today: LocalDate, now: String, projects: List<Named>, labels: List<String>, choose: Boolean = false): JSONObject {
             fun says(role: String, text: String) = JSONObject().put("role", role).put("content", text)
             return JSONObject()
                 .put("model", MODEL)
@@ -74,7 +74,7 @@ class ChatGpt(key: String) : Assistant(key) {
                 .put("service_tier", "fast")
                 .put("response_format", JSONObject().put("type", "json_object"))
                 // What stays the same comes first: the API keeps that ready by itself.
-                .put("messages", JSONArray().put(says("developer", Claude.steady(today, projects, labels))).put(says("developer", "It is $now now.")).put(says("user", words)))
+                .put("messages", JSONArray().put(says("developer", Claude.steady(today, projects, labels, choose))).put(says("developer", "It is $now now.")).put(says("user", words)))
         }
 
         /** The changes in an [answer] of the Chat Completions API. */

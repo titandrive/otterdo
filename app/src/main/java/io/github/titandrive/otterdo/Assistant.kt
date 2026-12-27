@@ -40,21 +40,31 @@ abstract class Assistant(protected val key: String) {
 
     /** Puts the key on a request. */
     protected abstract fun sign(c: HttpURLConnection)
-    protected abstract fun ask(words: String, today: LocalDate, now: String, projects: List<Named>, labels: List<String>): JSONObject
+    protected abstract fun ask(words: String, today: LocalDate, now: String, projects: List<Named>, labels: List<String>, choose: Boolean): JSONObject
     /** The changes in an answer. */
     protected abstract fun read(answer: JSONObject): JSONArray
     protected abstract fun wrong(status: Int, error: JSONObject?): AssistantException
 
-    /** The [list] with what the [words] make of it; [before] is what was said ahead of them and is in it already. [onAnswer] sees the changes as they were answered. */
-    fun tasks(words: String, today: LocalDate, now: String, projects: List<Named>, labels: List<String>, list: List<Said> = emptyList(), before: String = "", onAnswer: (JSONArray) -> Unit = {}): List<Said> {
-        val answer = call("POST", path, ask(Claude.about(list, before, words), today, now, projects, labels))
+    /** The [list] with what the [words] make of it; [before] is what was said ahead of them and is in it already. With [choose] each new task gets a project, however unclear. [onAnswer] sees the changes as they were answered. */
+    fun tasks(words: String, today: LocalDate, now: String, projects: List<Named>, labels: List<String>, list: List<Said> = emptyList(), before: String = "", choose: Boolean = false, onAnswer: (JSONArray) -> Unit = {}): List<Said> {
+        val answer = call("POST", path, ask(Claude.about(list, before, words), today, now, projects, labels, choose))
         val changes = read(answer).also(onAnswer)
-        return Claude.apply(list, changes, today, projects.map { it.name }, labels, "$before $words", projects.filter { it.note.isNotBlank() }.mapTo(HashSet()) { it.name })
+        // One without a note is taken too when there has to be one: better than none.
+        val must = Claude.chooses(choose, projects)
+        val free = if (must) projects else projects.filter { it.note.isNotBlank() }
+        val made = Claude.apply(list, changes, today, projects.map { it.name }, labels, "$before $words", free.mapTo(HashSet()) { it.name })
+        if (!must || made.none { Claude.unplaced(it) }) return made
+        // Now and then one is left out all the same: asked for once more, by itself. Without an answer the list is as good as it was.
+        return try {
+            Claude.place(made, read(call("POST", path, ask(Claude.about(made, "$before $words", Claude.PLACE), today, now, projects, labels, true))), today, projects.map { it.name }, labels)
+        } catch (e: IOException) {
+            made
+        }
     }
 
     /** A question of no consequence, just like those that follow: the connection and the instructions are then ready when the first words come. */
-    fun warm(today: LocalDate, now: String, projects: List<Named>, labels: List<String>) {
-        call("POST", path, ask(Claude.about(emptyList(), "", "um"), today, now, projects, labels))
+    fun warm(today: LocalDate, now: String, projects: List<Named>, labels: List<String>, choose: Boolean) {
+        call("POST", path, ask(Claude.about(emptyList(), "", "um"), today, now, projects, labels, choose))
     }
 
     /** Asks for the model by name, which costs nothing: throws when the key or the model is no good. */

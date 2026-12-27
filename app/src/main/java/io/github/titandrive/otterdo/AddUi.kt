@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 object AddTo {
     const val INBOX = ""
     const val LAST = "last"
-    /** Yapper alone: by the projects' notes, and the Inbox when none fits. */
+    /** Yapper alone: by the projects' notes, and when none fits the closest or the Inbox ([Prefs.yapperChooses]). */
     const val SMART = "smart"
 
     /** The project [setting] means, null for the Inbox; [last] is where the last task went. A project that is gone is the Inbox. */
@@ -53,7 +53,7 @@ fun LocationRow(setting: String, projects: List<Named>, smart: Boolean, enabled:
             name = { name(it) },
             detail = {
                 when (it) {
-                    AddTo.SMART -> "Picked by each project\u2019s note in OpenTodo, or the Inbox if none fits"
+                    AddTo.SMART -> "Picked by each project\u2019s note in OpenTodo"
                     AddTo.LAST -> "Where the last task you added went"
                     else -> null
                 }

@@ -62,7 +62,7 @@ Smart selection goes by the notes on your projects in OpenTodo. Write what belon
 Yapper: Anything about the house, repairs and the garden.
 ```
 
-If a note has a line starting with `Yapper:`, only that paragraph is used. Otherwise the start of the note is. When no project clearly fits, the task goes to the Inbox.
+If a note has a line starting with `Yapper:`, only that paragraph is used. Otherwise the start of the note is. When no project clearly fits, Yapper picks the closest one. Turn off **Always pick a project** to have those tasks go to the Inbox instead. Without a note on any project, they always do.
 
 ## Reminders
 

@@ -681,6 +681,17 @@ class SettingsActivity : ComponentActivity() {
                     to = it
                     prefs.yapperTo = it
                 }
+                if (to == AddTo.SMART) {
+                    var chooses by remember { mutableStateOf(prefs.yapperChooses) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { SettingLabel("Always pick a project", "Uses the closest match instead of the Inbox") }
+                        Switch(checked = chooses, onCheckedChange = {
+                            chooses = it
+                            prefs.yapperChooses = it
+                            Haptics.click(this@SettingsActivity)
+                        })
+                    }
+                }
                 if (keyTesting) Text("Testing the key\u2026", style = MaterialTheme.typography.bodyMedium, color = noteColor(), modifier = Modifier.padding(top = 8.dp))
                 keyTested?.let {
                     Text(

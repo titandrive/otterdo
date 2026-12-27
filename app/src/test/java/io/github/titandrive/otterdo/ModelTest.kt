@@ -1211,4 +1211,27 @@ class ModelTest {
         assertEquals(false, Priorities.renamed(JSONArray(listOf(op("task", "priority"), op("user_prefs", "theme_light")))))
         assertEquals(true, Priorities.renamed(JSONArray(listOf(op("task", "title"), op("user_prefs", "priority_name_2")))))
     }
+
+    @Test
+    fun yapperIsToldToChooseAProjectOnlyWhenAskedAndWithANoteToGoBy() {
+        val day = LocalDate.of(2026, 12, 22)
+        val noted = listOf(Named("p", "Garden", null, note = "Plants"), Named("q", "Bare", null))
+        fun told(projects: List<Named>, choose: Boolean) = Claude.steady(day, projects, emptyList(), choose)
+        assertTrue(told(noted, false).contains("the task then goes to the inbox"))
+        assertFalse(told(noted, true).contains("the task then goes to the inbox"))
+        assertTrue(told(noted, true).contains("Every new task gets a project"))
+        assertEquals(told(listOf(noted[1]), false), told(listOf(noted[1]), true))
+        for (choose in listOf(true, false)) assertFalse(told(noted, choose).contains("{un"))
+        assertEquals(told(noted, true), ChatGpt.request("words", day, "9:00", noted, emptyList(), true).getJSONArray("messages").getJSONObject(0).getString("content"))
+    }
+
+    @Test
+    fun aTaskLeftWithoutAProjectIsGivenOneAndNothingElseChanges() {
+        val day = LocalDate.of(2026, 12, 22)
+        val list = Claude.apply(emptyList(), JSONArray("""[{"task":0,"title":"Go for a run"},{"task":0,"title":"Plant bulbs","project":"Garden"},{"task":0,"title":"Call Sue","project":"Inbox"}]"""), day, listOf("Garden", "Car"), emptyList())
+        assertEquals(listOf(true, false, false), list.map { Claude.unplaced(it) })
+        val placed = Claude.place(list, JSONArray("""[{"task":1,"project":"car","title":"No"},{"task":2,"project":"Car"},{"task":3,"project":"Car"},{"task":0,"title":"New"}]"""), day, listOf("Garden", "Car"), emptyList())
+        assertEquals(listOf("Go for a run #Car", "Plant bulbs #Garden", "Call Sue"), placed.map { it.line })
+        assertEquals(list.map { it.line }, Claude.place(list, JSONArray("""[{"task":1,"project":"Nowhere"}]"""), day, listOf("Garden", "Car"), emptyList()).map { it.line })
+    }
 }

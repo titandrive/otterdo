@@ -144,6 +144,8 @@ class YapperActivity : SheetActivity() {
     private var projects: Map<String, Named> = emptyMap()
     /** Where a task goes that has no project, neither said nor by the projects' notes; null for the Inbox. The setting's, until another is picked with [put]. */
     private var home: String? = null
+    /** [home] was picked on the pane: what no note covers goes there, and is not guessed at. */
+    private var picked = false
     /** The projects to pick [home] from, over the pane. */
     private var picker: View? = null
     /** The button that opens it, and where it says the tasks go. */
@@ -195,6 +197,7 @@ class YapperActivity : SheetActivity() {
         val prefs = Prefs(this)
         home = if (savedInstanceState?.containsKey("home") == true) savedInstanceState.getString("home")?.takeIf { it in projects }
             else AddTo.project(prefs.yapperTo, prefs.addedTo, projects.keys)
+        picked = savedInstanceState?.getBoolean("picked") == true
         words = savedInstanceState?.getString("words").orEmpty()
         when {
             !prefs.configured -> note(getString(R.string.not_set_up), "Open settings") { settings() }
@@ -216,6 +219,7 @@ class YapperActivity : SheetActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("home", home)
+        outState.putBoolean("picked", picked)
         if (step == Step.NOTE) return
         if (changed) commit()
         outState.putString("words", words)
@@ -390,6 +394,7 @@ class YapperActivity : SheetActivity() {
         val all = entries.map { goes(it) }.distinct().size == 1
         note("place chosen", "from" to entries.map { e -> goes(e)?.let { projects[it]?.name } ?: "Inbox" }, "to" to (projects[to]?.name ?: "Inbox"), "list" to plain(entries.map { it.said }))
         home = to
+        picked = true
         if (entries.isNotEmpty()) {
             commit()
             kept = kept.map { t ->
@@ -578,6 +583,9 @@ class YapperActivity : SheetActivity() {
     }
 
     /** The projects as the assistant is told of them: without their notes, and so only for tasks they are named for, unless the setting is to go by those. */
+    /** Whether every task is to get a project, as Settings says. */
+    private fun chooses() = Prefs(this).let { it.yapperTo == AddTo.SMART && it.yapperChooses } && !picked
+
     private fun told(): List<Named> = projects.values.map { if (Prefs(this).yapperTo == AddTo.SMART) it else it.copy(note = "") }
 
     private fun said(o: JSONObject): Said? = Claude.said(o, LocalDate.now(), projects.values.map { it.name }, labels.map { it.name })
@@ -607,8 +615,9 @@ class YapperActivity : SheetActivity() {
         val tags = labels.map { it.name }
         note("asks", "n" to n, "words" to more, "before" to before, "list" to plain(list))
         var changes: JSONArray? = null
+        val choose = chooses()
         liveIo.execute {
-            val answer = runCatching { if (more.isBlank()) list else assistant.tasks(more, today, now, boxes, tags, list, before) { changes = it } }
+            val answer = runCatching { if (more.isBlank()) list else assistant.tasks(more, today, now, boxes, tags, list, before, choose) { changes = it } }
             val tasks = answer.getOrNull()
             val wrong = answer.exceptionOrNull()
             runOnUiThread {
@@ -725,7 +734,8 @@ class YapperActivity : SheetActivity() {
         val boxes = told()
         val tags = labels.map { it.name }
         val now = clock()
-        Prefs(this).assistant?.let { assistant -> liveIo.execute { runCatching { assistant.warm(LocalDate.now(), now, boxes, tags) } } }
+        val choose = chooses()
+        Prefs(this).assistant?.let { assistant -> liveIo.execute { runCatching { assistant.warm(LocalDate.now(), now, boxes, tags, choose) } } }
         if (words.isNotEmpty() && !same(formed?.first.orEmpty(), words)) heard()
         if (on) hear() else quiet()
     }
@@ -773,7 +783,7 @@ class YapperActivity : SheetActivity() {
         missed = 0
         val prefs = Prefs(this)
         YapLog.tidy(this)
-        note("start", "with" to prefs.maker.title, "smart" to (prefs.yapperTo == AddTo.SMART), "projects" to projects.values.map { it.name }, "with_note" to projects.values.filter { it.note.isNotBlank() }.map { it.name }, "words" to words)
+        note("start", "with" to prefs.maker.title, "smart" to (prefs.yapperTo == AddTo.SMART), "always_a_project" to chooses(), "projects" to projects.values.map { it.name }, "with_note" to projects.values.filter { it.note.isNotBlank() }.map { it.name }, "words" to words)
         listener?.close()
         listener = Listener(
             this,
