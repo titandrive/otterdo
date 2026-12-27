@@ -1197,4 +1197,18 @@ class ModelTest {
         assertEquals(EmptyTap.OPENTODO, EmptyTap.of("gone"))
         for (tap in EmptyTap.entries) assertEquals(tap, EmptyTap.of(tap.name))
     }
+
+    @Test
+    fun prioritiesAreCalledWhatTheAccountCallsThem() {
+        val row = JSONObject().put("priority_name_1", "  Must \n do ").put("priority_name_2", "").put("priority_name_3", "abcdefghijklmnopqrstuvwxyz")
+        assertEquals(listOf("Must do", "", "abcdefghijklmnopqrstuvwx\u2026", ""), Priorities.of(row))
+    }
+
+    @Test
+    fun onlyARenamedPriorityHasTheNamesReadAgain() {
+        fun op(entity: String, field: String) = JSONObject().put("entity", entity).put("field", field)
+        assertEquals(false, Priorities.renamed(JSONArray()))
+        assertEquals(false, Priorities.renamed(JSONArray(listOf(op("task", "priority"), op("user_prefs", "theme_light")))))
+        assertEquals(true, Priorities.renamed(JSONArray(listOf(op("task", "title"), op("user_prefs", "priority_name_2")))))
+    }
 }

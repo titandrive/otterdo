@@ -76,6 +76,12 @@ object Sync {
         busy = false
         TodayWidget.redrawAll(app)
         Reminders.arm(app)
+        // After the widget is drawn, which does not wait for it: only the menus show the names.
+        if (error == null && api != null) try {
+            Priorities.refresh(prefs, api)
+        } catch (e: Exception) {
+            android.util.Log.i("Otterdo", "priorities: names not read (${(e as? ApiException)?.status ?: e.javaClass.simpleName})")
+        }
         // This run may have used up the job that was to send a tick still held.
         if (Store.pending(app).any { it.held() }) SyncJob.soon(app, Tick.HOLD_MS + 1_000)
         error

@@ -37,7 +37,8 @@ class Prefs(context: Context) {
 
     var token: String?
         get() = p.getString("token", null)?.let { Sealed.open(it) }
-        set(v) = p.edit().putString("token", v?.takeIf { it.isNotBlank() }?.let { Sealed.seal(it.trim()) }).apply()
+        // Another token may be another account: its names are read anew.
+        set(v) = p.edit().putString("token", v?.takeIf { it.isNotBlank() }?.let { Sealed.seal(it.trim()) }).remove("namesCursor").apply()
 
     val configured: Boolean get() = server.isNotEmpty() && p.contains("token")
 
@@ -78,6 +79,17 @@ class Prefs(context: Context) {
     var keepSteps: Boolean
         get() = p.getBoolean("keepSteps", false)
         set(v) = p.edit().putBoolean("keepSteps", v).apply()
+
+    /** The account's names for priorities 1 to 4, empty for one without ([Priorities]), and up to where in the server's log they are known; -1 before a first read. */
+    var priorityNames: List<String>
+        get() = p.getString("priorityNames", null)?.split('\n').orEmpty()
+        set(v) = p.edit().putString("priorityNames", v.joinToString("\n")).apply()
+    var namesCursor: Long
+        get() = p.getLong("namesCursor", -1)
+        set(v) = p.edit().putLong("namesCursor", v).apply()
+    var namesGeneration: String
+        get() = p.getString("namesGeneration", null).orEmpty()
+        set(v) = p.edit().putString("namesGeneration", v).apply()
 
     /** When the last task finished today was, unix ms, as of the last refresh; 0 for none. */
     var lastFinished: Long
@@ -293,7 +305,7 @@ class Prefs(context: Context) {
     }
 
     fun signOut() {
-        p.edit().remove("token").remove("userId").remove("userName").remove("lastSync").remove("lastFinished").remove("lastError").apply()
+        p.edit().remove("token").remove("userId").remove("userName").remove("priorityNames").remove("namesCursor").remove("lastSync").remove("lastFinished").remove("lastError").apply()
     }
 }
 

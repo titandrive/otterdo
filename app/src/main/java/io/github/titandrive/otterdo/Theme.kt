@@ -454,8 +454,8 @@ object ThemeStore {
 /** A theme document read from the server, not yet derived. */
 class ThemeDoc(val key: String, val doc: JSONObject)
 
-/** What the server has: the themes' documents, and the theme the account uses for light and for dark, as keys. */
-class Fetched(val docs: List<ThemeDoc>, val light: String, val dark: String)
+/** What the server has: the themes' documents, the theme the account uses for light and for dark, as keys, and its names for the priorities. */
+class Fetched(val docs: List<ThemeDoc>, val light: String, val dark: String, val priorities: List<String> = emptyList())
 
 /** Reading the server's themes, the account's own, and the theme chosen in OpenTodo. */
 object Themes {
@@ -486,6 +486,7 @@ object Themes {
         val found = ArrayList<Pair<Double, ThemeDoc>>()
         var light = ""
         var dark = ""
+        var priorities = emptyList<String>()
         val r = JsonReader(export)
         r.beginObject()
         while (r.hasNext()) {
@@ -500,6 +501,7 @@ object Themes {
                 if (name == "user_prefs") {
                     o.str("theme_light")?.let { light = it }
                     o.str("theme_dark")?.let { dark = it }
+                    priorities = Priorities.of(o)
                     continue
                 }
                 val id = o.str("id") ?: continue
@@ -510,7 +512,7 @@ object Themes {
             r.endArray()
         }
         r.endObject()
-        return Fetched(found.sortedBy { it.first }.map { it.second }, light, dark)
+        return Fetched(found.sortedBy { it.first }.map { it.second }, light, dark, priorities)
     }
 
     private fun value(r: JsonReader): Any? = when (r.peek()) {
