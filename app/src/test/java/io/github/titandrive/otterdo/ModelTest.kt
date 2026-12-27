@@ -917,6 +917,106 @@ class ModelTest {
         assertTrue(system.contains(JSONObject().put("name", "Home Lab").put("note", "Servers and \"wires\"").toString()))
     }
 
+    /** The titles and sub-tasks of what Yapper has after each piece: what was said, then the answer to it. */
+    private fun yap(vararg said: Pair<String, String>, choose: Boolean = false): List<Said> {
+        var list = emptyList<Said>()
+        var heard = ""
+        for ((now, json) in said) {
+            heard = "$heard $now".trim()
+            list = Claude.apply(list, org.json.JSONArray(json), LocalDate.of(2026, 12, 23), listOf("Home", "Office"), emptyList(), heard, setOf("home", "office"), now, choose)
+        }
+        return list
+    }
+
+    private fun List<Said>.told() = map { listOf(it.title) + it.subs }
+
+    @Test
+    fun onePlaceAndOneThingAreOneTask() {
+        val tulips = "and get some tulips" to """[{"task":1,"add_subtasks":["Tulips"]}]"""
+        val florist = "go to the florist" to """[{"task":0,"title":"Go to the florist"}]"""
+        assertEquals(listOf(listOf("Get tulips at the florist")), yap(florist, tulips).told())
+        // Another one: the place is the task again.
+        assertEquals(listOf(listOf("Go to the florist", "Tulips", "Roses")), yap(florist, tulips, "and roses" to """[{"task":1,"add_subtasks":["Roses"]}]""").told())
+        assertEquals(listOf(listOf("Go to the florist", "Tulips", "Roses")), yap(florist, tulips, "and roses" to """[{"task":1,"title":"Get tulips and roses at the florist"}]""").told())
+        assertEquals(listOf(listOf("Return the drill at the hardware store")), yap("go to the hardware store and return the drill" to """[{"task":0,"title":"Go to the hardware store","add_subtasks":["Return the drill"]}]""").told())
+        assertEquals(listOf(listOf("Go to the pharmacy", "Pills", "Cough syrup")), yap("buy pills at the pharmacy" to """[{"task":0,"title":"Buy pills at the pharmacy"}]""", "and cough syrup" to """[{"task":1,"add_subtasks":["Cough syrup"]}]""").told())
+        assertEquals(listOf(listOf("Stop at the florist for tulips")), yap("stop at the florist" to "[]", "and get tulips" to """[{"task":0,"title":"Stop at the florist for tulips","add_subtasks":["Tulips"]}]""").told())
+        assertEquals(listOf(listOf("Go to the store", "Buy gas")), yap("go to the store at 9" to """[{"task":0,"title":"Go to the store","when":"at 9","time":"09:00"}]""", "and buy gas" to """[{"task":1,"add_subtasks":["Buy gas"]}]""").told())
+        assertEquals(listOf(listOf("Return books at the library")), yap("go to the library" to """[{"task":0,"title":"Go to the library"}]""", "and return my books" to """[{"task":1,"title":"Return books at the library","add_subtasks":["Return my books"]}]""").told())
+        // What it is made of is no second thing, a job is no place, and two are left as they are.
+        assertEquals(listOf(listOf("Buy groceries at the store", "Milk", "Eggs")), yap("buy groceries at the store" to """[{"task":0,"title":"Buy groceries at the store"}]""", "milk eggs" to """[{"task":1,"add_subtasks":["Milk","Eggs"]}]""").told())
+        assertEquals(listOf(listOf("Plan the party", "Book a band")), yap("plan the party book a band" to """[{"task":0,"title":"Plan the party","add_subtasks":["Book a band"]}]""").told())
+        assertEquals(listOf(listOf("Go to the store", "Milk", "Eggs")), yap("go to the store for milk and eggs" to """[{"task":0,"title":"Go to the store","add_subtasks":["Milk","Eggs"]}]""").told())
+    }
+
+    @Test
+    fun whatStoodInTheTitleIsNotLost() {
+        val aspirin = "get aspirin at the pharmacy" to """[{"task":0,"title":"Get aspirin at the pharmacy"}]"""
+        fun after(now: String, json: String) = yap(aspirin, now to json).told()
+        assertEquals(listOf(listOf("Go to the pharmacy", "Aspirin", "Thermometer")), after("and a thermometer", """[{"task":1,"title":"Go to the pharmacy","add_subtasks":["Thermometer"]}]"""))
+        assertEquals(listOf(listOf("Go to the pharmacy", "Aspirin", "Thermometer")), after("and a thermometer", """[{"task":1,"title":"Go to the pharmacy","add_subtasks":["Aspirin","Thermometer"]}]"""))
+        assertEquals(listOf(listOf("Groceries", "Milk", "Eggs")), yap("get milk and eggs at the store" to """[{"task":0,"title":"Buy milk and eggs at the store"}]""", "call it groceries instead" to """[{"task":1,"title":"Groceries"}]""").told())
+        assertEquals(listOf(listOf("Go to the shop", "Return the drill", "Paint")), yap("return the drill at the shop" to """[{"task":0,"title":"Return the drill at the shop"}]""", "and get paint" to """[{"task":1,"title":"Go to the shop","add_subtasks":["Paint"]}]""").told())
+        // Taken back, it goes.
+        assertEquals(listOf(listOf("Go to the pharmacy")), after("forget the aspirin", """[{"task":1,"title":"Go to the pharmacy"}]"""))
+        assertEquals(listOf(listOf("Get bandages at the pharmacy")), after("no get bandages", """[{"task":1,"title":"Get bandages at the pharmacy"}]"""))
+        assertTrue(after("no a thermometer instead", """[{"task":1,"title":"Go to the pharmacy","add_subtasks":["Thermometer"]}]""").single().none { it == "Aspirin" })
+    }
+
+    @Test
+    fun aTimeBelongsToTheTaskNamedLast() {
+        val tailor = "go to the tailor at 5" to """[{"task":0,"title":"Go to the tailor","when":"at 5","time":"17:00"}]"""
+        val three = "at 3" to """[{"task":1,"when":"at 3","time":"15:00"}]"""
+        fun times(l: List<Said>) = l.map { it.source.optString("time") }
+        assertEquals(listOf("17:00", "15:00"), times(yap(tailor, "and call the bank" to """[{"task":0,"title":"Call the bank"}]""", three)))
+        assertEquals(listOf("17:00", ""), times(yap(tailor, "and call the bank" to """[{"task":0,"title":"Call the bank","when":"at 5","time":"17:00"}]""")))
+        val gas = yap("go to the store at 9" to """[{"task":0,"title":"Go to the store","when":"at 9","time":"09:00"}]""", "and buy gas" to """[{"task":1,"title":"Go to the store and buy gas"}]""", "at 11" to """[{"task":2,"when":"at 11","time":"11:00"}]""")
+        assertEquals(listOf(listOf("Go to the store"), listOf("Buy gas")), gas.told())
+        assertEquals(listOf("09:00", "11:00"), times(gas))
+        val kids = yap("go to the store at 9" to """[{"task":0,"title":"Go to the store","when":"at 9","time":"09:00"}]""", "and pick up the kids" to """[{"task":1,"add_subtasks":["Pick up the kids"]}]""", "at 3" to """[{"task":1,"when":"at 3","time":"15:00"}]""")
+        assertEquals(listOf(listOf("Go to the store"), listOf("Pick up the kids")), kids.told())
+        assertEquals(listOf("09:00", "15:00"), times(kids))
+        // Said again of the only one, it is a correction.
+        assertEquals(listOf("15:00"), times(yap(tailor, three)))
+    }
+
+    @Test
+    fun aDayNobodySaidIsNotTaken() {
+        fun days(l: List<Said>) = l.map { it.source.optString("date") }
+        val car = "tomorrow wash the car" to """[{"task":0,"title":"Wash the car","when":"tomorrow","date":"2026-12-24"}]"""
+        assertEquals(listOf("2026-12-24", "2026-12-24"), days(yap(car, "and see the dentist at 2" to """[{"task":0,"title":"See the dentist","when":"today at 2","date":"2026-12-23","time":"14:00"}]""")))
+        assertEquals(listOf("2026-12-23"), days(yap("see the dentist today" to """[{"task":0,"title":"See the dentist","when":"today","date":"2026-12-23"}]""")))
+        // A weekend goes on for the next task as a day does, and is the one ahead.
+        assertEquals(listOf("this weekend", "this weekend"), yap("this weekend stain the deck" to """[{"task":0,"title":"Stain the deck","when":"this weekend"}]""", "bake bread" to """[{"task":0,"title":"Bake bread"}]""").map { it.source.optString("when") })
+        assertEquals(listOf("2026-12-26"), days(yap("this weekend stain the deck" to """[{"task":0,"title":"Stain the deck","when":"this weekend","date":"2027-01-02"}]""")))
+        assertEquals(listOf("2026-12-26"), days(yap("on saturday stain the deck" to """[{"task":0,"title":"Stain the deck","when":"on saturday","date":"2026-01-03"}]""")))
+    }
+
+    @Test
+    fun aProjectWithoutANoteIsTakenByItsName() {
+        fun where(said: String, title: String, project: String) = Claude.apply(emptyList(), org.json.JSONArray("""[{"task":0,"title":"$title","project":"$project"}]"""), LocalDate.of(2026, 12, 23), listOf("Life", "Boat", "Work"), emptyList(), said, setOf("Life", "Boat", "Work"), said, true, setOf("Boat", "Work"))[0].source.optString("project")
+        assertEquals("Boat", where("wax the boat", "Wax the boat", "Life"))
+        assertEquals("Life", where("get to work on the fence", "Work on the fence", "Life"))
+        assertEquals("Life", where("wax the boat put that in life", "Wax the boat", "Life"))
+        assertEquals("Inbox", where("wax the boat put that in the inbox", "Wax the boat", "Inbox"))
+    }
+
+    @Test
+    fun aGuessedProjectMovesWithWhatIsSaidLater() {
+        val dana = "call dana" to """[{"task":0,"title":"Call Dana","project":"Home"}]"""
+        fun where(l: List<Said>) = l.map { it.source.optString("project") }
+        val list = yap(dana, choose = true)
+        assertEquals(0, Claude.guessed(list, "call dana"))
+        assertEquals(null, Claude.guessed(list, "call dana put that in home"))
+        val told = Claude.about(list, "call dana", "about the claim", 0)
+        assertTrue(!told.contains("Home") && told.contains("The project of task 1 is still open"))
+        assertEquals(listOf("Office"), where(yap(dana, "about the claim" to """[{"task":1,"title":"Call Dana about the claim","project":"Office"}]""", choose = true)))
+        assertEquals(listOf("Office"), where(yap(dana, "about the claim" to """[{"task":1,"project":"Office"}]""", choose = true)))
+        // Nothing more about the task: it stays where it is, unless told to move.
+        assertEquals(listOf("Home"), where(yap(dana, "tomorrow" to """[{"task":1,"when":"tomorrow","date":"2026-12-24","project":"Office"}]""", choose = true)))
+        assertEquals(listOf("Office"), where(yap(dana, "put it in office" to """[{"task":1,"project":"Office"}]""", choose = true)))
+    }
+
     @Test
     fun aProjectsNoteIsKeptForYapper() {
         fun list(json: String) = org.json.JSONArray(json)

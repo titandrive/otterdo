@@ -47,12 +47,12 @@ abstract class Assistant(protected val key: String) {
 
     /** The [list] with what the [words] make of it; [before] is what was said ahead of them and is in it already. With [choose] each new task gets a project, however unclear. [onAnswer] sees the changes as they were answered. */
     fun tasks(words: String, today: LocalDate, now: String, projects: List<Named>, labels: List<String>, list: List<Said> = emptyList(), before: String = "", choose: Boolean = false, onAnswer: (JSONArray) -> Unit = {}): List<Said> {
-        val answer = call("POST", path, ask(Claude.about(list, before, words), today, now, projects, labels, choose))
+        val must = Claude.chooses(choose, projects)
+        val answer = call("POST", path, ask(Claude.about(list, before, words, if (must) Claude.guessed(list, before) else null), today, now, projects, labels, choose))
         val changes = read(answer).also(onAnswer)
         // One without a note is taken too when there has to be one: better than none.
-        val must = Claude.chooses(choose, projects)
         val free = if (must) projects else projects.filter { it.note.isNotBlank() }
-        val made = Claude.apply(list, changes, today, projects.map { it.name }, labels, "$before $words", free.mapTo(HashSet()) { it.name })
+        val made = Claude.apply(list, changes, today, projects.map { it.name }, labels, "$before $words", free.mapTo(HashSet()) { it.name }, words, must, projects.filter { it.note.isBlank() }.mapTo(HashSet()) { it.name })
         if (!must || made.none { Claude.unplaced(it) }) return made
         // Now and then one is left out all the same: asked for once more, by itself. Without an answer the list is as good as it was.
         return try {
