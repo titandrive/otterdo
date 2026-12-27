@@ -33,9 +33,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -154,8 +151,8 @@ class SettingsActivity : ComponentActivity() {
         if (use(if (same) null else family)) repaint()
     }
 
-    /** Reads the server's themes, the account's own and its choice, and derives their colours as OpenTodo does. */
-    private fun readThemes() {
+    /** Reads the server's themes, the account's own and its choice, and derives their colours as OpenTodo does. [quiet]: without a word when that fails. */
+    private fun readThemes(quiet: Boolean = false) {
         val api = prefs.api()
         if (api == null) {
             themeNote.value = "Connect to your server first."
@@ -171,7 +168,9 @@ class SettingsActivity : ComponentActivity() {
                 android.util.Log.w("Otterdo", "themes: not read (${e.javaClass.simpleName}: ${e.message})")
                 runOnUiThread {
                     reading.value = false
-                    themeNote.value = "Could not read the themes: " + (e.message ?: e.javaClass.simpleName)
+                    // Not asked for, it is no news either: opening the list tries again and says so.
+                    if (quiet) themesRead = false
+                    else themeNote.value = "Could not read the themes: " + (e.message ?: e.javaClass.simpleName)
                 }
                 return@execute
             }
@@ -257,8 +256,8 @@ class SettingsActivity : ComponentActivity() {
         themeMode.value = prefs.themeMode
         themeFollow.value = prefs.themeFollow
         skins.value = ThemeStore.shipped(this) + ThemeStore.fetched(this)
-        // The theme chosen in OpenTodo is the one to show, and it has never been read.
-        if (savedInstanceState == null && Theme.supported && prefs.themeFollow && prefs.accountLight.isEmpty() && prefs.configured) readThemes()
+        // What was changed in OpenTodo since, the theme chosen or its colours, shows from here on.
+        if (savedInstanceState == null && Theme.supported && prefs.configured) readThemes(quiet = true)
         notify.value = prefs.notify && allowed()
         weekStart.intValue = prefs.weekStart
         weekend.intValue = prefs.weekend
@@ -417,14 +416,7 @@ class SettingsActivity : ComponentActivity() {
                         }
                     }
 
-                    SectionCard("Appearance", R.drawable.ic_palette, action = if (!Theme.supported) null else ({
-                        IconButton(onClick = { readThemes() }, enabled = !reading.value, modifier = Modifier.size(32.dp)) {
-                            Icon(
-                                painterResource(R.drawable.ic_refresh), "Refresh themes from OpenTodo",
-                                tint = if (reading.value) noteColor() else MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    })) {
+                    SectionCard("Appearance", R.drawable.ic_palette) {
                         ThemeRows(
                             themeLight.value, themeDark.value, themeFollow.value, themeMode.value, skins.value, picking.value, reading.value, themeNote.value,
                             // The list opens with the server's themes and the account's own in it, read then.
@@ -475,6 +467,8 @@ class SettingsActivity : ComponentActivity() {
                         PillSegmented(AllDone.OTTERS, otter, { it.replaceFirstChar(Char::uppercase) }) {
                             otter = it
                             prefs.otter = it
+                            // The preview above shows it too while the list is empty.
+                            version++
                             TodayWidget.redrawAll(this@SettingsActivity)
                         }
                         var emptyTap by remember { mutableStateOf(prefs.emptyTap) }
@@ -742,6 +736,7 @@ class SettingsActivity : ComponentActivity() {
     @Composable
     private fun Preview(opacity: Int, version: Int, fontSize: Int, onBounds: (Rect) -> Unit) {
         val lines = remember(version) { Lists.lines(this, shown, LocalDate.now()).take(4) }
+        val otter = remember(version) { TodayWidget.otterOver(this, shown) }
         val tall = lines.take(3).sumOf { if (it is Line.Task) 54 else 32 }
         Box(
             Modifier
@@ -753,8 +748,8 @@ class SettingsActivity : ComponentActivity() {
             AndroidView(
                 factory = { WidgetPreview(it, shown) },
                 update = { it.show(opacity, listOf(version, Fonts.version, fontSize)) },
-                // The header and up to three lines, or room for the line an empty widget shows.
-                modifier = Modifier.fillMaxWidth().height(if (lines.isEmpty()) 120.dp else 48.dp + tall.dp * maxOf(1f, fontSize / 100f)),
+                // The header and up to three lines, or room for what an empty widget shows.
+                modifier = Modifier.fillMaxWidth().height(if (lines.isEmpty() && !otter) 120.dp else 48.dp + (if (lines.isEmpty()) 190 else tall).dp * maxOf(1f, fontSize / 100f)),
             )
         }
     }

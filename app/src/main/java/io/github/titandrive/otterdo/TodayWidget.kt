@@ -99,6 +99,9 @@ class TodayWidget : AppWidgetProvider() {
             return height in 1 until 230
         }
 
+        /** Whether the widget [id], with nothing on its list, has the otter over its lines, which wants more room than a line that says so. */
+        fun otterOver(context: Context, id: Int): Boolean = Prefs(context).let { finished(context, it, it.view(id)) } && !low(context, id)
+
         /** How wide the widget [id] is, px. */
         fun width(context: Context, id: Int): Int {
             val m = context.resources.displayMetrics
