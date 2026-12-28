@@ -36,7 +36,7 @@ class PreviewActivity : Activity() {
             0, data.optJSONArray("tasks") ?: JSONArray(), data.optJSONArray("projects") ?: JSONArray(),
             data.optJSONArray("labels") ?: JSONArray(), data.optJSONArray("reminders") ?: JSONArray(),
         )
-        val spec = ViewSpec(data.str("list") ?: ViewSpec().kind)
+        val spec = ViewSpec(data.str("list") ?: ViewSpec().kind, parts = data.optBoolean("parts", false))
         val rows = Line.of(snapshot.rows(spec, today, now, ZoneId.systemDefault(), null), today)
 
         // What this phone makes of sp sizes (font scaling is not linear on Android 14 and later).

@@ -26,6 +26,11 @@
     <string name="menu_labels">Labels</string>
     <string name="menu_hide_habits">Hide habits</string>
     <string name="menu_show_habits">Show habits</string>
+    <string name="menu_parts">Group by time of day</string>
+    <string name="morning">Morning</string>
+    <string name="afternoon">Afternoon</string>
+    <string name="evening">Evening</string>
+    <string name="any_time">Any time</string>
     <string name="menu_all">All</string>
     <string name="not_set_up">Tap to connect to your OpenTodo server</string>
     <string name="inbox">Inbox</string>

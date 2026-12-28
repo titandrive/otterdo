@@ -43,6 +43,8 @@ data class Task(
     val habit: Boolean = false,
     /** How it repeats, as OpenTodo words it (`every 2 weeks`); null when it does not, or when that is not known yet. */
     val rule: String? = null,
+    /** The part of the day it was given, one of [DayPart], or null. */
+    val part: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("title", title).put("project_id", projectId ?: JSONObject.NULL).put("parent_id", parentId ?: JSONObject.NULL)
@@ -51,6 +53,7 @@ data class Task(
         .put("deadline", deadline ?: JSONObject.NULL).put("start", start ?: JSONObject.NULL).put("start_time", startTime ?: JSONObject.NULL)
         .put("labels", JSONArray(labels)).put("recurrence", if (recurring) rule ?: UNKNOWN else JSONObject.NULL)
         .put("assignee_id", assigneeId ?: JSONObject.NULL).put("position", position).put("inbox", inbox).put("habit", habit)
+        .put("evening", part == DayPart.EVENING).put("day_part", part?.takeIf { it != DayPart.EVENING } ?: JSONObject.NULL)
 
     companion object {
         /** Stands in the cache for a rule that was not kept. */
@@ -88,9 +91,29 @@ data class Task(
                 inbox = o.optBoolean("inbox", false),
                 habit = o.optBoolean("habit", false),
                 rule = o.str("recurrence")?.takeIf { it != UNKNOWN },
+                part = DayPart.of(o),
             )
         }
     }
+}
+
+/** The parts of a day, as OpenTodo has them (web/src/lib/dayParts.ts). */
+object DayPart {
+    const val MORNING = "morning"
+    const val AFTERNOON = "afternoon"
+    const val EVENING = "evening"
+    /** What today holds besides, for a list only: no task is given it. */
+    const val ANY = "any"
+    private val ORDER = listOf(MORNING, AFTERNOON, EVENING, ANY)
+
+    /** The part a task's fields give it: evening has a flag of its own, which wins. */
+    fun of(o: JSONObject): String? = if (o.optBoolean("evening", false)) EVENING else o.str("day_part")?.takeIf { it == MORNING || it == AFTERNOON }
+
+    /** The part of the time [time], `HH:MM`. */
+    fun at(time: String): String = if (time < "12:00") MORNING else if (time < "18:00") AFTERNOON else EVENING
+
+    /** What has a time to it comes first. */
+    fun rank(part: String): Int = ORDER.indexOf(part)
 }
 
 /** A project or label; [note] is what a project's note tells Yapper of what belongs in it ([Notes.forYapper]). */
@@ -108,9 +131,9 @@ data class Other(val id: String, val title: String, val projectId: String?)
 
 /**
  * What one widget lists: Today, Upcoming or the Inbox, narrowed to the ticked projects and labels.
- * Nothing ticked is no narrowing. With [hideHabits], habits are left out. [NO_PROJECT] among the projects stands for tasks without one.
+ * Nothing ticked is no narrowing. With [hideHabits], habits are left out. With [parts], Today is split into the parts of the day. [NO_PROJECT] among the projects stands for tasks without one.
  */
-data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptySet(), val labels: Set<String> = emptySet(), val hideHabits: Boolean = false) {
+data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptySet(), val labels: Set<String> = emptySet(), val hideHabits: Boolean = false, val parts: Boolean = false) {
     /** Narrowed to projects or labels, which the title says; hidden habits are not worth a word there. */
     val filtered: Boolean get() = (kind != INBOX && projects.isNotEmpty()) || labels.isNotEmpty()
 
@@ -121,7 +144,7 @@ data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptyS
     fun keeps(t: Task): Boolean =
         !(hideHabits && t.habit) && (kind == INBOX || projects.isEmpty() || (t.projectId ?: NO_PROJECT) in projects) && (labels.isEmpty() || t.labels.any { it in labels })
 
-    fun toJson(): JSONObject = JSONObject().put("kind", kind).put("projects", JSONArray(projects.toList())).put("labels", JSONArray(labels.toList())).put("hideHabits", hideHabits)
+    fun toJson(): JSONObject = JSONObject().put("kind", kind).put("projects", JSONArray(projects.toList())).put("labels", JSONArray(labels.toList())).put("hideHabits", hideHabits).put("parts", parts)
 
     companion object {
         const val TODAY = "today"
@@ -134,7 +157,7 @@ data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptyS
             return try {
                 val o = JSONObject(json)
                 fun set(key: String) = o.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNullTo(LinkedHashSet()) { a.optString(it).takeIf { s -> s.isNotEmpty() } } }.orEmpty()
-                ViewSpec(o.optString("kind").takeIf { it == UPCOMING || it == INBOX } ?: TODAY, set("projects"), set("labels"), o.optBoolean("hideHabits", false))
+                ViewSpec(o.optString("kind").takeIf { it == UPCOMING || it == INBOX } ?: TODAY, set("projects"), set("labels"), o.optBoolean("hideHabits", false), o.optBoolean("parts", false))
             } catch (e: Exception) {
                 ViewSpec()
             }
@@ -279,17 +302,21 @@ data class Row(
     val along: Boolean = false,
     /** Tracked as a habit: without a project it is named that, not Inbox, where it never is. */
     val habit: Boolean = false,
+    /** The [DayPart] it stands under, in a Today that is split into them. */
+    val part: String? = null,
 ) {
     companion object {
         const val OVERDUE = "overdue"
     }
 }
 
-/** What a widget's list is made of, from the top: each a [Row], a [Heading] or [Clear]. */
+/** What a widget's list is made of, from the top: each a [Row], a [Heading], a [Part] or [Clear]. */
 sealed interface Line {
     data class Task(val row: Row) : Line
     /** Over the rows of [group], a [Row.group]. */
     data class Heading(val group: String) : Line
+    /** Over the rows of today that are for [part], a [DayPart]. */
+    data class Part(val part: String) : Line
     /** Under today's heading, when nothing is left for today. */
     data object Clear : Line
 
@@ -304,10 +331,13 @@ sealed interface Line {
                 clear = false
             }
             var group: String? = null
+            var part: String? = null
             for (r in rows) {
                 if (r.group != Row.OVERDUE) sayClear()
                 if (r.group != null && r.group != group) out.add(Heading(r.group))
                 group = r.group
+                if (r.part != null && r.part != part) out.add(Part(r.part))
+                part = r.part
                 out.add(Task(r))
             }
             sayClear()
@@ -361,8 +391,28 @@ class Snapshot(
                 if (ahead <= 0) rows else rows.filter { it.group == Row.OVERDUE || it.group == null || it.group <= last }
             }
             ViewSpec.INBOX -> mine.filter { it.inbox }.sortedWith(compareBy({ it.position }, { it.id })).map { row(it, null, false) }.toList()
-            else -> today(mine, today, now, zone).let { rows -> grouped(rows, today).takeIf { all -> all.any { it.group == Row.OVERDUE } } ?: rows }
+            else -> today(mine, today, now, zone).let { rows -> grouped(rows, today).takeIf { all -> all.any { it.group == Row.OVERDUE } } ?: rows }.let { if (spec.parts) parted(it) else it }
         })
+    }
+
+    /**
+     * Today's [rows] by the part of the day: the task's own, else that of its time. A sub-task with
+     * neither goes with its parent, and what is overdue has none. What is for no part comes last, as
+     * [DayPart.ANY]; when that is everything, there is nothing to split. In a part the order stays as it was.
+     */
+    private fun parted(rows: List<Row>): List<Row> {
+        val by = rows.associateBy { it.id }
+        val own = tasks.associateBy { it.id }
+        fun part(r: Row, depth: Int = 0): String? {
+            if (r.group == Row.OVERDUE) return null
+            val t = own[r.id]
+            return t?.part ?: r.time?.let { DayPart.at(it) }
+                // Not for ever with tasks that are each other's parent.
+                ?: t?.parentId?.let { by[it] }?.takeIf { depth < 20 }?.let { part(it, depth + 1) }
+        }
+        val (late, due) = rows.partition { it.group == Row.OVERDUE }
+        val placed = due.map { it.copy(part = part(it) ?: DayPart.ANY) }
+        return if (placed.all { it.part == DayPart.ANY }) rows else late + placed.sortedBy { DayPart.rank(it.part!!) }
     }
 
     /**
@@ -371,21 +421,21 @@ class Snapshot(
      */
     private fun nested(steps: List<Task>, listed: List<Row>): List<Row> {
         val rows = ArrayList(listed)
-        val groups = listed.associateTo(HashMap()) { it.id to it.group }
+        val groups = listed.associateTo(HashMap()) { it.id to (it.group to it.part) }
         // Again while some were added: a step may have steps.
         var left = steps.filter { it.id !in groups }
         while (true) {
             val (now, later) = left.partition { it.parentId in groups }
             if (now.isEmpty()) break
             for (t in now) {
-                rows.add(row(t, null, false).copy(group = groups[t.parentId], along = true))
-                groups[t.id] = groups[t.parentId]
+                rows.add(row(t, null, false).copy(group = groups.getValue(t.parentId!!).first, part = groups.getValue(t.parentId).second, along = true))
+                groups[t.id] = groups.getValue(t.parentId)
             }
             left = later
         }
         val parents = tasks.associate { it.id to it.parentId }
         val at = rows.associateBy { it.id }
-        fun above(r: Row): Row? = parents[r.id]?.let { at[it] }?.takeIf { it.group == r.group && it.id != r.id }
+        fun above(r: Row): Row? = parents[r.id]?.let { at[it] }?.takeIf { it.group == r.group && it.part == r.part && it.id != r.id }
         val under = rows.filter { above(it) != null }.groupBy { above(it)!!.id }
         if (under.isEmpty()) return rows
         val out = LinkedHashMap<String, Row>()

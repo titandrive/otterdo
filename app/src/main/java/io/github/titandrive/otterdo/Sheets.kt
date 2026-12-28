@@ -348,6 +348,10 @@ class MenuActivity : SheetActivity() {
             set(spec.copy(hideHabits = !spec.hideHabits)); render()
         }
 
+        if (spec.kind == ViewSpec.TODAY) row(R.drawable.ic_sun, R.color.subtext1, getString(R.string.menu_parts), ticked = spec.parts) {
+            set(spec.copy(parts = !spec.parts)); render()
+        }
+
         rule()
         row(0, 0, getString(R.string.menu_open, Lists.name(this, spec.kind))) { OpenTodo.open(this, spec.path); finish() }
         if (!Prefs(this).live) row(0, 0, getString(R.string.menu_refresh)) { TodayWidget.refresh(this); finish() }

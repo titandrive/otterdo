@@ -291,10 +291,42 @@ class ModelTest {
     }
 
     @Test
+    fun todayIsSplitByTimeOfDay() {
+        val now = "due" to due("2026-12-20")
+        val s = snapshot(
+            task("evening-flag", now, "evening" to true),
+            task("at-nine", "due" to due("2026-12-20", "09:00")),
+            task("at-noon", "due" to due("2026-12-20", "12:00")),
+            task("at-six", "due" to due("2026-12-20", "18:00")),
+            task("no-part", now),
+            task("part-over-time", "due" to due("2026-12-20", "20:00"), "day_part" to "morning"),
+            task("late", "due" to due("2026-12-19", "08:00"), "day_part" to "morning"),
+            task("sub-dated", now, "parent_id" to "at-noon"),
+            task("sub-step", "parent_id" to "at-noon"),
+            task("sub-later", "due" to due("2026-12-20", "19:00"), "parent_id" to "at-noon"),
+        )
+        fun lines(s: Snapshot, spec: ViewSpec, hidden: Set<String> = emptySet()) = Line.of(s.rows(spec, today, noon, zone, null, hidden), today)
+            .map { l -> when (l) { is Line.Task -> "-".repeat(l.row.depth + 1) + l.row.id; is Line.Heading -> l.group; is Line.Part -> l.part; Line.Clear -> "clear" } }
+        val split = listOf(
+            "morning", "-at-nine", "-part-over-time", "afternoon", "-at-noon", "--sub-dated", "--sub-step",
+            "evening", "-at-six", "-sub-later", "-evening-flag", "any", "-no-part",
+        )
+        assertEquals(listOf("overdue", "-late", "2026-12-20") + split, lines(s, ViewSpec(parts = true)))
+        // Without anything overdue there is no heading for the day, only the parts.
+        assertEquals(split, lines(s, ViewSpec(parts = true), setOf("late")))
+        // Nothing with a time: one list, as it was.
+        assertEquals(listOf("-a", "-b"), lines(snapshot(task("a", now), task("b", now)), ViewSpec(parts = true)))
+        // Kept in the cache, and off unless asked for, in Today alone.
+        assertEquals(split, lines(Snapshot.parse(s.toJson().toString())!!, ViewSpec(parts = true), setOf("late")))
+        for (spec in listOf(ViewSpec(), ViewSpec(ViewSpec.UPCOMING, parts = true))) assertTrue(lines(s, spec).none { it == "morning" || it == "evening" })
+        assertEquals(ViewSpec(parts = true), ViewSpec.parse(ViewSpec(parts = true).toJson().toString()))
+    }
+
+    @Test
     fun listsSayWhenTodayIsClear() {
         fun lines(kind: String, vararg due: String) = snapshot(*due.map { task(it, "due" to due(it)) }.toTypedArray())
             .let { Line.of(it.rows(ViewSpec(kind), today, noon, zone, null), today) }
-            .map { l -> when (l) { is Line.Task -> "- " + l.row.id; is Line.Heading -> l.group; Line.Clear -> "clear" } }
+            .map { l -> when (l) { is Line.Task -> "- " + l.row.id; is Line.Heading -> l.group; is Line.Part -> l.part; Line.Clear -> "clear" } }
         assertEquals(listOf("2026-12-20", "clear", "2026-12-21", "- 2026-12-21"), lines(ViewSpec.UPCOMING, "2026-12-21"))
         assertEquals(listOf("overdue", "- 2026-12-19", "2026-12-20", "clear", "2026-12-21", "- 2026-12-21"), lines(ViewSpec.UPCOMING, "2026-12-19", "2026-12-21"))
         assertEquals(listOf("overdue", "- 2026-12-19", "2026-12-20", "clear"), lines(ViewSpec.UPCOMING, "2026-12-19"))

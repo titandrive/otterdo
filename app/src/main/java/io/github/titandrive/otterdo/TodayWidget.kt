@@ -268,10 +268,11 @@ class RowsFactory(private val context: Context, private val widget: Int) : Remot
         // Apart from every task's, which is an Int.
         is Line.Heading -> (1L shl 32) + l.group.hashCode()
         Line.Clear -> 1L shl 33
+        is Line.Part -> (1L shl 34) + l.part.hashCode()
         else -> position.toLong()
     }
     override fun hasStableIds(): Boolean = true
-    override fun getViewTypeCount(): Int = 6
+    override fun getViewTypeCount(): Int = 8
     override fun getLoadingView(): RemoteViews = RemoteViews(context.packageName, R.layout.widget_loading)
 
     override fun getViewAt(position: Int): RemoteViews =
@@ -283,7 +284,25 @@ object RowViews {
     fun line(context: Context, line: Line, today: LocalDate, width: Int, first: Boolean): RemoteViews = when (line) {
         is Line.Task -> build(context, line.row, today, width)
         is Line.Heading -> heading(context, line, today, width, first)
+        is Line.Part -> part(context, line.part, width, first)
         Line.Clear -> clear(context, width)
+    }
+
+    /** A part of today: its sign where a task has its ring, and its name, lighter than a day's heading. */
+    private fun part(context: Context, part: String, width: Int, first: Boolean): RemoteViews {
+        val pen = Pen(context)
+        val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_part_drawn else R.layout.widget_part)
+        val (icon, name) = when (part) {
+            DayPart.MORNING -> R.drawable.ic_sunrise to R.string.morning
+            DayPart.AFTERNOON -> R.drawable.ic_sun to R.string.afternoon
+            DayPart.EVENING -> R.drawable.ic_moon to R.string.evening
+            else -> R.drawable.ic_cal to R.string.any_time
+        }
+        v.setViewPadding(R.id.part, 0, if (first) 0 else pen.px(6f), pen.px(13.2f), pen.px(1f))
+        v.setImageViewResource(R.id.part_icon, icon)
+        v.tint(context, R.id.part_icon, R.color.muted)
+        pen.write(v, R.id.part_text, context.getString(name), R.color.subtext0, 12.45f, width - pen.px(48f + 13.2f))
+        return v
     }
 
     /** What stands under today when nothing is left for it. */

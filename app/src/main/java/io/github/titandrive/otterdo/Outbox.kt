@@ -72,6 +72,7 @@ class Add(
             position = at.toDouble(),
             inbox = parent == null && project == null && due == null && start == null && f.str("sector") == null,
             rule = f.str("recurrence"),
+            part = DayPart.of(f),
         )
     }
 
