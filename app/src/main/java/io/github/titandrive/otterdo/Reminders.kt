@@ -203,7 +203,7 @@ object Reminders {
         val day = due?.let { runCatching { LocalDate.parse(it.date) }.getOrNull() }
         val time = due?.time?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
         val where = if (task == null) null else task.projectId?.let { snapshot.projects[it]?.name } ?: app.getString(R.string.inbox)
-        // At the due time itself the words are Todoist's; a reminder ahead of it says when the task is due.
+        // At the due time itself it says so; a reminder ahead of it says when the task is due.
         val dueAt = if (day != null && time != null) java.time.LocalDateTime.of(day, time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() else null
         val text = when {
             day == null -> null
@@ -212,15 +212,14 @@ object Reminders {
         }
         // Looked up, so a snoozed one has it too, as it is now.
         val notes = snapshot.alarms.firstOrNull { it.id == a.id }?.notes ?: a.notes
-        // The description stands where the due date would; one still ahead goes up beside the project.
-        val ahead = text?.takeIf { notes.isNotEmpty() && it != app.getString(R.string.notif_due_now) }
+        // With a description, that it is due now goes without saying: the room is for the words.
+        val (closed, opened) = Notes.under(text?.takeIf { notes.isEmpty() || it != app.getString(R.string.notif_due_now) }, where, notes)
         return Notification.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.ic_otter_face)
             .setColor(app.getColor(R.color.mauve))
             .setContentTitle(a.title)
-            .setContentText(if (notes.isEmpty()) text else Notes.firstLine(notes))
-            .setStyle(if (notes.isEmpty()) null else Notification.BigTextStyle().bigText(notes))
-            .setSubText(listOfNotNull(where, ahead).joinToString(" · ").ifEmpty { null })
+            .setContentText(closed)
+            .setStyle(opened?.let { Notification.BigTextStyle().bigText(it) })
             .setWhen(a.fireAt)
             .setShowWhen(true)
             .setCategory(Notification.CATEGORY_REMINDER)

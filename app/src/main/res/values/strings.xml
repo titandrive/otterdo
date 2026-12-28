@@ -75,7 +75,7 @@
     <string name="notif_snooze_for">Snooze for</string>
     <string name="notif_moved">Moved to %1$s</string>
     <string name="time_passed">That time has passed.</string>
-    <string name="notif_due_now">Your task is due now</string>
+    <string name="notif_due_now">Due now</string>
     <string name="date_title">Date</string>
     <string name="date_hint">Type a date</string>
     <string name="task_kept">Saved on the phone. It will be added when the server can be reached.</string>

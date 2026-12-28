@@ -217,6 +217,16 @@ object Notes {
 
     /** What a closed notification has room for. */
     fun firstLine(plain: String): String = plain.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+
+    /**
+     * What a reminder says under the task's title, closed and opened: when it is due and its project
+     * [where], and the description [plain]. None of it beside the title, which would be cut short for it.
+     */
+    fun under(due: String?, where: String?, plain: String): Pair<String?, String?> {
+        val facts = listOfNotNull(due, where).joinToString(" · ").ifEmpty { null }
+        if (plain.isBlank()) return facts to null
+        return listOfNotNull(facts, firstLine(plain)).joinToString(" · ") to listOfNotNull(facts, plain).joinToString("\n")
+    }
 }
 
 /**

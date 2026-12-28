@@ -579,6 +579,10 @@ class ModelTest {
         )
         assertEquals("Plan", Notes.firstLine("Plan\n\nmore"))
         assertEquals("", Notes.firstLine(""))
+        assertEquals("Due now · Home" to null, Notes.under("Due now", "Home", ""))
+        assertEquals("Home · Plan" to "Home\nPlan\n\nmore", Notes.under(null, "Home", "Plan\n\nmore"))
+        assertEquals("Tomorrow · Home · Plan" to "Tomorrow · Home\nPlan", Notes.under("Tomorrow", "Home", "Plan"))
+        assertEquals(null to null, Notes.under(null, null, ""))
     }
 
     @Test
