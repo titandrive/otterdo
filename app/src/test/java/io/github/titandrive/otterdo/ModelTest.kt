@@ -993,6 +993,19 @@ class ModelTest {
     }
 
     @Test
+    fun aProjectCanBeSaidWithAHash() {
+        fun put(said: String, before: String = "") = Claude.hashed(said, listOf("Home", "Home Lab", "Work"), before)
+        for (s in listOf("hash", "hashtag", "hash tag", "Hash", "#")) assertEquals("buy milk put it in the project Work", put("buy milk $s work"))
+        assertEquals("buy milk put it in the project Work", put("buy milk #work"))
+        assertEquals("fix it put it in the project Home Lab and call Bob", put("fix it hash homelab and call Bob"))
+        assertEquals("fix it put it in the project Home Lab", put("fix it hashtag home lab"))
+        // The name came later than the sign.
+        assertEquals("put it in the project Work", put("work", "buy milk hash"))
+        for (s in listOf("make corned beef hash", "buy hash browns", "hash workshop", "work on the hash")) assertEquals(s, put(s))
+        assertEquals("call Bob", put("call Bob", "buy corned beef hash"))
+    }
+
+    @Test
     fun aProjectWithoutANoteIsTakenByItsName() {
         fun where(said: String, title: String, project: String) = Claude.apply(emptyList(), org.json.JSONArray("""[{"task":0,"title":"$title","project":"$project"}]"""), LocalDate.of(2026, 12, 23), listOf("Life", "Boat", "Work"), emptyList(), said, setOf("Life", "Boat", "Work"), said, true, setOf("Boat", "Work"))[0].source.optString("project")
         assertEquals("Boat", where("wax the boat", "Wax the boat", "Life"))

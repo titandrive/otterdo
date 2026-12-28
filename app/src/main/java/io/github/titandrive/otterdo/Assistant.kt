@@ -46,8 +46,11 @@ abstract class Assistant(protected val key: String) {
     protected abstract fun read(answer: JSONObject): JSONArray
     protected abstract fun wrong(status: Int, error: JSONObject?): AssistantException
 
-    /** The [list] with what the [words] make of it; [before] is what was said ahead of them and is in it already. With [choose] each new task gets a project, however unclear. What is [there] already needs none. [onAnswer] sees the changes as they were answered. */
-    fun tasks(words: String, today: LocalDate, now: String, projects: List<Named>, labels: List<String>, list: List<Said> = emptyList(), before: String = "", choose: Boolean = false, there: (String) -> Boolean = { false }, onAnswer: (JSONArray) -> Unit = {}): List<Said> {
+    /** The [list] with what the words [said] make of it; [earlier] is what was said ahead of them and is in it already. With [choose] each new task gets a project, however unclear. What is [there] already needs none. [onAnswer] sees the changes as they were answered. */
+    fun tasks(said: String, today: LocalDate, now: String, projects: List<Named>, labels: List<String>, list: List<Said> = emptyList(), earlier: String = "", choose: Boolean = false, there: (String) -> Boolean = { false }, onAnswer: (JSONArray) -> Unit = {}): List<Said> {
+        val names = projects.map { it.name }
+        val words = Claude.hashed(said, names, earlier)
+        val before = Claude.hashed(earlier, names)
         val must = Claude.chooses(choose, projects)
         val answer = call("POST", path, ask(Claude.about(list, before, words, if (must) Claude.guessed(list, before) else null), today, now, projects, labels, choose))
         val changes = read(answer).also(onAnswer)

@@ -213,6 +213,23 @@ With nothing to change: {"changes":[]}"""
             return out.append("\nSaid now:\n").append(words.replace(TRAILING, "")).toString()
         }
 
+        private const val HASH = "(?:#|\\bhash(?:[ -]?tag)?\\b)"
+        private val HASH_LAST = Regex("$HASH\\s*$", RegexOption.IGNORE_CASE)
+
+        /**
+         * [words] with "hash work" or "hashtag work", which the assistants take now one way and now the other, in
+         * words they do not mistake; only ahead of one of the [projects]. The sign may be the last of what was said [before].
+         */
+        fun hashed(words: String, projects: List<String>, before: String = ""): String {
+            var out = if (HASH_LAST.containsMatchIn(before)) "hashtag $words" else words
+            for (p in projects.sortedByDescending { it.length }) {
+                // "home lab" and "homelab" are the same.
+                val name = spoken(p).joinToString("[\\s-]*") { Regex.escape(it) }.ifEmpty { null } ?: continue
+                out = Regex("$HASH\\s*$name(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE).replace(out) { "put it in the project $p" }
+            }
+            return if (out == "hashtag $words") words else out
+        }
+
         /** Whether no task is to be left without a project: not without a single note, as there is nothing to choose by. */
         fun chooses(choose: Boolean, projects: List<Named>) = choose && projects.any { it.note.isNotBlank() }
 
