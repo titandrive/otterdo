@@ -1334,4 +1334,94 @@ class ModelTest {
         assertEquals(listOf("Go for a run #Car", "Plant bulbs #Garden", "Call Sue"), placed.map { it.line })
         assertEquals(list.map { it.line }, Claude.place(list, JSONArray("""[{"task":1,"project":"Nowhere"}]"""), day, listOf("Garden", "Car"), emptyList()).map { it.line })
     }
+
+    private fun target(title: String, vararg items: String) = Into.Target(title, title, null, items.toList())
+
+    @Test
+    fun theListThatWasMeantIsFound() {
+        fun found(name: String, vararg t: Into.Target) = Into.find(name, t.toList()).let { f -> f.all.map { it.title } to f.clear }
+        assertEquals(listOf("Shopping list") to true, found("shopping list", target("Shopping list"), target("Call Bob")))
+        assertEquals(listOf("Shopping list") to true, found("the shopping list", target("Shopping list", "Milk"), target("Shopping for shoes and a coat")).let { it.first.take(1) to it.second })
+        assertEquals(listOf("Beach packing list") to true, found("packing list", target("Beach packing list")))
+        // Two that fit alike: asked, the one with things on it first.
+        assertEquals(listOf("Camping packing list", "Beach packing list") to false, found("packing list", target("Beach packing list"), target("Camping packing list", "Tent")))
+        assertEquals(listOf("Camping packing list") to true, found("camping one", target("Beach packing list"), target("Camping packing list", "Tent")))
+        // The very name wins over a longer one.
+        assertTrue(found("packing list", target("Beach packing list"), target("Packing list")).let { it.first[0] == "Packing list" && it.second })
+        // Another word for it, or one misheard: asked.
+        assertEquals(listOf("Shopping list") to false, found("groceries", target("Shopping list")))
+        assertEquals(listOf("Costco run") to false, found("cosco run", target("Costco run")))
+        assertEquals(listOf("Buy shoes for the party") to false, found("party", target("Buy shoes for the party")))
+        assertEquals(emptyList<String>() to true, found("shopping list", target("Call Bob"), target("Packing list")))
+        assertEquals(emptyList<String>() to true, found("my list", target("Packing list")))
+        assertEquals(listOf("list") to true, found("my list", target("list")))
+        val two = listOf(target("Beach packing list"), target("Camping packing list"))
+        assertEquals("Camping packing list", Into.find("packing list", two, listOf("Camping packing list")).all[0].title)
+        assertTrue(Into.has(listOf("Paper towels"), "the paper towel"))
+        assertFalse(Into.has(listOf("Paper towels"), "Towels"))
+    }
+
+    @Test
+    fun anyOpenTaskCanBeAddedTo() {
+        val projects = JSONArray("""[{"id":"p","name":"Home"},{"id":"old","name":"Old","archived_at":1}]""")
+        val s = snapshot(
+            task("plain", "project_id" to "p"), task("done", "project_id" to "p", "completed_at" to 5), task("parent", "project_id" to "p"),
+            task("child", "parent_id" to "parent", "project_id" to "p"), task("ticked", "project_id" to "p"), task("habit", "habit" to true, "due" to due("2026-12-20")),
+            projects = projects,
+        )
+        assertFalse(s.tasks.any { it.id == "plain" })
+        for (x in listOf(s, Snapshot.parse(s.toJson().toString())!!)) {
+            val t = Into.targets(x, emptyList(), setOf("ticked"))
+            assertEquals(setOf("plain", "parent"), t.map { it.id }.toSet())
+            assertEquals(listOf("child"), t.first { it.id == "parent" }.items)
+        }
+        assertFalse(Into.targets(s.without("plain"), emptyList(), emptySet()).any { it.id == "plain" })
+    }
+
+    @Test
+    fun thingsForANamedListStayTogether() {
+        fun next(list: List<Said>, said: String, changes: String) = Claude.apply(list, JSONArray(changes), LocalDate.of(2026, 12, 23), listOf("Home"), emptyList(), said, emptySet(), said)
+        val a = next(emptyList(), "add glue to the craft list", """[{"task":0,"title":"Glue","add_to":"the craft list"}]""")
+        assertEquals("Craft list", a.single().title)
+        assertEquals(listOf("Glue"), a.single().subs)
+        assertEquals("craft list", a.single().source.optString(Into.KEY))
+        // Named again, as if for a new task.
+        val b = next(a, "and add tape to the craft list", """[{"task":0,"add_to":"craft list","add_subtasks":["Tape"]}]""")
+        assertEquals(listOf("Glue", "Tape"), b.single().subs)
+        // What was picked holds until another list is named, and is not told.
+        val picked = listOf(Claude.said(JSONObject(b[0].source.toString()).put(Into.PICKED, "x"), LocalDate.of(2026, 12, 23), emptyList(), emptyList())!!)
+        assertFalse(Claude.about(picked, "", "x").contains(Into.PICKED + "\""))
+        assertEquals("x", next(picked, "and string", """[{"task":1,"add_subtasks":["String"]}]""").single().source.optString(Into.PICKED))
+        val c = next(picked, "the winter craft one", """[{"task":1,"add_to":"winter craft list"}]""").single()
+        assertEquals("Winter craft list", c.title)
+        assertEquals("", c.source.optString(Into.PICKED))
+        assertEquals(listOf("Glue", "Tape"), c.subs)
+        // The fuller name alone, as if for a new task.
+        assertEquals("Winter craft list", next(a, "the winter one", """[{"task":0,"add_to":"winter craft list"}]""").single().title)
+        assertEquals(listOf("Winter craft list"), next(a, "the winter one", """[{"task":0,"add_to":"winter craft list","add_subtasks":["Glue"]}]""").map { it.title })
+        // Said for both.
+        assertEquals(2, next(a, "and glue to the winter craft list", """[{"task":0,"add_to":"winter craft list","add_subtasks":["Glue"]}]""").size)
+        // By the number it is shown under: with the task's own number, without one, or in one breath with the list.
+        val shown = listOf(Claude.said(JSONObject(a[0].source.toString()).put(Into.OPTIONS, 3), LocalDate.of(2026, 12, 23), emptyList(), emptyList())!!)
+        assertTrue(Claude.about(shown, "", "x").contains("\"options\":3"))
+        for (c2 in listOf("""{"task":1,"pick":2}""", """{"task":0,"pick":2}""", """{"task":1,"pick":2,"title":"Two","time":"14:00"}""")) next(shown, "number two", "[$c2]").single().let {
+            assertEquals(2, it.source.optInt(Into.PICK))
+            assertEquals("Craft list", it.line)
+            assertEquals(listOf("Glue"), it.subs)
+        }
+        assertEquals(1, next(emptyList(), "add glue to the craft list number one", """[{"task":0,"add_to":"craft list","add_subtasks":["Glue"],"pick":1}]""").single().source.optInt(Into.PICK))
+        assertEquals("Call Bob", next(listOf(Said("Call Bob", "Call Bob", "")), "two", """[{"task":0,"pick":2}]""").single().title)
+        // Passed over by the assistant.
+        assertEquals(3, next(shown, "the last one", "[]").single().source.optInt(Into.PICK))
+        for ((said, n) in listOf("number two" to 2, "uh option 3 and a hat" to 3, "The second one." to 2, "number two pencils" to null, "the red one" to null, "number nine" to null)) assertEquals(said, n, Into.number(said, 3))
+        assertNull(Into.number("the second one", 0))
+        // No list in particular.
+        val e = """[{"task":0,"add_to":"my list","add_subtasks":["Milk","eggs"]}]"""
+        assertEquals(listOf("Milk", "Eggs"), next(emptyList(), "add milk and eggs to my list", e).map { it.title })
+        assertEquals("List", Claude.apply(emptyList(), JSONArray(e), LocalDate.of(2026, 12, 23), emptyList(), emptyList(), there = { true }).single().title)
+        // A project is where it goes, not a list.
+        val d = next(emptyList(), "add buy paint to home", """[{"task":0,"add_to":"home","add_subtasks":["Buy paint"]}]""").single()
+        assertEquals("Buy paint #Home", d.line)
+        assertEquals("", d.source.optString(Into.KEY))
+    }
 }

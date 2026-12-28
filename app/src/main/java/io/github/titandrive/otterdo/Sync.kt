@@ -185,6 +185,14 @@ object Sync {
                     add.plain().send(api, adopt)
                 } catch (again: ApiException) {
                     if (stops(again)) throw again
+                    // The task it was to go under was deleted meanwhile: better by itself than not at all.
+                    if (add.parent != null) try {
+                        add.alone().send(api, adopt)
+                        Store.removeAdd(context, add.key)
+                        continue
+                    } catch (last: ApiException) {
+                        if (stops(last)) throw last
+                    }
                     refused = "The server refused a task saved offline (${again.message ?: "HTTP ${again.status}"}): ${add.line.take(60)}"
                 }
             }

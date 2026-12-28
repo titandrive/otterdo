@@ -57,6 +57,11 @@ class YapperActivity : SheetActivity() {
         val line = QuickLine(this@YapperActivity)
         var parsed: Parsed? = null
         lateinit var view: View
+        /** The task on the server its sub-tasks go to, when it stands for one; and whether that is still to be asked. */
+        var into: Into.Target? = null
+        var asks = false
+        /** The choices as they are numbered, null for a new list; none while they are not shown. */
+        var options: List<Into.Target?> = emptyList()
         /** Its sub-tasks: plain titles, not read as quick-add lines. */
         val subs = ArrayList<EditText>()
         /** The line's text that [said] stands for: another one was typed. */
@@ -139,6 +144,9 @@ class YapperActivity : SheetActivity() {
     private var mic: View? = null
     /** The tasks as [forming] shows them, one for one. */
     private val entries = ArrayList<Entry>()
+    /** The open tasks that can be added to, as they were when the pane opened. */
+    private var targets: List<Into.Target> = emptyList()
+    private var recent: List<String> = emptyList()
     private var parser: LocalParser? = null
     private lateinit var setting: JSONObject
     private var projects: Map<String, Named> = emptyMap()
@@ -188,6 +196,8 @@ class YapperActivity : SheetActivity() {
             projects = s.projects.filterValues { !it.archived }
             labels = s.labels.values.sortedBy { it.name.lowercase() }
         }
+        targets = targets()
+        recent = Prefs(this).yapperInto
         setting = LocalParser.setting(this, projects.values, labels)
         parser = try { LocalParser(this) } catch (e: Exception) {
             Log.w("Otterdo", "yapper: no web view for the parser; the server reads the lines", e)
@@ -367,7 +377,10 @@ class YapperActivity : SheetActivity() {
     /** The button says the one project all tasks go to, or that they go to several. */
     private fun showPlace() {
         val v = placed?.takeIf { it.parent === foot } ?: return
-        val to = entries.map { goes(it) }.distinct().ifEmpty { listOf(home) }
+        // What goes under a task that is there already goes where that one is.
+        val new = entries.filter { it.into == null }
+        v.visibility = if (new.isEmpty() && entries.isNotEmpty()) View.GONE else View.VISIBLE
+        val to = new.map { goes(it) }.distinct().ifEmpty { listOf(home) }
         // A finger may be on it: only drawn anew when it changes.
         if (to.toSet() == shown) return
         shown = to.toSet()
@@ -391,7 +404,7 @@ class YapperActivity : SheetActivity() {
      * making way as in quick add; when they go to several, only those without one of their own do.
      */
     private fun put(to: String?) {
-        val all = entries.map { goes(it) }.distinct().size == 1
+        val all = entries.filter { it.into == null }.map { goes(it) }.distinct().size == 1
         note("place chosen", "from" to entries.map { e -> goes(e)?.let { projects[it]?.name } ?: "Inbox" }, "to" to (projects[to]?.name ?: "Inbox"), "list" to plain(entries.map { it.said }))
         home = to
         picked = true
@@ -416,7 +429,7 @@ class YapperActivity : SheetActivity() {
         unfocus()
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, px(6f), 0, px(6f)) }
         // None is ticked while the tasks go to several.
-        val now = entries.map { goes(it) }.distinct().let { if (it.size > 1) "" else if (it.isEmpty()) home else it[0] }
+        val now = entries.filter { it.into == null }.map { goes(it) }.distinct().let { if (it.size > 1) "" else if (it.isEmpty()) home else it[0] }
         fun item(to: Named?) {
             val v = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -617,7 +630,7 @@ class YapperActivity : SheetActivity() {
         var changes: JSONArray? = null
         val choose = chooses()
         liveIo.execute {
-            val answer = runCatching { if (more.isBlank()) list else assistant.tasks(more, today, now, boxes, tags, list, before, choose) { changes = it } }
+            val answer = runCatching { if (more.isBlank()) list else assistant.tasks(more, today, now, boxes, tags, list, before, choose, there = ::there) { changes = it } }
             val tasks = answer.getOrNull()
             val wrong = answer.exceptionOrNull()
             runOnUiThread {
@@ -665,7 +678,7 @@ class YapperActivity : SheetActivity() {
         }
     }
 
-    private fun alike(a: Said, b: Said) = a.line == b.line && a.notes == b.notes && a.subs == b.subs
+    private fun alike(a: Said, b: Said) = a.line == b.line && a.notes == b.notes && a.subs == b.subs && a.source.optString(Into.KEY) == b.source.optString(Into.KEY) && a.source.optString(Into.PICKED) == b.source.optString(Into.PICKED) && a.source.optBoolean(Into.OPEN) == b.source.optBoolean(Into.OPEN)
 
     /**
      * Shows [tasks]. One that is as it was keeps its row, and with it the caret and what was typed; the
@@ -954,6 +967,7 @@ class YapperActivity : SheetActivity() {
             setPadding(px(12f), px(10f), 0, px(10f))
         }
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        find(e)
         e.line.apply {
             background = null
             typeface = mono
@@ -978,7 +992,9 @@ class YapperActivity : SheetActivity() {
             })
             edits(this)
         }
-        column.addView(e.line, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        if (e.into == null) column.addView(e.line, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        else column.addView(text(e.into!!.title, R.color.text, 15f, 3).apply { setPadding(px(4f), px(4f), px(4f), px(4f)) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        if (e.said.source.str(Into.KEY) != null) whereTo(e, column)
         if (e.said.notes.isNotEmpty()) column.addView(text(e.said.notes, R.color.muted, 13f, 4), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             marginStart = px(4f)
             topMargin = px(4f)
@@ -1019,8 +1035,11 @@ class YapperActivity : SheetActivity() {
             edits(this)
         }
         e.subs.add(field)
-        row.addView(text("\u2022", R.color.mauve, 14f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(8f) })
+        val there = e.into?.let { Into.has(it.items, title) } == true
+        if (there) field.setTextColor(getColor(R.color.muted))
+        row.addView(text(if (e.into == null) "\u2022" else if (there) "\u2713" else "+", if (there) R.color.muted else R.color.mauve, 14f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(8f) })
         row.addView(field, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(4f) })
+        if (there) row.addView(text("on it already", R.color.muted, 12f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         row.addView(glyph(R.drawable.ic_x, R.color.muted, 11f).apply {
             contentDescription = "Remove"
             setOnClickListener {
@@ -1028,7 +1047,10 @@ class YapperActivity : SheetActivity() {
                     if (field.hasFocus()) unfocus()
                     e.subs.remove(field)
                     column.removeView(row)
+                    // With nothing left to add to it, there is no need to name it.
+                    if (e.into != null && e.subs.isEmpty()) drop(e)
                     touched(false)
+                    settled()
                 }
             }
         }, LinearLayout.LayoutParams(px(36f), px(36f)))
@@ -1057,6 +1079,10 @@ class YapperActivity : SheetActivity() {
         for (e in all) {
             val text = e.line.text.toString().trim()
             val p = e.parsed?.takeIf { it.line == e.line.text.toString() }
+            if (e.into != null) {
+                n = under(e, p, n)
+                continue
+            }
             val add = Add(e.key, text, e.said.notes, LocalDate.now().toString(), clock(), p?.title, p?.fields, n++, null, base(e))
             Store.addAdd(this, add)
             note("added", "key" to e.key, "task" to plain(text, titles(e), e.said.notes), "project" to (add.task().projectId?.let { projects[it]?.name } ?: "Inbox"))
@@ -1074,6 +1100,128 @@ class YapperActivity : SheetActivity() {
         Sync.runAsync(this)
         SyncJob.soon(this)
         finish()
+    }
+
+    /** The open tasks as they are now. */
+    private fun targets() = Into.targets(Store.snapshot(this), Store.adds(this).map { it.task() }, Store.pending(this).mapTo(HashSet()) { it.id })
+
+    /** Whether there is a task that [name] can stand for. */
+    private fun there(name: String) = Into.find(name, targets).all.isNotEmpty()
+
+    /** Which task [e] stands for, when it was said to be one to add to. */
+    private fun find(e: Entry) {
+        val name = e.said.source.str(Into.KEY) ?: return
+        val found = Into.find(name, targets, recent)
+        val source = e.said.source
+        fun settle() {
+            val picked = source.str(Into.PICKED)
+            e.into = if (picked == Into.NEW) null else targets.firstOrNull { it.id == picked } ?: found.all.firstOrNull()
+            e.asks = picked == null && !found.clear
+            // The likely ones, then, when they were asked for, others that are lists.
+            val likely = found.all.take(3)
+            e.options = if (e.asks) likely + null else if (!source.optBoolean(Into.OPEN)) emptyList() else {
+                val more = targets.filter { it.items.isNotEmpty() && it !in likely }.sortedBy { recent.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }
+                (listOfNotNull(e.into) + likely + more).distinct().take(6) + null
+            }
+        }
+        settle()
+        // Said by its number.
+        val number = source.optInt(Into.PICK, 0)
+        source.remove(Into.PICK)
+        if (number in 1..e.options.size) {
+            source.put(Into.PICKED, e.options[number - 1]?.id ?: Into.NEW)
+            source.remove(Into.OPEN)
+            settle()
+        }
+        if (e.options.isEmpty()) source.remove(Into.OPTIONS) else source.put(Into.OPTIONS, e.options.size)
+    }
+
+    /** Below the title of [e]: that it is a task there already, or a new one, to be changed with a tap; or the choice itself. */
+    private fun whereTo(e: Entry, column: LinearLayout) {
+        val to = e.into
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (e.options.isNotEmpty()) {
+            box.addView(text("Add to which one?", R.color.muted, 13f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(4f); topMargin = px(2f) })
+            e.options.forEachIndexed { i, t ->
+                box.addView(choice(i + 1, t?.title ?: "New list", t?.projectId?.let { projects[it]?.name }, t === to) { into(e) { it.put(Into.PICKED, t?.id ?: Into.NEW).remove(Into.OPEN) } }, wide())
+            }
+        } else {
+            val place = to?.projectId?.let { projects[it]?.name }
+            val label = if (to == null) "New list" else "Adding to existing" + (place?.let { " \u00b7 $it" } ?: "")
+            box.addView(text(label, R.color.mauve, 13f, 2).apply {
+                setBackgroundResource(ripple())
+                setPadding(px(4f), px(4f), px(8f), px(4f))
+                contentDescription = "$label. Change"
+                setOnClickListener { if (step == Step.LISTEN && !adding) into(e) { it.put(Into.OPEN, true) } }
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            // What was said of day or priority goes to what is added; the task itself stays as it is.
+            if (to != null && e.said.parts.isNotEmpty()) e.said.parts.filter { !it.startsWith("#") }.joinToString(" ").takeIf { it.isNotEmpty() }?.let {
+                box.addView(text("New items: $it", R.color.muted, 13f, 2), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(4f) })
+            }
+            if (to != null && to.items.isNotEmpty()) box.addView(
+                text(if (to.items.size == 1) "1 item already there" else "${to.items.size} items already there", R.color.muted, 13f),
+                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(4f); topMargin = px(2f) },
+            )
+        }
+        column.addView(box, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    }
+
+    private fun wide() = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(6f) }
+
+    private fun choice(number: Int, name: String, place: String?, on: Boolean, tap: () -> Unit): View {
+        val v = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundResource(R.drawable.popup_raised_bg)
+            minimumHeight = px(42f)
+            setPadding(px(12f), px(4f), px(8f), px(4f))
+            isSelected = on
+            setOnClickListener { if (step == Step.LISTEN && !adding) { Haptics.click(this@YapperActivity); tap() } }
+        }
+        v.addView(text("$number", R.color.mauve, 14f).apply { minWidth = px(20f) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        v.addView(text(name, R.color.text, 14f, 2), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        if (place != null) v.addView(text(place, R.color.muted, 12f).apply { maxWidth = px(90f) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(6f) })
+        v.addView(if (on) glyph(R.drawable.ic_check, R.color.mauve, 3f) else View(this), LinearLayout.LayoutParams(px(24f), px(24f)).apply { marginStart = px(4f) })
+        return v
+    }
+
+    /** The choice for [e] was changed, or asked for, with a tap. */
+    private fun into(e: Entry, change: (JSONObject) -> Unit) {
+        val at = entries.indexOf(e)
+        commit()
+        if (kept.getOrNull(at) == null || entries.getOrNull(at) !== e) return
+        kept = kept.mapIndexed { i, t -> if (i != at) t else said(JSONObject(t.source.toString()).also(change)) ?: t }
+        note("list chosen", "said" to e.said.source.str(Into.KEY), "new" to (kept[at].source.str(Into.PICKED) == Into.NEW), "asked" to kept[at].source.optBoolean(Into.OPEN))
+        formed = consumed to kept
+        glide()
+        lay(kept)
+        later(0)
+    }
+
+    /** Puts the sub-tasks of [e] under the task they were said to go to; what is on it already is not added again. */
+    private fun under(e: Entry, p: Parsed?, from: Long): Long {
+        var n = from
+        val was = e.into ?: return n
+        val now = targets()
+        // One that was waiting to be sent may have been, and then has another id.
+        val to = now.firstOrNull { it.id == was.id } ?: now.firstOrNull { it.title == was.title && it.projectId == was.projectId }
+        val items = titles(e).filter { !Into.has(was.items, it) }
+        // Gone meanwhile: a new one of its name, rather than lose them.
+        val parent = to?.id ?: UUID.randomUUID().toString().let { key ->
+            if (items.isEmpty()) return n
+            Store.addAdd(this, Add(key, was.title, "", LocalDate.now().toString(), clock(), was.title, JSONObject(), n++, null, was.projectId))
+            Add.ID + key
+        }
+        val fields = p?.fields?.let { f -> JSONObject(f.toString()).apply { for (k in listOf("project_id", "sector", "links")) remove(k) } }
+        val more = e.said.parts.filter { !it.startsWith("#") }.joinToString(" ")
+        items.forEachIndexed { i, item ->
+            val key = UUID.randomUUID().toString()
+            // Unread, the server reads the day from the line.
+            val read = fields ?: JSONObject().takeIf { more.isEmpty() }
+            Store.addAdd(this, Add(key, if (read == null) "$item $more" else item, if (i == 0) e.said.notes else "", LocalDate.now().toString(), clock(), item.takeIf { read != null }, read, n++, parent, was.projectId))
+            note("added", "key" to key, "task" to plain(item, emptyList()), "to_existing" to true)
+        }
+        if (to != null) Prefs(this).let { it.yapperInto = listOf(to.id) + it.yapperInto }
+        return n
     }
 
     // ---- Leaving ----------------------------------------------------------------------------

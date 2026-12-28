@@ -156,6 +156,11 @@ The fields:
   - A project without a note, or whose note does not say what belongs in it or says that it fills itself, is only for tasks the speaker names it for.
   - A task on the list keeps its project, unless the speaker names another or new words about that same task show that it belongs elsewhere. One with "by_hand" was put where it is by hand: only a project named by the speaker moves it.
 - labels: exact names from the list below, only when the speaker named them or clearly meant them.
+- add_to: only when the speaker adds something to a list or task they name, which they made earlier and which is not on the list here: "add paint to the hardware list", "put sunscreen on my packing list". Copy the name as it was spoken, "hardware list", and give the things to add in add_subtasks: {"task":0,"add_to":"hardware list","add_subtasks":["Paint"]}. What is said next to add goes there too.
+  - Not for a list or task on the list here (use its number), not for a project ("add it to Work" is its project), and not when no name is given: "add milk to my list" is just the task "Buy milk". Something to do that merely mentions a list, like "print the guest list", is a task.
+  - A day is given with it only when it was said for the thing that is added.
+  - When the speaker says which list they meant ("the camping one"), change add_to to its fuller name, "camping packing list". When they want a new one instead, give add_to "".
+- pick: a task on the list with "options" shows the speaker that many numbered choices. "Number two", "two", "option two" or "the second one" is then {"task":1,"pick":2}, never a time, an amount or a task. Said together with the list, "add glue to the craft list, number two", it goes with add_to.
 
 Answer with one line of JSON and nothing else, no code fence and no words around it, naming only the fields that are needed:
 {"changes":[{"task":1,"when":"tomorrow at 5","date":"2026-01-31","time":"17:00"},{"task":0,"title":"Go to the store","add_subtasks":["Milk","Eggs"]},{"task":3,"remove":true}]}
@@ -181,6 +186,7 @@ With nothing to change: {"changes":[]}"""
 - A project that does have a "note" is the other way about: hold every new task against each note, one by one, also when several come in one breath, and give the project whose note covers its subject. A note that says what the project is for covers what is bought, called about, made or read for that. A thing that only turns up in a note, in a log or a list, is not what the project is for and draws no task there.
 - by_hand: a task on the list with "by_hand":true never gets a "project" from you, however well its subject fits a note. The one exception is a speaker who says where to put it, naming the project.
 - Nothing said is ever lost. A place on the list that has a time of its own ("time") keeps its title and its time: what is said next is a new task beside it, unless it is said to be done there. With 1: {"title":"Go to the office","time":"08:00"} on the list, "and get a haircut" is {"task":0,"title":"Get a haircut"}, and "at noon" after that is the time of the haircut: {"task":2,"time":"12:00"}. Words that hold only a day or a time never make a new task, and never a second one with a title that is on the list already.
+- add_to: a list the speaker names is never dropped: "add glue to the craft list" is {"task":0,"add_to":"craft list","add_subtasks":["Glue"]}, not "Buy glue". Every other new task gets its project as said above.
 - One thing at a place without a time is one task without subtasks, also when it comes in pieces. With 1: {"title":"Go to the hardware store"} on the list and "and buy a ladder" said now, answer {"changes":[{"task":1,"title":"Buy a ladder at the hardware store"}]}, not add_subtasks. The same for a person's house, an office or a station: "Go to Ann's at 7 and fix the shelf", said in one breath, is "Fix the shelf at Ann's" at 19:00.
 - A second thing at that place makes the place the task. With 1: {"title":"Buy a ladder at the hardware store"} on the list and "and return the drill" said now, answer {"changes":[{"task":1,"title":"Go to the hardware store","add_subtasks":["Buy a ladder","Return the drill"]}]}. Something that is not done there, like a phone call or a chore at home, is a new task.
 - A goal with its steps is one task. When what is on the list is a plan or a thing to get ready ("Plan the move", "Prepare the workshop") and what is said now is a step towards it, the step goes into its add_subtasks; it is not a task beside it. Several people to write to or call about one matter are its subtasks too, one for each.
@@ -196,7 +202,7 @@ With nothing to change: {"changes":[]}"""
                 val o = JSONObject()
                 for (k in s.source.keys()) {
                     val v = s.source.get(k)
-                    if (k == Errands.KEY || (k == "project" && i == open)) continue
+                    if (k == Errands.KEY || k == Into.PICKED || k == Into.PICK || k == Into.OPEN || (k == "project" && i == open)) continue
                     if (v == JSONObject.NULL || v == "" || (v is JSONArray && v.length() == 0) || (k == "priority" && v == 4) || (k == "remind_minutes_before" && v == -1)) continue
                     o.put(k, v)
                 }
@@ -332,16 +338,34 @@ With nothing to change: {"changes":[]}"""
          * With [noted], the projects that have a note, what an assistant that answers at once is apt to make up is
          * left out: a label or a project without a note that was not said, another project for a task put
          * where it is by hand, and a new task written over one on the list. [now] is the end of [heard], what was said last;
-         * with [choose] every task has a project, and only words that say more about a task move it to another; [bare] are the projects without a note.
+         * with [choose] every task has a project, and only words that say more about a task move it to another; [bare] are the projects without a note; [there] tells whether a name can be that of a task made earlier.
          */
-        fun apply(list: List<Said>, changes: JSONArray, today: LocalDate, projects: List<String>, labels: List<String>, heard: String = "", noted: Set<String>? = null, now: String = "", choose: Boolean = false, bare: Set<String> = emptySet()): List<Said> {
+        fun apply(list: List<Said>, changes: JSONArray, today: LocalDate, projects: List<String>, labels: List<String>, heard: String = "", noted: Set<String>? = null, now: String = "", choose: Boolean = false, bare: Set<String> = emptySet(), there: (String) -> Boolean = { false }): List<Said> {
             val all = spoken(heard)
             val out: MutableList<Said?> = list.toMutableList()
             val open = if (choose) guessed(list, heard.removeSuffix(now)) else null
-            for (i in 0 until changes.length()) {
-                val c = changes.optJSONObject(i) ?: continue
+            for (c in (0 until changes.length()).mapNotNull { changes.optJSONObject(it) }.flatMap { Into.tidy(it, projects, there) }) {
                 var at = c.optInt("task", 0) - 1
-                var old = if (at in list.indices) out[at] else null
+                // A list nobody named.
+                if (noted != null && c.str(Into.KEY)?.let { !named(it, heard) } == true) c.remove(Into.KEY)
+                // The day of what was said before is not that of a thing put on a list.
+                if (c.str(Into.KEY) != null && now.isNotBlank() && dayWords(c.optString("when")).none { it in spoken(now) }) listOf("when", "date").forEach { c.remove(it) }
+                // A number said of the choices shown for a list changes nothing else about it.
+                val pick = c.optInt(Into.PICK, 0)
+                if (pick > 0 && at < 0 && c.str(Into.KEY) == null) {
+                    at = list.indexOfLast { it.source.has(Into.OPTIONS) }
+                    if (at < 0) continue
+                }
+                if (pick > 0 && at >= 0) listOf(Into.KEY, "title", "when", "date", "time").forEach { c.remove(it) }
+                // Named once more: it goes to the same one.
+                val again = if (at < 0) c.str(Into.KEY)?.let { name -> out.indexOfFirst { t -> t?.source?.str(Into.KEY)?.let { Into.same(it, name) } == true }.let { i ->
+                    // Only a fuller name, with nothing new to add: which one was meant by the list named before.
+                    val new = texts(c.optJSONArray("add_subtasks")).filter { it.isNotEmpty() }
+                    fun again(t: Said) = t.source.str(Into.KEY)?.let { Into.akin(it, name) } == true && new.all { x -> Into.has(t.subs, x) && !named(x, now) }
+                    if (i < 0) out.indexOfLast { t -> t != null && again(t) } else i
+                } } ?: -1 else -1
+                if (again >= 0) at = again
+                var old = if (at in list.indices || again >= 0) out[at] else null
                 // "At 3" is said of what was named last, not of an earlier task that has its time.
                 if (old != null && timeOnly(now) && !old.source.str("time").isNullOrBlank()) {
                     val last = lastNamed(list, heard)
@@ -379,6 +403,18 @@ With nothing to change: {"changes":[]}"""
                     continue
                 }
                 val o = JSONObject(old?.source?.toString() ?: "{}")
+                // Another list named, or this one by more of its name: what was picked before does not count for it.
+                val was = o.str(Into.KEY)
+                if (was != null || c.has(Into.KEY)) {
+                    val name = if (c.has(Into.KEY)) c.optString(Into.KEY) else c.str("title")
+                    if (name != null && !Into.same(name, was.orEmpty())) {
+                        o.put(Into.KEY, name)
+                        listOf(Into.PICKED, Into.OPEN, Into.OPTIONS).forEach { o.remove(it) }
+                    }
+                    if (pick > 0) o.put(Into.PICK, pick)
+                    if (o.str(Into.KEY) == null) o.remove(Into.KEY)
+                }
+                val into = o.str(Into.KEY) != null
                 // A time belongs to the one task it was said with: a new one does not take it over from another.
                 if (old == null && now.isNotBlank() && !saysTime(now) && dayWords(c.optString("when")).isEmpty() && !c.str("time").isNullOrBlank() && list.any { it.source.str("time") == c.str("time") }) {
                     for (k in listOf("when", "time", "date")) c.remove(k)
@@ -413,12 +449,12 @@ With nothing to change: {"changes":[]}"""
                 val gone = texts(c.optJSONArray("remove_subtasks")).map { it.lowercase() }
                 val subs = texts(o.optJSONArray("subtasks")).filter { it.lowercase() !in gone } + texts(c.optJSONArray("add_subtasks"))
                 o.put("subtasks", JSONArray(subs.distinctBy { it.lowercase() }))
-                if (noted != null) {
+                if (noted != null && !into) {
                     if (old != null) Errands.part(o, old, now)
                     // A place that has its own time stays: a time may yet come for the thing too.
                     if (texts(c.optJSONArray("add_subtasks")).isNotEmpty() && old?.subs.isNullOrEmpty() && old?.source?.str("time").isNullOrBlank()) Errands.join(o, heard)
                 }
-                if (old == null && dayWords(spoken).isEmpty() && listOf("repeat", "deadline").all { o.str(it).isNullOrBlank() } && (spoken.isNotEmpty() || o.str("date").isNullOrBlank())) {
+                if (old == null && !into && dayWords(spoken).isEmpty() && listOf("repeat", "deadline").all { o.str(it).isNullOrBlank() } && (spoken.isNotEmpty() || o.str("date").isNullOrBlank())) {
                     carried(o.optString("title"), all, out.filterNotNull())?.let { (on, date) -> if (date != null) o.put("date", date) else if (spoken.isEmpty()) o.put("when", on) }
                 }
                 // Not left to Claude, which takes it now one way and now the other.
@@ -428,6 +464,12 @@ With nothing to change: {"changes":[]}"""
                 }
                 val new = said(o, today, projects, labels) ?: continue
                 if (old != null) out[at] = new else out.add(new)
+            }
+            if (out.none { it?.source?.has(Into.PICK) == true }) {
+                val at = out.indexOfLast { it?.source?.str(Into.KEY) != null }
+                val t = out.getOrNull(at)
+                val number = t?.takeIf { it.source.str(Into.PICKED) == null || it.source.has(Into.OPTIONS) }?.let { Into.number(now, it.source.optInt(Into.OPTIONS, 0)) }
+                if (t != null && number != null) out[at] = said(JSONObject(t.source.toString()).put(Into.PICK, number), today, projects, labels)
             }
             return out.filterNotNull()
         }

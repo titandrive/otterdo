@@ -40,6 +40,9 @@ class Add(
     /** The line alone as the title: what is sent when the server refuses the task as it was read. */
     fun plain(): Add = Add("$key-plain", line, notes, today, now, line.trim(), JSONObject(), at, parent, parentProject.takeIf { parent != null })
 
+    /** The line as a task by itself: what is sent when there is nothing to put it under any more. */
+    fun alone(): Add = Add("$key-alone", line, notes, today, now, title ?: line.trim(), fields ?: JSONObject(), at, null, parentProject)
+
     /** [parentProject] unless the line itself says where the task goes. */
     private fun home(f: JSONObject): String? = parentProject.takeIf { f.str("project_id") == null && (parent != null || f.str("sector") == null) }
 

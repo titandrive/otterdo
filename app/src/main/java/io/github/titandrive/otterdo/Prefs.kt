@@ -228,6 +228,11 @@ class Prefs(context: Context) {
         get() = p.getString("blatherTo", null) ?: AddTo.SMART
         set(v) = p.edit().putString("blatherTo", v).apply()
 
+    /** The tasks Yapper last added to, by id, the latest first. */
+    var yapperInto: List<String>
+        get() = p.getString("yapperInto", null).orEmpty().split(' ').filter { it.isNotEmpty() }
+        set(v) = p.edit().putString("yapperInto", v.distinct().take(20).joinToString(" ")).apply()
+
     /** With [AddTo.SMART]: a task no project's note covers goes to the likeliest project all the same, not to the Inbox. */
     var yapperChooses: Boolean
         get() = p.getBoolean("yapperChooses", true)

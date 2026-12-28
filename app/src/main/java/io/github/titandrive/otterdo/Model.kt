@@ -103,6 +103,9 @@ data class Named(
 /** An open sub-task, as much as its parent's pane shows of it. */
 data class Sub(val id: String, val parentId: String, val title: String, val priority: Int)
 
+/** An open task no list here shows, by name alone: Yapper can still add to it. */
+data class Other(val id: String, val title: String, val projectId: String?)
+
 /**
  * What one widget lists: Today, Upcoming or the Inbox, narrowed to the ticked projects and labels.
  * Nothing ticked is no narrowing. With [hideHabits], habits are left out. [NO_PROJECT] among the projects stands for tasks without one.
@@ -328,6 +331,8 @@ class Snapshot(
     val subs: List<Sub> = emptyList(),
     /** The live reminders of open tasks that have a time to fire at, for this app's own notifications. */
     val alarms: List<Alarm> = emptyList(),
+    /** The open tasks that are not among [tasks], as they have no date and no sub-tasks. */
+    val others: List<Other> = emptyList(),
 ) {
 
     /**
@@ -420,21 +425,21 @@ class Snapshot(
     )
 
     /** This snapshot with [extra] tasks among its own: the ones waiting to be sent, so the lists show them where they will be. */
-    fun with(extra: List<Task>): Snapshot = if (extra.isEmpty()) this else Snapshot(fetchedAt, tasks + extra, projects, labels, reminderCounts, subs, alarms)
+    fun with(extra: List<Task>): Snapshot = if (extra.isEmpty()) this else Snapshot(fetchedAt, tasks + extra, projects, labels, reminderCounts, subs, alarms, others)
 
     /** This snapshot with [task] as it was just changed here, ahead of the server's word on it. */
     fun replace(task: Task): Snapshot = Snapshot(
         fetchedAt, if (tasks.any { it.id == task.id }) tasks.map { if (it.id == task.id) task else it } else tasks + task, projects, labels, reminderCounts,
         subs.map { if (it.id == task.id) it.copy(title = task.title, priority = task.priority) else it },
-        alarms.map { if (it.taskId == task.id) it.copy(title = task.title) else it },
+        alarms.map { if (it.taskId == task.id) it.copy(title = task.title) else it }, others.filter { it.id != task.id },
     )
 
     /** This snapshot with [label], just made here. */
-    fun with(label: Named): Snapshot = Snapshot(fetchedAt, tasks, projects, labels + (label.id to label), reminderCounts, subs, alarms)
+    fun with(label: Named): Snapshot = Snapshot(fetchedAt, tasks, projects, labels + (label.id to label), reminderCounts, subs, alarms, others)
 
     /** This snapshot without the task [id], deleted here. */
     fun without(id: String): Snapshot =
-        Snapshot(fetchedAt, tasks.filter { it.id != id }, projects, labels, reminderCounts, subs.filter { it.id != id && it.parentId != id }, alarms.filter { it.taskId != id })
+        Snapshot(fetchedAt, tasks.filter { it.id != id }, projects, labels, reminderCounts, subs.filter { it.id != id && it.parentId != id }, alarms.filter { it.taskId != id }, others.filter { it.id != id })
 
     /** The open sub-tasks of [parent], in the server's order. */
     fun children(parent: String, hidden: Set<String> = emptySet()): List<Sub> = subs.filter { it.parentId == parent && it.id !in hidden }
@@ -533,6 +538,7 @@ class Snapshot(
         .put("reminders", JSONObject(reminderCounts))
         .put("subs", JSONArray(subs.map { JSONObject().put("id", it.id).put("parent", it.parentId).put("title", it.title).put("priority", it.priority) }))
         .put("alarms", JSONArray(alarms.map { JSONObject().put("id", it.id).put("task", it.taskId).put("at", it.fireAt).put("title", it.title).put("notes", it.notes) }))
+        .put("others", JSONArray(others.map { JSONObject().put("id", it.id).put("title", it.title).put("project", it.projectId ?: JSONObject.NULL) }))
 
     companion object {
         private fun named(n: Named) = JSONObject().put("id", n.id).put("name", n.name).put("color", n.color ?: JSONObject.NULL).put("archived", n.archived).apply {
@@ -608,7 +614,7 @@ class Snapshot(
             // Done ones too: what counts is when something was put there.
             val used = HashMap<String, Long>()
             for (o in all) o.str("project_id")?.let { used.merge(it, o.optLong("created_at", 0), ::maxOf) }
-            return Snapshot(now, dated, names(projects).mapValues { (id, p) -> p.copy(used = used[id] ?: 0) }, names(labels), counts, subs, alarms.sortedWith(compareBy({ it.fireAt }, { it.id })))
+            return Snapshot(now, dated, names(projects).mapValues { (id, p) -> p.copy(used = used[id] ?: 0) }, names(labels), counts, subs, alarms.sortedWith(compareBy({ it.fireAt }, { it.id })), open.values.filter { it.id !in ids }.map { Other(it.id, it.title, it.projectId) })
         }
 
         /** From the cache; null when there is none or it does not parse. */
@@ -635,6 +641,9 @@ class Snapshot(
                             val x = s.optJSONObject(i) ?: return@mapNotNull null
                             Alarm(x.str("id") ?: return@mapNotNull null, x.str("task") ?: return@mapNotNull null, x.optLong("at", 0), x.optString("title"), x.optString("notes"))
                         }
+                    }.orEmpty(),
+                    o.optJSONArray("others")?.let { s ->
+                        (0 until s.length()).mapNotNull { i -> s.optJSONObject(i)?.let { x -> x.str("id")?.let { Other(it, x.optString("title"), x.str("project")) } } }
                     }.orEmpty(),
                 )
             } catch (e: Exception) {

@@ -50,6 +50,8 @@ Tap the microphone and talk. Tasks appear while you're still speaking, with thei
 - **Or by hand:** tap a task to edit it.
 - **Tap the microphone** to pause and go on. The arrow clears the list and starts over, with 5 seconds to undo.
 
+You can also add to a task you already have: "add toilet paper to the shopping list". The task is shown before anything is added, and if several could be meant, they are numbered: tap one or say "number two". If there is none, a new list is made.
+
 It uses Claude (Haiku 5.5) or ChatGPT (GPT-6 Luna), whichever you choose in the widget's settings, with your own API key from [Anthropic](https://platform.claude.com) or [OpenAI](https://platform.openai.com). Both are paid per use; a Claude or ChatGPT subscription is something else.
 
 ### Which project a task goes to
@@ -79,7 +81,7 @@ The widget can show your OpenTodo reminders as notifications, with up to three b
 
 - The OpenTodo token is encrypted on the phone and sent only to your server.
 - The Anthropic and OpenAI keys are encrypted the same way, and each is sent only to its own company.
-- Nothing goes to Anthropic or OpenAI unless you use Yapper, and then only to the one you chose, apart from checking the key when you save it. Opening it sends your project and label names, and with Smart selection the part of your project notes described above, up to 2,000 characters each. As you talk, it also sends your words and the list so far.
+- Nothing goes to Anthropic or OpenAI unless you use Yapper, and then only to the one you chose, apart from checking the key when you save it. Opening it sends your project and label names, and with Smart selection the part of your project notes described above, up to 2,000 characters each. As you talk, it also sends your words and the list so far. Your existing tasks are never sent: the one you want to add to is found on the phone.
 - **Keep a log** under Yapper is off unless you turn it on. It saves what you said, the answers and your corrections in a file on the phone, for finding out why something went wrong. The file is never sent anywhere, and lines older than 14 days go the next time you use Yapper.
 - Speech is turned into text by Android. It happens on the phone when your language is available there, and otherwise through the phone's usual speech service.
 - There are no analytics and no servers of its own.
