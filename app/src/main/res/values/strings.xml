@@ -26,6 +26,7 @@
     <string name="menu_labels">Labels</string>
     <string name="menu_hide_habits">Hide habits</string>
     <string name="menu_show_habits">Show habits</string>
+    <string name="menu_untimed">Tasks without a time first</string>
     <string name="menu_parts">Group by time of day</string>
     <string name="morning">Morning</string>
     <string name="afternoon">Afternoon</string>

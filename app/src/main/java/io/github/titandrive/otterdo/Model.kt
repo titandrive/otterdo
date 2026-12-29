@@ -173,9 +173,9 @@ data class Other(val id: String, val title: String, val projectId: String?)
 
 /**
  * What one widget lists: Today, Upcoming or the Inbox, narrowed to the ticked projects and labels.
- * Nothing ticked is no narrowing. With [hideHabits], habits are left out. With [parts], Today is split into the parts of the day. [NO_PROJECT] among the projects stands for tasks without one.
+ * Nothing ticked is no narrowing. With [hideHabits], habits are left out. With [parts], Today is split into the parts of the day. With [untimedFirst], a day starts with its tasks that have no time, not with those that do. [NO_PROJECT] among the projects stands for tasks without one.
  */
-data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptySet(), val labels: Set<String> = emptySet(), val hideHabits: Boolean = false, val parts: Boolean = false) {
+data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptySet(), val labels: Set<String> = emptySet(), val hideHabits: Boolean = false, val parts: Boolean = false, val untimedFirst: Boolean = false) {
     /** Narrowed to projects or labels, which the title says; hidden habits are not worth a word there. */
     val filtered: Boolean get() = (kind != INBOX && projects.isNotEmpty()) || labels.isNotEmpty()
 
@@ -189,7 +189,7 @@ data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptyS
     fun keeps(t: Task): Boolean =
         shows(t) && (kind == INBOX || projects.isEmpty() || (t.projectId ?: NO_PROJECT) in projects) && (labels.isEmpty() || t.labels.any { it in labels })
 
-    fun toJson(): JSONObject = JSONObject().put("kind", kind).put("projects", JSONArray(projects.toList())).put("labels", JSONArray(labels.toList())).put("hideHabits", hideHabits).put("parts", parts)
+    fun toJson(): JSONObject = JSONObject().put("kind", kind).put("projects", JSONArray(projects.toList())).put("labels", JSONArray(labels.toList())).put("hideHabits", hideHabits).put("parts", parts).put("untimedFirst", untimedFirst)
 
     companion object {
         const val TODAY = "today"
@@ -202,7 +202,7 @@ data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptyS
             return try {
                 val o = JSONObject(json)
                 fun set(key: String) = o.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNullTo(LinkedHashSet()) { a.optString(it).takeIf { s -> s.isNotEmpty() } } }.orEmpty()
-                ViewSpec(o.optString("kind").takeIf { it == UPCOMING || it == INBOX } ?: TODAY, set("projects"), set("labels"), o.optBoolean("hideHabits", false), o.optBoolean("parts", false))
+                ViewSpec(o.optString("kind").takeIf { it == UPCOMING || it == INBOX } ?: TODAY, set("projects"), set("labels"), o.optBoolean("hideHabits", false), o.optBoolean("parts", false), o.optBoolean("untimedFirst", false))
             } catch (e: Exception) {
                 ViewSpec()
             }
@@ -441,12 +441,12 @@ class Snapshot(
             .filter { it.parentId != null && it.due == null && it.deadline == null && it.start == null && spec.shows(it) }
             .sortedWith(compareBy({ it.position }, { it.id })).toList()
         return nested(steps, when (spec.kind) {
-            ViewSpec.UPCOMING -> agenda(mine.toList(), today, now, zone).let { rows ->
+            ViewSpec.UPCOMING -> agenda(mine.toList(), today, now, zone, spec.untimedFirst).let { rows ->
                 val last = today.plusDays(ahead.toLong()).toString()
                 if (ahead <= 0) rows else rows.filter { it.group == Row.OVERDUE || it.group == null || it.group <= last }
             }
             ViewSpec.INBOX -> mine.filter { it.inbox }.sortedWith(compareBy({ it.position }, { it.id })).map { row(it, null, false) }.toList()
-            else -> today(mine, today, now, zone).let { rows -> grouped(rows, today).takeIf { all -> all.any { it.group == Row.OVERDUE } } ?: rows }.let { if (spec.parts) parted(it) else it }
+            else -> today(mine, today, now, zone, spec.untimedFirst).let { rows -> grouped(rows, today).takeIf { all -> all.any { it.group == Row.OVERDUE } } ?: rows }.let { if (spec.parts) parted(it) else it }
         })
     }
 
@@ -573,11 +573,11 @@ class Snapshot(
      * its [Row.group]. A task due today whose time has passed stays under today. One that Today
      * lists only because it has started is under the day it is due, when that is ahead.
      */
-    private fun agenda(tasks: List<Task>, today: LocalDate, now: LocalTime, zone: ZoneId): List<Row> {
+    private fun agenda(tasks: List<Task>, today: LocalDate, now: LocalTime, zone: ZoneId, untimedFirst: Boolean): List<Row> {
         val day = today.toString()
-        val ahead = upcoming(tasks.asSequence(), today, now, zone)
+        val ahead = upcoming(tasks.asSequence(), today, now, zone, untimedFirst)
         val later = ahead.mapTo(HashSet()) { it.id }
-        val due = today(tasks.asSequence(), today, now, zone)
+        val due = today(tasks.asSequence(), today, now, zone, untimedFirst)
             .filter { it.id !in later || (it.deadline != null && it.deadline <= day) }
         val here = due.mapTo(HashSet()) { it.id }
         return grouped(due, today) + ahead.filter { it.id !in here }
@@ -596,7 +596,7 @@ class Snapshot(
      * wait for a start date, under that date; not those parked in Someday or waiting for a start
      * otherwise. By the day they are listed under, then time, priority, position.
      */
-    private fun upcoming(tasks: Sequence<Task>, today: LocalDate, now: LocalTime, zone: ZoneId): List<Row> {
+    private fun upcoming(tasks: Sequence<Task>, today: LocalDate, now: LocalTime, zone: ZoneId, untimedFirst: Boolean): List<Row> {
         val day = today.toString()
         val clock = "%02d:%02d".format(now.hour, now.minute)
         return tasks.mapNotNull { t ->
@@ -610,12 +610,15 @@ class Snapshot(
             } ?: return@mapNotNull null
             Triple(t, on, row(t, local, false))
         }
-            .sortedWith(compareBy({ it.second }, { it.third.time ?: "99:99" }, { it.first.priority }, { it.first.position }, { it.first.id }))
+            .sortedWith(compareBy({ it.second }, { it.third.time ?: untimed(untimedFirst) }, { it.first.priority }, { it.first.position }, { it.first.id }))
             .map { it.third.copy(group = it.second) }
             .toList()
     }
 
-    private fun today(tasks: Sequence<Task>, today: LocalDate, now: LocalTime, zone: ZoneId): List<Row> {
+    /** Where a task without a time sorts among the times of its day. */
+    private fun untimed(first: Boolean): String = if (first) "" else "99:99"
+
+    private fun today(tasks: Sequence<Task>, today: LocalDate, now: LocalTime, zone: ZoneId, untimedFirst: Boolean): List<Row> {
         val day = today.toString()
         val clock = "%02d:%02d".format(now.hour, now.minute)
         return tasks
@@ -629,7 +632,7 @@ class Snapshot(
                 t to row(t, local, overdue)
             }
             .sortedWith(
-                compareBy<Pair<Task, Row>>({ it.second.date ?: "9999-99-99" }, { it.second.time ?: "99:99" }, { it.first.priority }, { it.first.position }, { it.first.id }),
+                compareBy<Pair<Task, Row>>({ it.second.date ?: if (untimedFirst) day else "9999-99-99" }, { it.second.time ?: untimed(untimedFirst) }, { it.first.priority }, { it.first.position }, { it.first.id }),
             )
             .map { it.second }
             .toList()

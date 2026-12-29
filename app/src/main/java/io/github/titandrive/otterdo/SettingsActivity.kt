@@ -478,6 +478,17 @@ class SettingsActivity : ComponentActivity() {
                     TodayWidget.redrawAll(this@SettingsActivity)
                     version++
                 }
+                // Of the one widget this page was opened for, as its menu has it.
+                if (shown != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                    var untimed by remember(version) { mutableStateOf(prefs.view(shown).untimedFirst) }
+                    SettingLabel("Show first each day")
+                    PillSegmented(listOf(false, true), untimed, { if (it) "Without a time" else "With a time" }) {
+                        untimed = it
+                        prefs.setView(shown, prefs.view(shown).copy(untimedFirst = it))
+                        TodayWidget.redrawAll(this@SettingsActivity)
+                        version++
+                    }
+                }
                 var otter by remember { mutableStateOf(prefs.otter) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { SettingLabel("Otter", "Shows once everything for today is finished") }

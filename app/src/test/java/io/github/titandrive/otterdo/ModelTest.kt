@@ -560,6 +560,24 @@ class ModelTest {
     }
 
     @Test
+    fun tasksWithoutATimeCanComeFirst() {
+        fun at(date: String, time: String) = JSONObject().put("date", date).put("time", time)
+        val s = snapshot(
+            task("ten", "due" to at("2026-12-18", "10:00")), task("nine", "due" to at("2026-12-18", "09:00")),
+            task("plain", "due" to due("2026-12-18"), "position" to 2.0), task("urgent", "due" to due("2026-12-18"), "priority" to 1),
+            task("late", "due" to due("2026-12-10")), task("late-timed", "due" to at("2026-12-09", "08:00")),
+            task("next", "due" to due("2026-12-19")), task("next-timed", "due" to at("2026-12-19", "08:00")),
+        )
+        fun ids(spec: ViewSpec) = s.rows(spec, LocalDate.parse("2026-12-18"), LocalTime.of(7, 0), zone, null).map { it.id }
+        assertEquals(listOf("late-timed", "late", "nine", "ten", "urgent", "plain"), ids(ViewSpec()))
+        val first = ViewSpec(untimedFirst = true)
+        // What is overdue stays on top, the oldest day first.
+        assertEquals(listOf("late-timed", "late", "urgent", "plain", "nine", "ten"), ids(first))
+        assertEquals(listOf("late-timed", "late", "urgent", "plain", "nine", "ten", "next", "next-timed"), ids(first.copy(kind = ViewSpec.UPCOMING)))
+        assertEquals(first, ViewSpec.parse(first.toJson().toString()))
+    }
+
+    @Test
     fun inboxHoldsTheUnplacedAndFollowsParents() {
         val s = snapshot(
             task("b", "position" to 2.0),

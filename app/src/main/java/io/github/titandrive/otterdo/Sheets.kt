@@ -478,6 +478,11 @@ class MenuActivity : SheetActivity() {
             set(spec.copy(parts = !spec.parts)); render()
         }
 
+        // Nothing in the Inbox has a time.
+        if (spec.kind != ViewSpec.INBOX) row(R.drawable.ic_clock, R.color.subtext1, getString(R.string.menu_untimed), ticked = spec.untimedFirst) {
+            set(spec.copy(untimedFirst = !spec.untimedFirst)); render()
+        }
+
         rule()
         row(0, 0, getString(R.string.menu_open, Lists.name(this, spec.kind))) { OpenTodo.open(this, spec.path); finish() }
         foot()
