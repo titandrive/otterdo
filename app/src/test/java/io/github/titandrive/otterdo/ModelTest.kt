@@ -377,6 +377,16 @@ class ModelTest {
     }
 
     @Test
+    fun habitsStandUnderTheirTimeOfDay() {
+        val habits = listOf(Habit("a", "Stretch", part = DayPart.MORNING), Habit("b", "Read", part = DayPart.EVENING), Habit("c", "Walk"))
+        fun said(all: List<Habit>, split: Boolean) = HabitWidget.lines(all, split).map { if (it is HabitLine.One) it.habit.id else (it as HabitLine.Part).part }
+        assertEquals(listOf("morning", "a", "evening", "b", "any", "c"), said(habits, true))
+        assertEquals(listOf("a", "b", "c"), said(habits, false))
+        // None is for any time of day: nothing to split.
+        assertEquals(listOf("c"), said(habits.drop(2), true))
+    }
+
+    @Test
     fun habitDotsAreTheLastDaysOrThisWeek() {
         val wednesday = java.time.LocalDate.of(2026, 7, 29)
         fun ends(today: java.time.LocalDate, start: java.time.DayOfWeek?) = HabitWidget.dates(today, start).let { Triple(it.first().toString(), it.last().toString(), it.size) }

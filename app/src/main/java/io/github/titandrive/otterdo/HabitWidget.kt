@@ -197,6 +197,18 @@ class HabitWidget : AppWidgetProvider() {
         }
 
         /** A day of the week behind: full when kept, faint for a part of it, an outline for today still to do, a speck for a day off. */
+        /** The list's lines: the habits, and with [split] the time of day over those that are for it. When none is for any, there is nothing to split. */
+        fun lines(habits: List<Habit>, split: Boolean): List<HabitLine> {
+            if (!split || habits.all { it.part == null }) return habits.map { HabitLine.One(it) }
+            return habits.groupBy { it.part ?: DayPart.ANY }.toSortedMap(compareBy({ DayPart.rank(it) }, { it })).flatMap { (part, own) -> listOf(HabitLine.Part(part)) + own.map { HabitLine.One(it) } }
+        }
+
+        /** One of [lines]. */
+        fun line(context: Context, line: HabitLine, today: LocalDate, width: Int, rings: Boolean, week: java.time.DayOfWeek?, first: Boolean): RemoteViews = when (line) {
+            is HabitLine.Part -> RowViews.part(context, line.part, width, first)
+            is HabitLine.One -> habit(context, line.habit, today, width, rings, week)
+        }
+
         /** The days the dots stand for: the seven up to [today], or the week it is in from its [start] on. */
         fun dates(today: LocalDate, start: java.time.DayOfWeek?): List<LocalDate> {
             val first = if (start == null) today.minusDays(DAYS - 1L) else today.with(java.time.temporal.TemporalAdjusters.previousOrSame(start))
@@ -229,7 +241,7 @@ class HabitsService : RemoteViewsService() {
 
 /** The habits, read from the cache each time the launcher is told the data changed. */
 class HabitsFactory(private val context: Context, private val widget: Int, private val rings: Boolean) : RemoteViewsService.RemoteViewsFactory {
-    private var habits: List<Habit> = emptyList()
+    private var lines: List<HabitLine> = emptyList()
     private var today: LocalDate = LocalDate.now()
     private var width = 0
 
@@ -239,14 +251,20 @@ class HabitsFactory(private val context: Context, private val widget: Int, priva
     override fun onDataSetChanged() {
         today = LocalDate.now()
         width = TodayWidget.width(context, widget)
-        habits = Habits.shown(context, widget).orEmpty()
+        lines = HabitWidget.lines(Habits.shown(context, widget).orEmpty(), !rings && Prefs(context).habitParts(widget))
     }
 
-    override fun getCount(): Int = habits.size
-    override fun getItemId(position: Int): Long = habits.getOrNull(position)?.id?.hashCode()?.toLong() ?: position.toLong()
+    override fun getCount(): Int = lines.size
+    override fun getItemId(position: Int): Long = lines.getOrNull(position)?.let { if (it is HabitLine.One) it.habit.id else "part:" + (it as HabitLine.Part).part }?.hashCode()?.toLong() ?: position.toLong()
     override fun hasStableIds(): Boolean = true
-    // With the phone's font and with words drawn as pictures.
-    override fun getViewTypeCount(): Int = 3
+    // A habit and a time of day, each with the phone's font and with words drawn as pictures.
+    override fun getViewTypeCount(): Int = 5
     override fun getLoadingView(): RemoteViews = RemoteViews(context.packageName, R.layout.widget_loading)
-    override fun getViewAt(position: Int): RemoteViews = habits.getOrNull(position)?.let { HabitWidget.habit(Look.of(context, widget), it, today, width, rings, Prefs(context).habitWeek(widget)) } ?: loadingView
+    override fun getViewAt(position: Int): RemoteViews = lines.getOrNull(position)?.let { HabitWidget.line(Look.of(context, widget), it, today, width, rings, Prefs(context).habitWeek(widget), position == 0) } ?: loadingView
+}
+
+/** A line of the habits list: a time of day, or a habit under it. */
+sealed interface HabitLine {
+    data class Part(val part: String) : HabitLine
+    data class One(val habit: Habit) : HabitLine
 }

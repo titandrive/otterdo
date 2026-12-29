@@ -246,6 +246,14 @@ class MenuActivity : SheetActivity() {
         }
         val all = Habits.list(this).orEmpty()
         if (all.isNotEmpty()) rule()
+        if (!prefs.habitRings(widget)) {
+            if (all.isEmpty()) rule()
+            row(R.drawable.ic_sun, R.color.subtext1, getString(R.string.menu_parts), ticked = prefs.habitParts(widget)) {
+                prefs.setHabitParts(widget, !prefs.habitParts(widget))
+                HabitWidget.redrawAll(this)
+                habits()
+            }
+        }
         pick(R.string.menu_habits, R.drawable.ic_habit, all.map { Choice(it.id, it.title.ifBlank { getString(R.string.habit) }, R.drawable.ic_ring, Palette.nearest(it.color)) }, HabitWidget::redrawAll) { habits() }
         rule()
         row(0, 0, getString(R.string.menu_open, getString(R.string.habits))) { OpenTodo.open(this, "/habits"); finish() }

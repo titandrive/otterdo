@@ -303,7 +303,7 @@ object RowViews {
     }
 
     /** A part of today: its sign where a task has its ring, and its name, lighter than a day's heading. */
-    private fun part(context: Context, part: String, width: Int, first: Boolean): RemoteViews {
+    fun part(context: Context, part: String, width: Int, first: Boolean): RemoteViews {
         val pen = Pen(context)
         val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_part_drawn else R.layout.widget_part)
         val (icon, name) = when (part) {

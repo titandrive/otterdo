@@ -807,6 +807,17 @@ class SettingsActivity : ComponentActivity() {
                 }
                 val name = { day: Int -> java.time.DayOfWeek.of(day).getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH) }
                 if (!rings && weekly) NavRow(title = "Week starts on", subtitle = null, value = name(start)) { starting = true }
+                if (!rings) Row(verticalAlignment = Alignment.CenterVertically) {
+                    var parts by remember { mutableStateOf(prefs.habitParts(shown)) }
+                    Box(Modifier.weight(1f)) { SettingLabel(getString(R.string.menu_parts)) }
+                    Switch(checked = parts, onCheckedChange = {
+                        parts = it
+                        prefs.setHabitParts(shown, it)
+                        Haptics.click(this@SettingsActivity)
+                        HabitWidget.redrawAll(this@SettingsActivity)
+                        changed()
+                    })
+                }
                 if (starting) PickerSheet(title = "Week starts on", options = (1..7).toList(), selected = start, name = name, onDismiss = { starting = false }) {
                     starting = false
                     start = it
@@ -856,7 +867,7 @@ class SettingsActivity : ComponentActivity() {
                     val lines = Lists.lines(this, shown, LocalDate.now()).take(3)
                     if (lines.isNotEmpty()) lines.sumOf { if (it is Line.Task) 54.0 else 32.0 } else if (TodayWidget.otterOver(this, shown)) 190.0 else null
                 }
-                Widgets.Kind.HABITS -> Habits.shown(this, shown)?.size?.takeIf { it > 0 }?.let { if (prefs.habitRings(shown)) 112.0 else minOf(it, 3) * 46.0 }
+                Widgets.Kind.HABITS -> Habits.shown(this, shown)?.takeIf { it.isNotEmpty() }?.let { all -> if (prefs.habitRings(shown)) 112.0 else HabitWidget.lines(all, prefs.habitParts(shown)).take(4).let { l -> if (l[0] is HabitLine.One) l.take(3) else l }.sumOf { if (it is HabitLine.One) 46.0 else 28.0 } }
                 Widgets.Kind.ISSUES -> IssueWidget.Line.of(IssueWidget.shown(this, shown).orEmpty()).take(4).takeIf { it.isNotEmpty() }?.sumOf { if (it is IssueWidget.Line.One) 46.0 else 28.0 }
             }
         }
@@ -960,7 +971,7 @@ private class WidgetPreview(context: Context, private val shown: Int, private va
                 Widgets.Kind.HABITS -> {
                     val rings = Prefs(context).habitRings(shown)
                     widget = HabitWidget.frame(context, shown, wide, preview = true).apply(context, this)
-                    fill(widget.findViewById(if (rings) R.id.rings else R.id.list), Habits.shown(context, shown).orEmpty().take(4).map { HabitWidget.habit(Look.of(context, shown), it, today, wide, rings, Prefs(context).habitWeek(shown)) })
+                    fill(widget.findViewById(if (rings) R.id.rings else R.id.list), HabitWidget.lines(Habits.shown(context, shown).orEmpty(), !rings && Prefs(context).habitParts(shown)).take(4).mapIndexed { i, l -> HabitWidget.line(Look.of(context, shown), l, today, wide, rings, Prefs(context).habitWeek(shown), i == 0) })
                 }
                 Widgets.Kind.ISSUES -> {
                     widget = IssueWidget.frame(context, shown, wide, preview = true).apply(context, this)
