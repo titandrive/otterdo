@@ -35,7 +35,7 @@ Without a connection the widget keeps showing the last list. What you add, chang
 
 - **Tap the title** to choose the layout: 7 days with a dot for each, or a large ring for each habit with just today. In its settings the 7 days are the last ones or this week, from the day you pick. They can stand under the time of day they are for. Pick which habits it shows there too; each widget keeps its own choice.
 - **Tap a ring** to log today, and again to take it back. A habit with an amount, like 8 glasses, goes up a step per tap, past its goal too.
-- **Tap the dots** to log a day you forgot, or to take back an amount.
+- **Tap the dots** to log a day you forgot, or to take back an amount. A red cross is a day you slipped on a habit to avoid.
 - **Tap a name** to open the habit in OpenTodo. With the large rings it opens the last days, as there are no dots.
 
 ## The issues widget

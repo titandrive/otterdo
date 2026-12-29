@@ -221,7 +221,7 @@ class HabitWidget : AppWidgetProvider() {
                 DayState.DONE, DayState.TINY, DayState.PARTIAL -> R.drawable.ic_dot to color
                 DayState.PENDING -> R.drawable.ic_dot_ring to color
                 DayState.MISSED -> R.drawable.ic_dot to R.color.surface1
-                DayState.SLIPPED -> R.drawable.ic_dot to R.color.red
+                DayState.SLIPPED -> R.drawable.ic_dot_slip to R.color.red
                 else -> R.drawable.ic_dot_small to R.color.surface2
             }
             v.setImageViewResource(id, picture)
