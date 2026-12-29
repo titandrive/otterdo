@@ -15,13 +15,13 @@ Not affiliated with OpenTodo.
 
 ## Setup
 
-1. Install the app and add the **Otterdo** widget to your home screen.
+1. Download the app from the [latest release](https://github.com/titandrive/otterdo/releases/latest), install it and add the **Otterdo** widget to your home screen.
 2. In OpenTodo, go to **Settings → Integrations → API tokens → New token** and give it full access.
 3. Tap the widget, enter your server's address and the token, and tap **Connect**.
 
 The app lists your widgets, each with a page of its own, and what they share: the server, notifications, the calendar and updates. Quick add and Yapper are on the page of the tasks widget. Long-press a widget and choose to configure it to go straight to its page. Each habits and issues widget has a theme, font, size and opacity of its own; the main widget's are also those of the app's panes. Any of them can go without its header, to take less room.
 
-## The widget
+## The task widget
 
 <img src="docs/pictures/tasks.png" alt="Today by time of day, and Upcoming" width="800">
 
@@ -34,6 +34,61 @@ The app lists your widgets, each with a page of its own, and what they share: th
 <img src="docs/pictures/done.png" alt="The otter over an empty list, dark and light" width="640">
 
 Without a connection the widget keeps showing the last list. What you add, change or tick is saved on the phone and sent once the server can be reached.
+
+### Quick add
+
+<img src="docs/pictures/panes.png" alt="Quick add, an open task, and the menu under the title" width="640">
+
+Type a task the way you'd say it. The dates, projects and labels it recognizes are highlighted as you type.
+
+| You type | You get |
+| --- | --- |
+| `Pay rent tomorrow 9am #Home @bills p1` | Pay rent, due tomorrow at 9 am, in Home, labeled bills, priority 1 |
+| `Water the plants every monday` | A task that repeats every Monday |
+| `Call the bank friday 2pm remind me 30 minutes before` | Due Friday at 2 pm, with a reminder at 1:30 |
+| `Send the form by friday` | A deadline on Friday |
+
+Days and times can be typed short:
+
+| For | Type any of |
+| --- | --- |
+| Today | `today`, `tod`, `tdy` |
+| Tomorrow | `tomorrow`, `tom`, `tmr`, `tmrw` |
+| A weekday | `friday`, `fri` |
+| 9 in the morning | `9am`, `9a`, `0900`, `9:00`, `at 9` |
+| 9:30 in the evening | `9:30pm`, `930pm`, `930p`, `2130`, `21:30` |
+
+So `Dentist tom 930a` is tomorrow at 9:30 am. Without `a` or `p`, a time without a colon needs all four digits: `0900`, not `900`.
+
+It reads the line with OpenTodo's own parser, on the phone. Long-press the date button to set the date to today.
+
+### Yapper
+
+Tap the microphone and talk. Tasks appear while you're still speaking, with their dates, sub-tasks and projects, and nothing is added until you tap **Add**.
+
+<img src="docs/pictures/yapper.png" alt="Several tasks from one sentence, eggs added to tomorrow's grocery list, and a choice between two packing lists" width="640">
+
+- **Change the list by voice:** "make that Friday", "add eggs to the store one", "never mind the dentist".
+- **Or by hand:** tap a task to edit it.
+- **Tap the microphone** to pause and go on. The arrow clears the list and starts over, with 5 seconds to undo.
+
+You can also add to a task you already have: "add eggs to tomorrow's grocery list". The task is shown before anything is added, and if several could be meant, they are numbered: tap one or say "number two". If there is none, a new list is made.
+
+It uses Claude (Haiku 5.5) or ChatGPT (GPT-6 Luna), whichever you choose in the widget's settings, with your own API key from [Anthropic](https://platform.claude.com) or [OpenAI](https://platform.openai.com). Both are paid per use; a Claude or ChatGPT subscription is something else.
+
+#### Which project a task goes to
+
+A project you name out loud always wins. Otherwise it depends on **Default location** in the settings: the Inbox, the last one used, a project you pick, or **Smart selection**.
+
+Smart selection goes by the notes on your projects in OpenTodo. Write what belongs in a project after `Otterdo:`, at the start of a line:
+
+```
+Otterdo: Anything about the house, repairs and the garden.
+```
+
+Only that paragraph is read. The rest of the note, and any note without `Otterdo:`, is ignored. When no project clearly fits, Yapper picks the closest one. Turn off **Always pick a project** to have those tasks go to the Inbox instead.
+
+A project without an `Otterdo:` note only gets the tasks you name it for. If no project has one, everything else goes to the Inbox.
 
 ## The habits widget
 
@@ -64,49 +119,6 @@ New issues also come as notifications, with or without the widget; a switch in t
 
 OpenTodo imports only issues assigned to you unless you tell it otherwise. For every new issue in a repository, edit the connection there and choose **all issues in these repositories**.
 
-## Quick add
-
-<img src="docs/pictures/panes.png" alt="Quick add, an open task, and the menu under the title" width="640">
-
-Type a task the way you'd say it. The dates, projects and labels it recognizes are highlighted as you type.
-
-| You type | You get |
-| --- | --- |
-| `Pay rent tomorrow 9am #Home @bills p1` | Pay rent, due tomorrow at 9 am, in Home, labeled bills, priority 1 |
-| `Water the plants every monday` | A task that repeats every Monday |
-| `Call the bank friday 2pm remind me 30 minutes before` | Due Friday at 2 pm, with a reminder at 1:30 |
-| `Send the form by friday` | A deadline on Friday |
-
-It reads the line with OpenTodo's own parser, on the phone. Long-press the date button to set the date to today.
-
-## Yapper
-
-Tap the microphone and talk. Tasks appear while you're still speaking, with their dates, sub-tasks and projects, and nothing is added until you tap **Add**.
-
-<img src="docs/pictures/yapper.png" alt="Several tasks from one sentence, eggs added to tomorrow's grocery list, and a choice between two packing lists" width="640">
-
-- **Change the list by voice:** "make that Friday", "add eggs to the store one", "never mind the dentist".
-- **Or by hand:** tap a task to edit it.
-- **Tap the microphone** to pause and go on. The arrow clears the list and starts over, with 5 seconds to undo.
-
-You can also add to a task you already have: "add eggs to tomorrow's grocery list". The task is shown before anything is added, and if several could be meant, they are numbered: tap one or say "number two". If there is none, a new list is made.
-
-It uses Claude (Haiku 5.5) or ChatGPT (GPT-6 Luna), whichever you choose in the widget's settings, with your own API key from [Anthropic](https://platform.claude.com) or [OpenAI](https://platform.openai.com). Both are paid per use; a Claude or ChatGPT subscription is something else.
-
-### Which project a task goes to
-
-A project you name out loud always wins. Otherwise it depends on **Default location** in the settings: the Inbox, the last one used, a project you pick, or **Smart selection**.
-
-Smart selection goes by the notes on your projects in OpenTodo. Write what belongs in a project after `Otterdo:`, at the start of a line:
-
-```
-Otterdo: Anything about the house, repairs and the garden.
-```
-
-Only that paragraph is read. The rest of the note, and any note without `Otterdo:`, is ignored. When no project clearly fits, Yapper picks the closest one. Turn off **Always pick a project** to have those tasks go to the Inbox instead.
-
-A project without an `Otterdo:` note only gets the tasks you name it for. If no project has one, everything else goes to the Inbox.
-
 ## Reminders
 
 The widget can show your OpenTodo reminders as notifications, with up to three buttons that you choose and order in the settings: **Complete**, **Schedule**, **Snooze**, **Tomorrow**, **This weekend** and **Snooze for…**. The phone sets the alarms itself, so there is no push service involved. If the OpenTodo app also sends you notifications, turn those off so each reminder shows once.
@@ -116,7 +128,7 @@ The widget can show your OpenTodo reminders as notifications, with up to three b
 <img src="docs/pictures/settings.png" alt="The app and the page of the tasks widget, dark and light" width="800">
 
 - **Updates:** check every 15, 30 or 60 minutes, or **Live**, which refreshes the moment a task changes. Live keeps a connection open and shows a silent notification.
-- **Theme:** follows the theme you use in OpenTodo, or pick another one.
+- **Theme:** all the same themes as OpenTodo: the built-in ones, those added to your server, and custom themes you made yourself. It follows the theme you use in OpenTodo, light and dark, or you can pick another one.
 - **Font:** Inter like OpenTodo, the system font, or a TTF or OTF file of your own, and its size.
 - **Background opacity**, haptics, how many days Upcoming shows, snooze length, week start and weekend, the default location for new tasks, the otter, and what a tap on the empty widget opens.
 
