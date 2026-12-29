@@ -380,7 +380,7 @@ object RowViews {
         val d = context.resources.displayMetrics.density
         val low = label == null && r.reminders == 0 && r.labels.isEmpty() && !r.waiting
         v.setViewPadding(R.id.line, (minOf(r.depth, 3) * 28 * d).toInt(), 0, 0, 0)
-        v.setViewPadding(R.id.open, 0, ((if (low) 6.5f else 3.5f) * d).toInt(), (13.2f * d).toInt(), ((if (low) 6.5f else 2.5f) * d).toInt())
+        v.setViewPadding(R.id.open, 0, ((if (low) 6f else 3f) * d).toInt(), (13.2f * d).toInt(), ((if (low) 6f else 2f) * d).toInt())
         v.setViewVisibility(R.id.details, if (low) View.GONE else View.VISIBLE)
 
         // The project: beside the title of a low row, else at the end of the line under it; not for a sub-task in its parent's.

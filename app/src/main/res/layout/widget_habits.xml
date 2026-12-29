@@ -87,10 +87,12 @@
                 android:textColor="@color/subtext1"
                 android:textSize="12.45sp" />
         </FrameLayout>
+        <!-- Drawn up into the empty foot of the header, as in the main widget. -->
         <ListView
             android:id="@+id/list"
             android:layout_width="match_parent"
             android:layout_height="0dp"
+            android:layout_marginTop="-6dp"
             android:layout_weight="1"
             android:divider="@null"
             android:dividerHeight="0dp"
@@ -100,6 +102,7 @@
             android:id="@+id/rings"
             android:layout_width="match_parent"
             android:layout_height="0dp"
+            android:layout_marginTop="-6dp"
             android:layout_weight="1"
             android:columnWidth="80dp"
             android:gravity="center_horizontal"

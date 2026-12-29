@@ -131,7 +131,7 @@ class HabitWidget : AppWidgetProvider() {
             val state = h.state(day, day)
             val open = h.open(day)
 
-            ring(context, v, h, state, open, color, pen.px(if (rings) 46f else 20f))
+            ring(context, v, h, state, open, color, pen.px(if (rings) 46f else 18f))
             v.setContentDescription(R.id.check, context.getString(if (h.goal == 0.0 && (DayState.full(state) != h.avoid)) R.string.habit_undo else R.string.habit_log, h.title))
             // How much is asked for in OpenTodo, whose page for the habit has the field.
             val page = RowAction.fillApp("/habits/" + Uri.encode(h.id))
@@ -141,8 +141,8 @@ class HabitWidget : AppWidgetProvider() {
             if (!rings) v.setOnClickFillInIntent(R.id.days, RowAction.fillWeek(h.id))
 
             val shown = if (rings) 0 else days(width, pen)
-            val room = if (rings) pen.px(76f) else width - pen.px(48f + 14f + shown * DAY + 6f)
-            pen.write(v, R.id.habit_title, h.title.ifBlank { context.getString(R.string.habit) }, if (open) R.color.text else R.color.subtext0, if (rings) 12.45f else 13.75f, room, center = rings)
+            val room = if (rings) pen.px(76f) else width - pen.px(48f + 13.2f + shown * DAY + 6f)
+            pen.write(v, R.id.habit_title, h.title.ifBlank { context.getString(R.string.habit) }, if (open) R.color.text else R.color.subtext0, if (rings) 12.45f else 13.75f, room, lines = if (rings) 1 else 2, center = rings)
             val facts = facts(context, h, day, rings)
             val streak = if (h.streak > 0) h.streak.toString() else context.getString(R.string.habit_no_streak)
             // The large rings have room for one thing: how far today is, for a habit that is counted.
@@ -150,7 +150,7 @@ class HabitWidget : AppWidgetProvider() {
             val flame = !rings || facts == null
             v.setViewVisibility(R.id.flame, if (flame) View.VISIBLE else View.GONE)
             v.tint(context, R.id.flame, if (h.streak > 0) R.color.peach else R.color.muted)
-            pen.write(v, R.id.habit_facts, said, R.color.subtext1, if (rings) 11.5f else 12.45f, room - if (flame) pen.px(15f) else 0)
+            pen.write(v, R.id.habit_facts, said, R.color.subtext1, if (rings) 11.5f else 12.45f, room - if (flame) pen.px(15.4f) else 0)
 
             if (!rings) {
                 v.setViewVisibility(R.id.days, if (shown > 0) View.VISIBLE else View.GONE)

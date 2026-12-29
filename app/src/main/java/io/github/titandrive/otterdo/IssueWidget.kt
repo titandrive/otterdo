@@ -285,14 +285,14 @@ class IssueWidget : AppWidgetProvider() {
                 }
                 is Line.One -> RemoteViews(context.packageName, if (pen.draws) R.layout.widget_issue_drawn else R.layout.widget_issue).also { v ->
                     val r = line.row
-                    val room = width - pen.px(48f + 14f)
+                    val room = width - pen.px(48f + 13.2f)
                     v.setImageViewResource(R.id.ring, if (r.done) R.drawable.ic_ring_done else R.drawable.ic_issue)
                     v.tint(context, R.id.ring, if (r.done) R.color.muted else R.color.green)
                     v.setContentDescription(R.id.check, context.getString(if (r.done) R.string.habit_undo else R.string.issue_done, r.title))
                     v.setOnClickFillInIntent(R.id.check, RowAction.fillComplete(r.id))
                     // One without an address opens as the task it is.
                     v.setOnClickFillInIntent(R.id.open, r.issue.url?.let { RowAction.fillWeb(it) } ?: RowAction.fillOpen(r.id))
-                    pen.write(v, R.id.issue_title, r.title, if (r.done) R.color.muted else R.color.text, 13.75f, room, struck = r.done)
+                    pen.write(v, R.id.issue_title, r.title, if (r.done) R.color.muted else R.color.text, 13.75f, room, lines = 2, struck = r.done)
                     pen.write(v, R.id.issue_number, r.issue.number, R.color.subtext1, 12.45f, room)
                 }
             }
