@@ -334,6 +334,15 @@ class ModelTest {
         assertEquals("slipped" to 0, slip.state(day, day) to slip.streak)
         assertEquals("done", slip.with(slip.tap(day, 0, 0)!!).state(day, day))
 
+        // It counts from tomorrow only: today can be logged there and back all the same, but not one that starts later.
+        val early = habit("early") { put("mode", "avoid").put("current_date", today.plusDays(1).toString()) }
+        assertEquals("done", early.state(day, day))
+        val slipped = early.with(early.tap(day, 0, 0)!!)
+        assertEquals("slipped", slipped.state(day, day))
+        assertEquals("done", slipped.with(slipped.tap(day, 0, 0)!!).state(day, day))
+        assertNull(early.state(today.minusDays(1).toString(), day))
+        assertNull(habit("later") { put("mode", "avoid").put("current_date", today.plusDays(3).toString()) }.tap(day, 0, 0))
+
         // So many times a week: the count goes up, not the streak of weeks.
         val gym = habit("gym", day to "rest") { put("target", 3).put("period", "week").put("kept", 1) }
         assertEquals(2 to 4, gym.with(gym.tap(day, 0, 0)!!).let { it.kept to it.streak })

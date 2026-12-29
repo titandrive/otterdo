@@ -136,14 +136,16 @@ class HabitWidget : AppWidgetProvider() {
             v.setContentDescription(R.id.check, context.getString(if (h.goal == 0.0 && (DayState.full(state) != h.avoid)) R.string.habit_undo else R.string.habit_log, h.title))
             // How much is asked for in OpenTodo, whose page for the habit has the field.
             val page = RowAction.fillApp("/habits/" + Uri.encode(h.id))
-            v.setOnClickFillInIntent(R.id.check, if (h.ask || !open) page else RowAction.fillHabit(h.id))
+            v.setOnClickFillInIntent(R.id.check, if (!open) RowAction.fillWeek(h.id) else if (h.ask) page else RowAction.fillHabit(h.id))
             // The large rings have no days to tap, so there the name leads to them.
             v.setOnClickFillInIntent(R.id.open, if (rings) RowAction.fillWeek(h.id) else page)
             if (!rings) v.setOnClickFillInIntent(R.id.days, RowAction.fillWeek(h.id))
 
             val shown = if (rings) 0 else days(width, pen)
             val room = if (rings) pen.px(76f) else width - pen.px(48f + 13.2f + shown * DAY + 6f)
-            pen.write(v, R.id.habit_title, h.title.ifBlank { context.getString(R.string.habit) }, if (open) R.color.text else R.color.subtext0, if (rings) 12.45f else 13.75f, room, lines = if (rings) 1 else 2, center = rings)
+            // Checked today: done, or for one to avoid, slipped.
+            val checked = open && if (h.avoid) state == DayState.SLIPPED else DayState.full(state)
+            pen.write(v, R.id.habit_title, h.title.ifBlank { context.getString(R.string.habit) }, if (checked) R.color.muted else if (open) R.color.text else R.color.subtext0, if (rings) 12.45f else 13.75f, room, lines = if (rings) 1 else 2, center = rings, struck = checked)
             val facts = facts(context, h, day, rings)
             val streak = if (h.streak > 0) h.streak.toString() else context.getString(R.string.habit_no_streak)
             // The large rings have room for one thing: how far today is, for a habit that is counted.

@@ -61,6 +61,7 @@ data class Habit(
         val open = s == DayState.PENDING || s == DayState.UPCOMING
         return when {
             avoid && s == DayState.UPCOMING && day <= today -> DayState.DONE
+            s == null && day == today && early(today) -> DayState.DONE
             avoid || !open -> s
             day < today -> DayState.MISSED
             // One that waits since an earlier day can be done today.
@@ -68,6 +69,9 @@ data class Habit(
             else -> DayState.UPCOMING
         }
     }
+
+    /** To avoid, and counted from tomorrow only: today can be logged all the same, which has it count from today ([Habits.send]). */
+    fun early(today: String): Boolean = avoid && current == LocalDate.parse(today).plusDays(1).toString()
 
     /** [day] can be logged: it is one of the habit's days, and not ahead. */
     fun open(day: String, today: String = day): Boolean = day <= today && state(day, today).let { it != null && it != DayState.UPCOMING }
@@ -260,8 +264,9 @@ object Habits {
             val body = JSONObject().put("date", t.day).put("timezone", zone)
             if (t.amount != null) body.put("set_amount", t.amount) else body.put("state", t.state)
             try {
+                if (t.state == DayState.SLIPPED && was?.early(t.day) == true) back(api, t, was.current)
                 val answer = api.post("/habits/${enc(t.id)}/log", body)
-                if (t.state == DayState.CLEAR && was?.avoid == false) back(api, t, answer)
+                if (t.state == DayState.CLEAR && was != null) back(api, t, answer.optJSONObject("habit")?.str("current_date"))
                 synchronized(lock) {
                     // Kept as answered until the read that follows, so nothing flickers.
                     val now = was?.with(t, LocalDate.now().toString())
@@ -278,11 +283,12 @@ object Habits {
 
     /**
      * A day taken back is due again, as the web app does it (web/src/lib/habitLog.ts planUncheck):
-     * the server only takes the record away, and would have the day missed. Not when a later day was
+     * the server only takes the record away, and would have the day missed. One to avoid counts from
+     * its date on, so with that ahead the day would be none of its own any more. Not when a later day was
      * logged since, nor for a task whose start or deadline would have to move along.
      */
-    private fun back(api: Api, t: HabitTap, answer: JSONObject) {
-        if (t.day != LocalDate.now().toString() || (answer.optJSONObject("habit")?.str("current_date") ?: return) <= t.day) return
+    private fun back(api: Api, t: HabitTap, current: String?) {
+        if (t.day != LocalDate.now().toString() || (current ?: return) <= t.day) return
         val task = api.get("/tasks/${enc(t.id)}").let { it.optJSONObject("task") ?: it }
         val due = task.optJSONObject("due") ?: return
         if ((due.str("date") ?: return) <= t.day || !task.isNull("deadline") || !task.isNull("start")) return
