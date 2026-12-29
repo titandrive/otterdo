@@ -4,6 +4,8 @@ An Android home-screen widget for [OpenTodo](https://github.com/OpenTodoApp/Open
 
 Not affiliated with OpenTodo.
 
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/titandrive/otterdo"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="60"></a>
+
 <img src="docs/pictures/home.png" alt="The tasks, habits and issues widgets on a home screen, dark and light" width="640">
 
 ## What you need
