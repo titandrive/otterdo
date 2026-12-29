@@ -41,6 +41,8 @@ data class Task(
     val inbox: Boolean = false,
     /** A repeating task tracked as a habit. */
     val habit: Boolean = false,
+    /** A habit to keep from: kept unless a slip is logged, so there is nothing to tick and no list of tasks shows it. */
+    val avoid: Boolean = false,
     /** How it repeats, as OpenTodo words it (`every 2 weeks`); null when it does not, or when that is not known yet. */
     val rule: String? = null,
     /** The part of the day it was given, one of [DayPart], or null. */
@@ -52,12 +54,13 @@ data class Task(
         .put("due", due?.let { JSONObject().put("date", it.date).put("time", it.time ?: JSONObject.NULL).put("tz", it.tz ?: JSONObject.NULL) } ?: JSONObject.NULL)
         .put("deadline", deadline ?: JSONObject.NULL).put("start", start ?: JSONObject.NULL).put("start_time", startTime ?: JSONObject.NULL)
         .put("labels", JSONArray(labels)).put("recurrence", if (recurring) rule ?: UNKNOWN else JSONObject.NULL)
-        .put("assignee_id", assigneeId ?: JSONObject.NULL).put("position", position).put("inbox", inbox).put("habit", habit)
+        .put("assignee_id", assigneeId ?: JSONObject.NULL).put("position", position).put("inbox", inbox).put("habit", habit).put("habit_mode", if (avoid) AVOID else "")
         .put("evening", part == DayPart.EVENING).put("day_part", part?.takeIf { it != DayPart.EVENING } ?: JSONObject.NULL)
 
     companion object {
         /** Stands in the cache for a rule that was not kept. */
         private const val UNKNOWN = "x"
+        const val AVOID = "avoid"
         private val DATE = Regex("""\d{4}-\d\d-\d\d""")
         private val TIME = Regex("""\d\d:\d\d""")
 
@@ -90,6 +93,7 @@ data class Task(
                 position = o.optDouble("position", 0.0),
                 inbox = o.optBoolean("inbox", false),
                 habit = o.optBoolean("habit", false),
+                avoid = o.optBoolean("habit", false) && o.str("habit_mode") == AVOID,
                 rule = o.str("recurrence")?.takeIf { it != UNKNOWN },
                 part = DayPart.of(o),
             )
@@ -140,9 +144,12 @@ data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptyS
     /** The page of the OpenTodo app that shows this list. */
     val path: String get() = when (kind) { UPCOMING -> "/upcoming"; INBOX -> "/inbox"; else -> "/today" }
 
-    /** Whether [t] passes the ticked projects and labels, and is no hidden habit. Every Inbox task is without a project, so projects do not narrow the Inbox. */
+    /** Whether [t] is something to tick, and not a habit when those are hidden. */
+    fun shows(t: Task): Boolean = !t.avoid && !(hideHabits && t.habit)
+
+    /** Whether [t] passes the ticked projects and labels, and is no hidden habit nor one to keep from. Every Inbox task is without a project, so projects do not narrow the Inbox. */
     fun keeps(t: Task): Boolean =
-        !(hideHabits && t.habit) && (kind == INBOX || projects.isEmpty() || (t.projectId ?: NO_PROJECT) in projects) && (labels.isEmpty() || t.labels.any { it in labels })
+        shows(t) && (kind == INBOX || projects.isEmpty() || (t.projectId ?: NO_PROJECT) in projects) && (labels.isEmpty() || t.labels.any { it in labels })
 
     fun toJson(): JSONObject = JSONObject().put("kind", kind).put("projects", JSONArray(projects.toList())).put("labels", JSONArray(labels.toList())).put("hideHabits", hideHabits).put("parts", parts)
 
@@ -393,7 +400,7 @@ class Snapshot(
         val mine = open.filter { spec.keeps(it) }
         // Steps without a day of their own go where their parent goes.
         val steps = if (spec.kind == ViewSpec.INBOX) emptyList() else open
-            .filter { it.parentId != null && it.due == null && it.deadline == null && it.start == null && !(spec.hideHabits && it.habit) }
+            .filter { it.parentId != null && it.due == null && it.deadline == null && it.start == null && spec.shows(it) }
             .sortedWith(compareBy({ it.position }, { it.id })).toList()
         return nested(steps, when (spec.kind) {
             ViewSpec.UPCOMING -> agenda(mine.toList(), today, now, zone).let { rows ->
@@ -645,9 +652,10 @@ class Snapshot(
             }
             // One day of a habit, open apart from it (ticked and taken back), is a task of its own that only names its series.
             fun ofHabit(o: JSONObject) = o.str("series_id")?.let { byId[it] }?.optBoolean("habit", false) == true
+            fun ofAvoid(o: JSONObject) = ofHabit(o) && byId[o.str("series_id")]?.str("habit_mode") == Task.AVOID
             // The parents of open sub-tasks too, whatever they lack: a sub-task's pane names them and goes back to them.
             val parents = all.mapNotNullTo(HashSet()) { o -> Task.parseOpen(o)?.parentId }
-            val dated = all.mapNotNull { o -> Task.parseOpen(o)?.let { it.copy(inbox = inInbox(o), habit = it.habit || ofHabit(o)) } }
+            val dated = all.mapNotNull { o -> Task.parseOpen(o)?.let { it.copy(inbox = inInbox(o), habit = it.habit || ofHabit(o), avoid = it.avoid || ofAvoid(o)) } }
                 .filter { it.inbox || it.due != null || it.deadline != null || (it.start != null && it.start != "someday") || it.parentId != null || it.id in parents }
             val ids = dated.mapTo(HashSet()) { it.id }
             val counts = HashMap<String, Int>()

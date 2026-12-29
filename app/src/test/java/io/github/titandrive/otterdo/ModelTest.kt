@@ -489,6 +489,14 @@ class ModelTest {
         assertEquals(listOf("bins"), rows(h, hiding))
         assertEquals(listOf("bins"), rows(Snapshot.parse(h.toJson().toString())!!, hiding))
         assertEquals(hiding, ViewSpec.parse(hiding.toJson().toString()))
+
+        // One to keep from has nothing to tick: no list shows it, nor a day of it, also from the cache.
+        val kept = snapshot(
+            task("sugar", "due" to due("2026-12-20"), "recurrence" to "every day", "habit" to true, "habit_mode" to "avoid"),
+            task("sugar-day", "due" to due("2026-12-20"), "series_id" to "sugar"),
+            task("run", "due" to due("2026-12-20"), "recurrence" to "every day", "habit" to true, "habit_mode" to ""),
+        )
+        for (s in listOf(kept, Snapshot.parse(kept.toJson().toString())!!)) for (kind in listOf(ViewSpec.TODAY, ViewSpec.UPCOMING)) assertEquals(listOf("run"), rows(s, ViewSpec(kind)))
         assertEquals(ViewSpec(), ViewSpec.parse(null))
         assertTrue(spec.filtered)
         assertFalse(ViewSpec(ViewSpec.INBOX, projects = setOf("h")).filtered)
