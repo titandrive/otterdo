@@ -15,11 +15,17 @@ import android.widget.RemoteViewsService
 
 /** The widgets of this app: the refresh job runs while any of them is on a home screen, or notifications are on, which come from it too. */
 object Widgets {
-    enum class Kind { TASKS, HABITS, ISSUES }
+    enum class Kind(val title: String, val icon: Int, val provider: Class<out AppWidgetProvider>) {
+        TASKS("Tasks", R.drawable.ic_lines, TodayWidget::class.java),
+        HABITS("Habits", R.drawable.ic_habit, HabitWidget::class.java),
+        ISSUES("Issues", R.drawable.ic_issue, IssueWidget::class.java),
+    }
+
+    /** The widgets of [kind] on the home screen. */
+    fun ids(context: Context, kind: Kind): List<Int> = AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, kind.provider)).toList()
 
     /** The looks there are beside the app's: one for each habits and issues widget. */
-    fun looks(context: Context): List<Prefs> = listOf(HabitWidget::class.java, IssueWidget::class.java)
-        .flatMap { AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, it)).toList() }.map { Prefs(Look.of(context, it)) }
+    fun looks(context: Context): List<Prefs> = listOf(Kind.HABITS, Kind.ISSUES).flatMap { ids(context, it) }.map { Prefs(Look.of(context, it)) }
 
     /** Which of them the widget [id] is; the main one when Android does not know it. */
     fun kind(context: Context, id: Int): Kind = when (AppWidgetManager.getInstance(context).getAppWidgetInfo(id)?.provider?.className) {

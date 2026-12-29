@@ -57,9 +57,9 @@ object OwnTheme {
     val DARK = Swatch(0xff24273a.toInt(), 0xff1e2030.toInt(), 0xffcad3f5.toInt(), listOf(0xffc6a0f6.toInt(), 0xfff5a97f.toInt(), 0xff8aadf4.toInt()))
 }
 
-/** A row that opens something: a title over a note, a picture before them, and what is set and a chevron after. */
+/** A row that opens something: a title over a note, a picture before them, and what is set and a chevron, or [action], after. */
 @Composable
-fun NavRow(title: String, subtitle: String?, leading: (@Composable () -> Unit)? = null, enabled: Boolean = true, value: String? = null, onClick: () -> Unit) {
+fun NavRow(title: String, subtitle: String?, leading: (@Composable () -> Unit)? = null, enabled: Boolean = true, value: String? = null, action: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val tick = rememberHaptic()
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -79,7 +79,7 @@ fun NavRow(title: String, subtitle: String?, leading: (@Composable () -> Unit)? 
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = noteColor(), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         value?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 8.dp)) }
-        Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        action?.invoke() ?: Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
     }
 }
 

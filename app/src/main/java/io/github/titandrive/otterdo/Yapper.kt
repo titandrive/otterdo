@@ -271,7 +271,7 @@ class YapperActivity : SheetActivity() {
     private fun clock(): String = LocalTime.now().let { "%02d:%02d".format(it.hour, it.minute) }
 
     private fun settings() {
-        startActivity(Intent(this, SettingsActivity::class.java))
+        startActivity(SettingsActivity.intent(this, if (Prefs(this).configured) Page.YAPPER else Page.HOME))
         finish()
     }
 

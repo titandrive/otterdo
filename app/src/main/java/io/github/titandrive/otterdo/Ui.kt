@@ -179,6 +179,20 @@ fun PageHeader(title: String, onBack: () -> Unit) {
 /** A settings card: an icon in a small tile and a title, then its settings. */
 @Composable
 fun SectionCard(title: String, icon: Int, action: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+    PlainCard {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
+            IconTile(icon)
+            Spacer(Modifier.width(12.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            action?.invoke()
+        }
+        content()
+    }
+}
+
+/** A card without a title, on a page that is about it alone. */
+@Composable
+fun PlainCard(content: @Composable () -> Unit) {
     Card(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
@@ -188,15 +202,16 @@ fun SectionCard(title: String, icon: Int, action: (@Composable () -> Unit)? = nu
         elevation = CardDefaults.cardElevation(0.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
-                IconTile(icon)
-                Spacer(Modifier.width(12.dp))
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                action?.invoke()
-            }
-            content()
-        }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+    }
+}
+
+/** A card of rows that open pages, under a heading. */
+@Composable
+fun RowsCard(title: String, content: @Composable () -> Unit) {
+    Column {
+        Text(title, style = MaterialTheme.typography.labelLarge, color = noteColor(), modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
+        PlainCard(content)
     }
 }
 
@@ -352,10 +367,6 @@ fun Field(value: String, onChange: (String) -> Unit, label: String, type: Keyboa
         modifier = Modifier.fillMaxWidth(),
     )
 }
-
-/** Whether the keyboard is up. */
-@Composable
-fun keyboardUp(): Boolean = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
 /** Fields with their button below them: while one is typed in, the whole of it is kept in view above the keyboard. */
 @OptIn(ExperimentalFoundationApi::class)
