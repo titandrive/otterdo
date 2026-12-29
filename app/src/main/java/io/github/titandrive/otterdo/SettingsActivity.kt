@@ -788,6 +788,39 @@ class SettingsActivity : ComponentActivity() {
 
     /** What is set for this widget alone: how a habits widget shows them and which, or an issues widget's repositories. */
     @Composable
+    private fun IssueFilters(version: Int, changed: () -> Unit) {
+        var filter by remember { mutableStateOf(prefs.issueFilter(shown)) }
+        var open by remember { mutableStateOf("") }
+        val labels = remember(version) { IssueWidget.labels(this, shown) }
+        fun set(f: IssueFilter) {
+            filter = f
+            prefs.setIssueFilter(shown, f)
+            IssueWidget.redrawAll(this)
+            changed()
+        }
+        val ids = labels.mapTo(HashSet()) { it.first }
+        if (labels.isNotEmpty()) {
+            NavRow(title = getString(R.string.issues_only), subtitle = null, value = IssueFilter.labels(this, labels, filter.only, R.string.issues_any)) { open = "only" }
+            NavRow(title = getString(R.string.issues_not), subtitle = null, value = IssueFilter.labels(this, labels, filter.not, R.string.issues_none)) { open = "not" }
+        }
+        val days = { n: Int -> IssueFilter.days(this, n) }
+        val sort = { s: IssueFilter.Sort -> IssueFilter.sort(this, s) }
+        val max = { n: Int -> IssueFilter.max(this, n) }
+        NavRow(title = getString(R.string.issues_added), subtitle = null, value = days(filter.days)) { open = "days" }
+        NavRow(title = getString(R.string.issues_sort), subtitle = null, value = sort(filter.sort)) { open = "sort" }
+        NavRow(title = getString(R.string.issues_max), subtitle = null, value = max(filter.max)) { open = "max" }
+        val close = { open = "" }
+        when (open) {
+            // The sheet ticks what is not hidden: here, what was picked.
+            "only" -> ChecksSheet(getString(R.string.issues_only), labels, ids - filter.only, icon = { null }, onDismiss = close) { set(filter.copy(only = ids - it)) }
+            "not" -> ChecksSheet(getString(R.string.issues_not), labels, ids - filter.not, icon = { null }, onDismiss = close) { set(filter.copy(not = ids - it)) }
+            "days" -> PickerSheet(title = getString(R.string.issues_added), options = IssueFilter.DAYS, selected = filter.days, name = days, onDismiss = close) { close(); set(filter.copy(days = it)) }
+            "sort" -> PickerSheet(title = getString(R.string.issues_sort), options = IssueFilter.Sort.entries.toList(), selected = filter.sort, name = sort, onDismiss = close) { close(); set(filter.copy(sort = it)) }
+            "max" -> PickerSheet(title = getString(R.string.issues_max), options = IssueFilter.MAX, selected = filter.max, name = max, onDismiss = close) { close(); set(filter.copy(max = it)) }
+        }
+    }
+
+    @Composable
     private fun OwnCard(version: Int, changed: () -> Unit) {
         val habits = kind == Widgets.Kind.HABITS
         val all = remember(version) {
@@ -866,6 +899,7 @@ class SettingsActivity : ComponentActivity() {
                 if (habits) HabitWidget.redrawAll(this@SettingsActivity) else IssueWidget.redrawAll(this@SettingsActivity)
                 changed()
             }
+            if (!habits) IssueFilters(version, changed)
         }
     }
 
@@ -880,7 +914,7 @@ class SettingsActivity : ComponentActivity() {
                     if (lines.isNotEmpty()) lines.sumOf { if (it is Line.Task) 54.0 else 32.0 } else if (TodayWidget.otterOver(this, shown)) 190.0 else null
                 }
                 Widgets.Kind.HABITS -> Habits.shown(this, shown)?.takeIf { it.isNotEmpty() }?.let { all -> if (prefs.habitRings(shown)) 112.0 else HabitWidget.lines(all, prefs.habitParts(shown)).take(4).let { l -> if (l[0] is HabitLine.One) l.take(3) else l }.sumOf { if (it is HabitLine.One) 46.0 else 28.0 } }
-                Widgets.Kind.ISSUES -> IssueWidget.Line.of(IssueWidget.shown(this, shown).orEmpty()).take(4).takeIf { it.isNotEmpty() }?.sumOf { if (it is IssueWidget.Line.One) 46.0 else 28.0 }
+                Widgets.Kind.ISSUES -> IssueWidget.lines(this, shown).take(4).takeIf { it.isNotEmpty() }?.sumOf { if (it is IssueWidget.Line.One) 46.0 else 28.0 }
             }
         }
         Box(
@@ -987,7 +1021,7 @@ private class WidgetPreview(context: Context, private val shown: Int, private va
                 }
                 Widgets.Kind.ISSUES -> {
                     widget = IssueWidget.frame(context, shown, wide, preview = true).apply(context, this)
-                    fill(widget.findViewById(R.id.list), IssueWidget.Line.of(IssueWidget.shown(context, shown).orEmpty()).take(5).mapIndexed { i, l -> IssueWidget.line(Look.of(context, shown), l, wide, i == 0) })
+                    fill(widget.findViewById(R.id.list), IssueWidget.lines(context, shown).take(5).mapIndexed { i, l -> IssueWidget.line(Look.of(context, shown), shown, l, wide, i == 0) })
                 }
             }
             addView(widget, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))

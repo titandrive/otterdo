@@ -207,6 +207,8 @@ class MenuActivity : SheetActivity() {
     private var projectsOpen = false
     private var labelsOpen = false
     private var pickOpen = false
+    /** Which filter of an issues widget is open, by its name: one at a time. */
+    private var filterOpen = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -261,17 +263,52 @@ class MenuActivity : SheetActivity() {
         scroll.post { scroll.scrollTo(0, at) }
     }
 
-    /** The menu of an issues widget: which repositories it shows. */
+    /** The menu of an issues widget: which repositories and issues it shows, and in which order. */
     private fun issues() {
         val at = scroll.scrollY
         items.removeAllViews()
         val rows = IssueWidget.all(this).orEmpty()
         val repos = IssueRepos.all(this)
         pick(R.string.menu_repos, R.drawable.ic_repo, repos.map { (r, name) -> Choice(r.id, name, if (r.provider == "github") R.drawable.ic_github else R.drawable.ic_repo, R.color.muted) }, IssueWidget::redrawAll) { issues() }
-        if (repos.isNotEmpty()) rule()
+        filters()
+        rule()
         row(0, 0, getString(R.string.menu_open, getString(R.string.issues))) { OpenTodo.open(this, IssueWidget.path(rows)); finish() }
         foot()
         scroll.post { scroll.scrollTo(0, at) }
+    }
+
+    /** A row for each filter of an issues widget, which opens to what there is to pick. */
+    private fun filters() {
+        val f = prefs.issueFilter(widget)
+        fun set(new: IssueFilter) {
+            prefs.setIssueFilter(widget, new)
+            IssueWidget.redrawAll(this)
+            issues()
+        }
+        /** Whether it is open. */
+        fun head(title: Int, icon: Int, note: String): Boolean {
+            row(icon, R.color.subtext1, getString(title), arrow = filterOpen == title, note = note) {
+                filterOpen = if (filterOpen == title) 0 else title
+                pickOpen = false
+                issues()
+            }
+            return filterOpen == title
+        }
+        fun <T> one(title: Int, icon: Int, all: List<T>, now: T, name: (T) -> String, pick: (T) -> IssueFilter) {
+            if (head(title, icon, name(now))) for (c in all) row(0, 0, name(c), indent = true, ticked = c == now) {
+                filterOpen = 0
+                set(pick(c))
+            }
+        }
+        val labels = IssueWidget.labels(this, widget)
+        fun some(title: Int, icon: Int, now: Set<String>, none: Int, pick: (Set<String>) -> IssueFilter) {
+            if (labels.isNotEmpty() && head(title, icon, IssueFilter.labels(this, labels, now, none))) for ((id, name) in labels) row(0, 0, name, indent = true, ticked = id in now) { set(pick(toggle(now, id))) }
+        }
+        some(R.string.issues_only, R.drawable.ic_tag, f.only, R.string.issues_any) { f.copy(only = it) }
+        some(R.string.issues_not, R.drawable.ic_eye_off, f.not, R.string.issues_none) { f.copy(not = it) }
+        one(R.string.issues_added, R.drawable.ic_cal, IssueFilter.DAYS, f.days, { IssueFilter.days(this, it) }) { f.copy(days = it) }
+        one(R.string.issues_sort, R.drawable.ic_lines, IssueFilter.Sort.entries.toList(), f.sort, { IssueFilter.sort(this, it) }) { f.copy(sort = it) }
+        one(R.string.issues_max, R.drawable.ic_hash, IssueFilter.MAX, f.max, { IssueFilter.max(this, it) }) { f.copy(max = it) }
     }
 
     private class Choice(val id: String, val name: String, val icon: Int, val tint: Int)
@@ -289,6 +326,7 @@ class MenuActivity : SheetActivity() {
         val shown = all.count { it.id !in hidden }
         row(icon, R.color.subtext1, getString(title), arrow = pickOpen, note = if (shown == all.size) getString(R.string.menu_all) else getString(R.string.menu_some, shown, all.size)) {
             pickOpen = !pickOpen
+            filterOpen = 0
             again()
         }
         if (!pickOpen) return

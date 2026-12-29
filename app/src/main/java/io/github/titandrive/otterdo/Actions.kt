@@ -52,6 +52,9 @@ object RowAction {
     /** An issue where it is tracked, at the address in [ID], and a look for new ones. */
     const val WEB = "web"
     const val ISSUES = "issues"
+    /** A repository of the issues widget, folded or not, and all its issues or the first few. */
+    const val FOLD = "fold"
+    const val MORE = "more"
 
     /**
      * The list's template is an activity, since only an activity started by the tap may open another
@@ -81,6 +84,8 @@ object RowAction {
     fun fillWeek(id: String): Intent = Intent().putExtra(KIND, WEEK).putExtra(ID, id)
     fun fillApp(path: String): Intent = Intent().putExtra(KIND, APP).putExtra(ID, path)
     fun fillWeb(url: String): Intent = Intent().putExtra(KIND, WEB).putExtra(ID, url)
+    /** [kind] is [FOLD] or [MORE], for the repository [repo] in the widget [widget]. */
+    fun fillRepo(kind: String, widget: Int, repo: String): Intent = Intent().putExtra(KIND, kind).putExtra(ID, "$widget $repo")
     fun fillComplete(id: String): Intent = Intent().putExtra(KIND, COMPLETE).putExtra(ID, id)
 
     fun kind(intent: Intent?): String? = intent?.getStringExtra(KIND)
@@ -109,6 +114,7 @@ class RowActionActivity : Activity() {
             RowAction.APP -> if (id != null) OpenTodo.open(this, id)
             RowAction.WEB -> if (id != null) web(id)
             RowAction.ISSUES -> IssueCheck.start(this)
+            RowAction.FOLD, RowAction.MORE -> if (id != null) id.substringBefore(' ').toIntOrNull()?.let { IssueWidget.toggle(this, it, id.substringAfter(' '), RowAction.kind(intent) == RowAction.FOLD) }
             RowAction.REFRESH -> TodayWidget.refresh(this)
         }
         finish()

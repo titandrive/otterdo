@@ -46,7 +46,9 @@ Without a connection the widget keeps showing the last list. What you add, chang
 - **Tap an issue** to open it where it is tracked.
 - **Tap a circle** to check it off in OpenTodo. The issue itself stays open.
 - **Tap refresh** to have OpenTodo look for new issues now. It allows 12 checks an hour.
-- **Tap the title** to pick which repositories it shows.
+- **Tap the title** to pick which repositories it shows, and to filter and sort the issues.
+- **Tap a repository** to fold it to its name and the number of its issues, and again to open it.
+- **With many issues,** the same menu can show only some labels or hide some, only those added in the last 7 or 30 days, the first few of each repository, and sort them by age or priority. Labels are there once **Use issue labels as labels** is on for the connection in OpenTodo.
 
 New issues also come as notifications, with or without the widget; a switch in the settings turns them off. They are as quick as OpenTodo's own checks, every 15 minutes at best.
 

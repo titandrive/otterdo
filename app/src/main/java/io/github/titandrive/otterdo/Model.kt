@@ -80,6 +80,8 @@ data class Task(
     val part: String? = null,
     /** The issue it was made of, on GitHub or another tracker. */
     val issue: Issue? = null,
+    /** When it was made, unix ms; 0 when that is not known. */
+    val created: Long = 0,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("title", title).put("project_id", projectId ?: JSONObject.NULL).put("parent_id", parentId ?: JSONObject.NULL)
@@ -89,7 +91,7 @@ data class Task(
         .put("labels", JSONArray(labels)).put("recurrence", if (recurring) rule ?: UNKNOWN else JSONObject.NULL)
         .put("assignee_id", assigneeId ?: JSONObject.NULL).put("position", position).put("inbox", inbox).put("habit", habit).put("habit_mode", if (avoid) AVOID else "")
         .put("evening", part == DayPart.EVENING).put("day_part", part?.takeIf { it != DayPart.EVENING } ?: JSONObject.NULL)
-        .put("origin", issue?.toJson() ?: JSONObject.NULL)
+        .put("origin", issue?.toJson() ?: JSONObject.NULL).put("created_at", created)
 
     companion object {
         /** Stands in the cache for a rule that was not kept. */
@@ -131,6 +133,7 @@ data class Task(
                 rule = o.str("recurrence")?.takeIf { it != UNKNOWN },
                 part = DayPart.of(o),
                 issue = Issue.of(o.optJSONObject("origin")),
+                created = o.optLong("created_at", 0),
             )
         }
     }

@@ -368,6 +368,37 @@ class ModelTest {
     }
 
     @Test
+    fun issuesAreFilteredSortedAndCut() {
+        val day = 86_400_000L
+        val now = 100 * day
+        fun row(ref: String, priority: Int = 4, created: Long = now, vararg labels: String) = IssueWidget.Row(ref, ref, Issue(ref, null, "github"), "p", false, priority, labels.toList(), created)
+        val rows = listOf(row("me/app#1", 4, now - 40 * day, "bug"), row("me/app#2", 1, now - 8 * day, "bug", "later"), row("me/app#3", 2, now), row("me/app#4", 4, 0, "idea"), row("Me/Zoo#5"))
+        fun taken(f: IssueFilter, known: Set<String> = setOf("bug", "later", "idea")) = rows.filter { f.takes(it, known, now) }.map { it.issue.number }
+        assertEquals(listOf("#1", "#2", "#3", "#4", "#5"), taken(IssueFilter()))
+        assertEquals(listOf("#1", "#2", "#4"), taken(IssueFilter(only = setOf("bug", "idea"))))
+        assertEquals(listOf("#1"), taken(IssueFilter(only = setOf("bug"), not = setOf("later"))))
+        // A label deleted since does not empty the widget.
+        assertEquals(5, taken(IssueFilter(only = setOf("gone"))).size)
+        // One whose day is not known stays.
+        assertEquals(listOf("#3", "#4", "#5"), taken(IssueFilter(days = 7)))
+        assertEquals(listOf("#2", "#3", "#4", "#5"), taken(IssueFilter(days = 30)))
+
+        fun lines(f: IssueFilter, folded: Set<String> = emptySet(), opened: Set<String> = emptySet()) = IssueWidget.Line.of(rows, f, folded, opened).map {
+            when (it) {
+                is IssueWidget.Line.Repo -> it.name + if (it.folded) " ${it.count}" else ""
+                is IssueWidget.Line.One -> it.row.issue.number
+                is IssueWidget.Line.More -> "+${it.count}"
+            }
+        }
+        assertEquals(listOf("app", "#4", "#3", "#2", "#1", "Zoo", "#5"), lines(IssueFilter()))
+        assertEquals(listOf("app", "#1", "#2", "#3", "+1", "Zoo", "#5"), lines(IssueFilter(max = 3, sort = IssueFilter.Sort.OLDEST)))
+        assertEquals(listOf("app", "#2", "#3", "#4", "+1", "Zoo", "#5"), lines(IssueFilter(max = 3, sort = IssueFilter.Sort.PRIORITY)))
+        assertEquals(listOf("app", "#4", "#3", "#2", "#1", "+0", "Zoo 1"), lines(IssueFilter(max = 3), setOf("me/zoo"), setOf("me/app")))
+        val kept = snapshot(task("a", "project_id" to "p", "created_at" to 5, "origin" to JSONObject().put("kind", "issue").put("id", "me/app#1")))
+        assertEquals(5L, Snapshot.parse(kept.toJson().toString())!!.task("a")!!.created)
+    }
+
+    @Test
     fun connectedRepositoriesCanBePickedWithoutIssues() {
         fun connection(provider: String, enabled: Boolean, vararg names: String) = JSONObject().put("provider", provider).put("enabled", enabled).put("filter", JSONObject().put("scope", "all").put("repositories", JSONArray(names.toList())))
         val found = IssueRepos.parse(JSONArray(listOf(connection("github", true, "Me/Zoo", "me/app", "me/zoo"), connection("trello", true, "5f1c"), connection("gitlab", false, "me/off"), JSONObject().put("provider", "github").put("enabled", true))))

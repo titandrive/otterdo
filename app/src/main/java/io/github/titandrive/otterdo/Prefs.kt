@@ -328,7 +328,7 @@ class Prefs(context: Context) {
 
     fun setView(id: Int, spec: ViewSpec) = p.edit().putString("view.$id", spec.toJson().toString()).apply()
 
-    fun forgetView(id: Int) = p.edit().remove("view.$id").remove("habits.$id").remove("weekly.$id").remove("noHeader.$id").remove("habitParts.$id").remove("weekFrom.$id").remove("hidden.$id").remove("look@$id").apply { Look.KEYS.forEach { remove("$it@$id") } }.apply()
+    fun forgetView(id: Int) = p.edit().remove("view.$id").remove("habits.$id").remove("weekly.$id").remove("issueMax.$id").remove("issueSort.$id").remove("issueDays.$id").remove("issueOnly.$id").remove("issueNot.$id").remove("issueFolded.$id").remove("issueOpened.$id").remove("noHeader.$id").remove("habitParts.$id").remove("weekFrom.$id").remove("hidden.$id").remove("look@$id").apply { Look.KEYS.forEach { remove("$it@$id") } }.apply()
 
     /** The widget [id] is its list alone, without the title and the buttons over it. */
     fun headerHidden(id: Int): Boolean = p.getBoolean("noHeader.$id", false)
@@ -357,6 +357,31 @@ class Prefs(context: Context) {
 
     /** The day the dots of the widget [id] start on, or null when they are the last seven days. */
     fun habitWeek(id: Int): java.time.DayOfWeek? = if (habitWeekly(id)) java.time.DayOfWeek.of(habitWeekStart(id)) else null
+
+    /** What the issues widget [id] shows of the repositories picked for it, and in which order. */
+    fun issueFilter(id: Int): IssueFilter = IssueFilter(
+        max = p.getInt("issueMax.$id", 0),
+        sort = IssueFilter.Sort.entries.find { it.name == p.getString("issueSort.$id", null) } ?: IssueFilter.Sort.NEWEST,
+        days = p.getInt("issueDays.$id", 0),
+        only = p.getStringSet("issueOnly.$id", null)?.toSet().orEmpty(),
+        not = p.getStringSet("issueNot.$id", null)?.toSet().orEmpty(),
+    )
+
+    fun setIssueFilter(id: Int, f: IssueFilter) {
+        val e = p.edit().putInt("issueMax.$id", f.max).putString("issueSort.$id", f.sort.name).putInt("issueDays.$id", f.days).putStringSet("issueOnly.$id", f.only).putStringSet("issueNot.$id", f.not)
+        // Another number starts with every repository cut to it.
+        if (f.max != issueFilter(id).max) e.remove("issueOpened.$id")
+        e.apply()
+    }
+
+    /** The repositories ([IssueRepos.id]) folded to their name in the issues widget [id], and those that show all they have. */
+    fun issueFolded(id: Int): Set<String> = p.getStringSet("issueFolded.$id", null)?.toSet().orEmpty()
+
+    fun setIssueFolded(id: Int, repos: Set<String>) = p.edit().putStringSet("issueFolded.$id", repos).apply()
+
+    fun issueOpened(id: Int): Set<String> = p.getStringSet("issueOpened.$id", null)?.toSet().orEmpty()
+
+    fun setIssueOpened(id: Int, repos: Set<String>) = p.edit().putStringSet("issueOpened.$id", repos).apply()
 
     /** The repositories connected in OpenTodo ([IssueRepos]), as JSON, and when they were read, unix ms. */
     var issueRepos: String
