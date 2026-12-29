@@ -13,9 +13,11 @@
         android:scaleType="fitXY"
         android:src="@drawable/widget_bg"
         android:visibility="invisible" />
+    <!-- 6dp past the bottom, for the lists: a column does not make one that is drawn up by its margin any higher, and it would end short of the bottom. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:layout_marginBottom="-6dp"
         android:orientation="vertical">
         <!-- What stands above the list when the header is hidden: the list is drawn up by 6dp. -->
         <FrameLayout
@@ -126,6 +128,7 @@
             android:id="@+id/rings_small"
             android:layout_width="match_parent"
             android:layout_height="0dp"
+            android:layout_marginBottom="6dp"
             android:layout_weight="1"
             android:columnWidth="54dp"
             android:gravity="center_horizontal"
@@ -140,6 +143,7 @@
             android:id="@+id/empty_text"
             android:layout_width="match_parent"
             android:layout_height="0dp"
+            android:layout_marginBottom="6dp"
             android:layout_weight="1"
             android:fontFamily="sans-serif"
             android:gravity="center"
