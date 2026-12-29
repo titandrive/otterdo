@@ -4,8 +4,6 @@ An Android home-screen widget for [OpenTodo](https://github.com/OpenTodoApp/Open
 
 Not affiliated with OpenTodo.
 
-<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/titandrive/otterdo"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="60"></a>
-
 <img src="docs/pictures/home.png" alt="The tasks, habits and issues widgets on a home screen, dark and light" width="640">
 
 ## What you need
@@ -17,9 +15,13 @@ Not affiliated with OpenTodo.
 
 ## Setup
 
-1. Download the app from the [latest release](https://github.com/titandrive/otterdo/releases/latest), install it and add the **Otterdo** widget to your home screen.
-2. In OpenTodo, go to **Settings → Integrations → API tokens → New token** and give it full access.
-3. Tap the widget, enter your server's address and the token, and tap **Connect**.
+1. Download the app from the [latest release](https://github.com/titandrive/otterdo/releases/latest) and install it, or add it to Obtainium to get updates too:
+
+   <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/titandrive/otterdo"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="60"></a>
+
+2. Add the **Otterdo** widget to your home screen.
+3. In OpenTodo, go to **Settings → Integrations → API tokens → New token** and give it full access.
+4. Tap the widget, enter your server's address and the token, and tap **Connect**.
 
 The app lists your widgets, each with a page of its own, and what they share: the server, notifications, the calendar and updates. Quick add and Yapper are on the page of the tasks widget. Long-press a widget and choose to configure it to go straight to its page. Each habits and issues widget has a theme, font, size and opacity of its own; the main widget's are also those of the app's panes. Any of them can go without its header, to take less room.
 
@@ -173,3 +175,7 @@ node themes.mjs /path/to/OpenTodo
 ## License
 
 [AGPL-3.0](LICENSE), as it includes code from OpenTodo.
+
+---
+
+Created with [Claude](https://claude.com/claude-code).
