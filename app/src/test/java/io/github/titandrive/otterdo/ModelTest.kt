@@ -359,6 +359,24 @@ class ModelTest {
     }
 
     @Test
+    fun onlyNewIssuesAreToldOf() {
+        fun rows(vararg refs: String) = refs.map { IssueWidget.Row(it, it, Issue(it, null, "github"), "p") }
+        fun told(seen: List<String>?, vararg refs: String) = IssueNews.plan(seen, rows(*refs)).let { (news, after) -> news.map { it.id } to after }
+        // The first look tells of nothing.
+        val (none, first) = told(null, "me/zoo#1", "me/zoo#2")
+        assertEquals(emptyList<String>(), none)
+        val (one, second) = told(first, "me/zoo#1", "me/zoo#2", "me/zoo#3")
+        assertEquals(listOf("me/zoo#3"), one)
+        assertEquals(emptyList<String>(), told(second, "me/zoo#1", "me/zoo#3").first)
+        // Closed meanwhile and open again.
+        assertEquals(emptyList<String>(), told(told(second).second, "me/zoo#2").first)
+        // A repository that was just connected comes with all it has; the first issue of an empty one is news.
+        assertEquals(emptyList<String>(), told(second, "me/app#1", "me/app#2").first)
+        assertEquals(listOf("me/app#1", "me/zoo#4"), told(second, "me/zoo#4", "me/app#1").first)
+        assertEquals(listOf("me/app#3"), told(told(second, "me/app#1", "me/app#2").second, "me/app#1", "me/app#2", "me/app#3").first)
+    }
+
+    @Test
     fun aHabitsDaysTurnOverWithoutTheServer() {
         val h = habit("read", "2026-12-20" to "pending", "2026-12-21" to "upcoming", "2026-12-22" to "upcoming")
         assertEquals(listOf("missed", "pending", "upcoming"), listOf("2026-12-20", "2026-12-21", "2026-12-22").map { h.state(it, "2026-12-21") })

@@ -27,7 +27,7 @@ class TodayWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         draw(context, manager, ids)
         manager.notifyAppWidgetViewDataChanged(ids, R.id.list)
-        SyncJob.schedule(context)
+        Widgets.back(context)
     }
 
     /** Resized: the "all done" screen has a shape for a low widget. */
@@ -44,7 +44,7 @@ class TodayWidget : AppWidgetProvider() {
     }
 
     override fun onDisabled(context: Context) {
-        if (!Widgets.placed(context)) SyncJob.cancel(context)
+        Widgets.gone(context)
     }
 
     override fun onDeleted(context: Context, ids: IntArray) {

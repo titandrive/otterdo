@@ -131,6 +131,11 @@ class Prefs(context: Context) {
         get() = p.getBoolean("notify", true)
         set(v) = p.edit().putBoolean("notify", v).apply()
 
+    /** Tell of new issues too, while [notify] is on. */
+    var notifyIssues: Boolean
+        get() = p.getBoolean("notifyIssues", true)
+        set(v) = p.edit().putBoolean("notifyIssues", v).apply()
+
     /** How many minutes Snooze on a notification puts a reminder off. */
     var snoozeMinutes: Int
         get() = p.getInt("snoozeMinutes", 10).takeIf { it in Reminders.SNOOZES } ?: 10

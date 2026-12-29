@@ -172,6 +172,7 @@ object Store {
         addsFile(context).delete()
         editsFile(context).delete()
         Habits.clear(context)
+        IssueNews.clear(context)
         cached = null
     }
 }

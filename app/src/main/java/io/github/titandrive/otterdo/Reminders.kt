@@ -114,6 +114,8 @@ object Reminders {
      */
     fun arm(context: Context): Unit = synchronized(this) {
         val app = context.applicationContext
+        // Changes with the same things: a refresh, a tick, the switch in Settings.
+        IssueNews.check(app)
         val prefs = Prefs(app)
         val alarms = app.getSystemService(AlarmManager::class.java)
         val manager = app.getSystemService(NotificationManager::class.java)

@@ -13,9 +13,26 @@ import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 
-/** The widgets of this app: the refresh job runs while any of them is on a home screen. */
+/** The widgets of this app: the refresh job runs while any of them is on a home screen, or notifications are on, which come from it too. */
 object Widgets {
     fun placed(context: Context): Boolean = TodayWidget.placed(context) || HabitWidget.placed(context) || IssueWidget.placed(context)
+
+    /**
+     * The phone started or the app was updated. Android tells each widget and [LiveStarter], but can drop some
+     * of those messages during an update; so whichever comes does it all: every widget, the refresh, the alarms.
+     */
+    fun back(context: Context) {
+        TodayWidget.redrawAll(context)
+        SyncJob.schedule(context)
+        Reminders.arm(context)
+        Live.apply(context)
+    }
+
+    /** The last widget may have gone: stops the refresh job if nothing else needs it. */
+    fun gone(context: Context) {
+        val prefs = Prefs(context)
+        if (!placed(context) && !(prefs.configured && prefs.notify)) SyncJob.cancel(context)
+    }
 }
 
 /** Has the server ask GitHub (and what else is connected) for issues now, not at its next round. */
@@ -90,8 +107,7 @@ object IssueCheck {
  */
 class IssueWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        draw(context, manager, ids)
-        SyncJob.schedule(context)
+        Widgets.back(context)
     }
 
     override fun onEnabled(context: Context) {
@@ -102,7 +118,7 @@ class IssueWidget : AppWidgetProvider() {
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) = draw(context, manager, intArrayOf(id))
 
     override fun onDisabled(context: Context) {
-        if (!Widgets.placed(context)) SyncJob.cancel(context)
+        Widgets.gone(context)
     }
 
     override fun onDeleted(context: Context, ids: IntArray) {

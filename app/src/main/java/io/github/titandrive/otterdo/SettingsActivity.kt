@@ -223,6 +223,7 @@ class SettingsActivity : ComponentActivity() {
         // Reminders from before this moment are not this app's to show.
         prefs.notify = on
         notify.value = on
+        if (on && prefs.configured) SyncJob.schedule(this) else Widgets.gone(this)
         Reminders.arm(this)
     }
 
@@ -504,6 +505,16 @@ class SettingsActivity : ComponentActivity() {
                                 picking = false
                                 snooze = it
                                 prefs.snoozeMinutes = it
+                            }
+                            var issues by remember { mutableStateOf(prefs.notifyIssues) }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.weight(1f)) { SettingLabel("New issues", "Shows each new issue that OpenTodo imports") }
+                                Switch(checked = issues, onCheckedChange = {
+                                    issues = it
+                                    prefs.notifyIssues = it
+                                    Haptics.click(this@SettingsActivity)
+                                    Reminders.arm(this@SettingsActivity)
+                                })
                             }
                         }
                     }

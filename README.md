@@ -47,6 +47,10 @@ Without a connection the widget keeps showing the last list. What you add, chang
 - **Tap refresh** to have OpenTodo look for new issues now. It allows 12 checks an hour.
 - **Tap the title** to pick which repositories it shows.
 
+New issues also come as notifications, with or without the widget; a switch in the settings turns them off. They are as quick as OpenTodo's own checks, every 15 minutes at best.
+
+OpenTodo imports only issues assigned to you unless you tell it otherwise. For every new issue in a repository, edit the connection there and choose **all issues in these repositories**.
+
 ## Quick add
 
 Type a task the way you'd say it. The dates, projects and labels it recognizes are highlighted as you type.

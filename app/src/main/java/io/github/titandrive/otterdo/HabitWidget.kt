@@ -24,15 +24,14 @@ import java.util.Locale
  */
 class HabitWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        draw(context, manager, ids)
-        SyncJob.schedule(context)
+        Widgets.back(context)
         if (Habits.wanted(context) && Prefs(context).configured) SyncJob.soon(context)
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) = draw(context, manager, intArrayOf(id))
 
     override fun onDisabled(context: Context) {
-        if (!Widgets.placed(context)) SyncJob.cancel(context)
+        Widgets.gone(context)
     }
 
     override fun onDeleted(context: Context, ids: IntArray) {
