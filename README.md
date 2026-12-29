@@ -29,9 +29,9 @@ The app lists your widgets, each with a page of its own, and what they share: th
 - **Tap a circle** to complete a task. It stays crossed out for 2 seconds, so you can take it back.
 - **Tap a task** to open it: edit it, reschedule it, add sub-tasks and comments, or change its priority, reminders, labels, deadline and project. Priorities go by your own names for them, if you gave them any in OpenTodo.
 - **Buttons at the top:** open OpenTodo, refresh, Yapper and quick add. Refresh is hidden while live updates are on.
-- **When today is finished**, an otter tells you so.
+- **When today is finished**, an otter tells you so. Pick a brown one, one in your theme's colors or an outline in the settings, or turn it off.
 
-<img src="docs/pictures/done.png" alt="The otter over an empty list, dark and light" width="640">
+<img src="docs/pictures/otters.png" alt="The empty widget with each otter: brown, in the theme's colors, and as an outline" width="800">
 
 Without a connection the widget keeps showing the last list. What you add, change or tick is saved on the phone and sent once the server can be reached.
 
