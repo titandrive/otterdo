@@ -590,6 +590,9 @@ class AddActivity : PickerActivity() {
     private var holdUntil = 0L
     private var menu: List<View> = emptyList()
     private var suggestions: View? = null
+    /** The task just added, over the pane for a moment: a tap opens it. */
+    private var added: View? = null
+    private val fade = Runnable { hideAdded() }
     private val read = Runnable { readNow() }
     /** The parser on the phone; null when this phone cannot run it, and the server reads the line instead. */
     private var parser: LocalParser? = null
@@ -624,6 +627,10 @@ class AddActivity : PickerActivity() {
             labels = s.labels.values.sortedBy { it.name.lowercase() }
         }
         home = defaultHome()
+        // The pane grows with its text and moves with the keyboard: what is above it follows.
+        sheet.addOnLayoutChangeListener { _, _, top, _, _, _, before, _, _ ->
+            if (top != before) added?.let { card -> card.post { card.layoutParams = (card.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = above(0) + dp(8f) } } }
+        }
 
         setting = LocalParser.setting(this, projects.values, labels)
         parser = try {
@@ -1202,8 +1209,9 @@ class AddActivity : PickerActivity() {
         io.execute {
             var warning: String? = null
             var unreached = false
+            var id: String? = null
             val error = try {
-                warning = add.send(api)
+                warning = add.send(api) { id = it }
                 null
             } catch (e: ApiException) {
                 e.message ?: "HTTP ${e.status}"
@@ -1217,6 +1225,7 @@ class AddActivity : PickerActivity() {
                     error == null -> {
                         sending = false
                         next(warning)
+                        id?.let { showAdded(add.task().copy(id = it)) }
                         Sync.runAsync(this)
                         SyncJob.soon(this)
                     }
@@ -1229,6 +1238,56 @@ class AddActivity : PickerActivity() {
                 updateSend()
             }
         }
+    }
+
+    /** Says which task was added, just above the pane, for [ADDED_MS]. */
+    private fun showAdded(task: Task) {
+        if (isFinishing || isDestroyed) return
+        hideAdded(now = true)
+        val today = LocalDate.now()
+        val due = task.due?.let { d -> runCatching { LocalDate.parse(d.date) }.getOrNull()?.let { QuickText.dueLabel(it, d.time?.let { t -> runCatching { LocalTime.parse(t) }.getOrNull() }, today, DateFormat.is24HourFormat(this)) } }
+        val place = task.projectId?.let { projects[it]?.name }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundResource(R.drawable.quick_bg)
+            setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
+            minimumHeight = dp(52f)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            setOnClickListener { openAdded(task) }
+        }
+        card.addView(icon(R.drawable.ic_check, R.color.green, 0f), LinearLayout.LayoutParams(dp(20f), dp(20f)))
+        val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        text.addView(words(task.title, R.color.text, 15f))
+        val note = listOfNotNull(due, place).joinToString(" · ")
+        if (note.isNotEmpty()) text.addView(words(note, R.color.subtext1, 12.5f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(2f) })
+        card.addView(text, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(12f); marginEnd = dp(12f) })
+        card.addView(words(getString(R.string.added_open), R.color.mauve, 14f))
+        val gap = resources.getDimensionPixelSize(R.dimen.pane_gap)
+        root.addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply { setMargins(gap, 0, gap, above(0) + dp(8f)) })
+        added = card
+        card.alpha = 0f
+        card.translationY = dp(12f).toFloat()
+        card.animate().alpha(1f).translationY(0f).setDuration(160).start()
+        main.postDelayed(fade, ADDED_MS)
+    }
+
+    private fun hideAdded(now: Boolean = false) {
+        main.removeCallbacks(fade)
+        val card = added ?: return
+        added = null
+        card.isClickable = false
+        if (now) root.removeView(card) else card.animate().alpha(0f).setDuration(160).withEndAction { root.removeView(card) }.start()
+    }
+
+    /** The pane of [task], in place of this one, or over it when the next task is half typed. */
+    private fun openAdded(task: Task) {
+        // The refresh that brings it may still be on its way.
+        if (Store.snapshot(this)?.task(task.id) == null) Store.replaceTask(this, task)
+        val typed = line.text.isNotBlank() || description.text.isNotBlank()
+        hideAdded(now = true)
+        startActivity(Haptics.inside(android.content.Intent(this, TaskActivity::class.java).putExtra(TaskActivity.ID, task.id).putExtra(TaskActivity.NESTED, typed)))
+        if (!typed) finish()
     }
 
     /** The server was not reached: the task waits on the phone, shows on the widget, and goes with the next refresh. */
@@ -1250,5 +1309,9 @@ class AddActivity : PickerActivity() {
         description.setText("")
         line.requestFocus()
         if (message != null) Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    private companion object {
+        const val ADDED_MS = 5000L
     }
 }

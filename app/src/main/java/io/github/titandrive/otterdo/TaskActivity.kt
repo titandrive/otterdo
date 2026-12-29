@@ -1121,6 +1121,6 @@ class TaskActivity : PickerActivity() {
     companion object {
         /** Intent extra: the id of the task to show. */
         const val ID = "id"
-        private const val NESTED = "nested"
+        const val NESTED = "nested"
     }
 }
