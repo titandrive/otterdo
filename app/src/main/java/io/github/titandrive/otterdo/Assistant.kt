@@ -54,13 +54,13 @@ abstract class Assistant(protected val key: String) {
         val must = Claude.chooses(choose, projects)
         val answer = call("POST", path, ask(Claude.about(list, before, words, if (must) Claude.guessed(list, before) else null), today, now, projects, labels, choose))
         val changes = read(answer).also(onAnswer)
-        // One without a note is taken too when there has to be one: better than none.
-        val free = if (must) projects else projects.filter { it.note.isNotBlank() }
+        // One without a note is only for tasks it is named for.
+        val free = projects.filter { it.note.isNotBlank() }
         val made = Claude.apply(list, changes, today, projects.map { it.name }, labels, "$before $words", free.mapTo(HashSet()) { it.name }, words, must, projects.filter { it.note.isBlank() }.mapTo(HashSet()) { it.name }, there)
         if (!must || made.none { Claude.unplaced(it) && !(it.source.str(Into.PICKED) != Into.NEW && it.source.str(Into.KEY)?.let(there) == true) }) return made
         // Now and then one is left out all the same: asked for once more, by itself. Without an answer the list is as good as it was.
         return try {
-            Claude.place(made, read(call("POST", path, ask(Claude.about(made, "$before $words", Claude.PLACE), today, now, projects, labels, true))), today, projects.map { it.name }, labels)
+            Claude.place(made, read(call("POST", path, ask(Claude.about(made, "$before $words", Claude.PLACE), today, now, projects, labels, true))), today, free.map { it.name }, labels)
         } catch (e: IOException) {
             made
         }

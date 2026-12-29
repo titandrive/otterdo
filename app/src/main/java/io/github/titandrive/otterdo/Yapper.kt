@@ -1111,7 +1111,7 @@ class YapperActivity : SheetActivity() {
     /** Which task [e] stands for, when it was said to be one to add to. */
     private fun find(e: Entry) {
         val name = e.said.source.str(Into.KEY) ?: return
-        val found = Into.find(name, targets, recent)
+        val found = Into.find(name, targets, recent, e.said.source.str("date"))
         val source = e.said.source
         fun settle() {
             val picked = source.str(Into.PICKED)
@@ -1155,7 +1155,7 @@ class YapperActivity : SheetActivity() {
                 setOnClickListener { if (step == Step.LISTEN && !adding) into(e) { it.put(Into.OPEN, true) } }
             }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             // What was said of day or priority goes to what is added; the task itself stays as it is.
-            if (to != null && e.said.parts.isNotEmpty()) e.said.parts.filter { !it.startsWith("#") }.joinToString(" ").takeIf { it.isNotEmpty() }?.let {
+            if (to != null) extra(e, to).joinToString(" ").takeIf { it.isNotEmpty() }?.let {
                 box.addView(text("New items: $it", R.color.muted, 13f, 2), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = px(4f) })
             }
             if (to != null && to.items.isNotEmpty()) box.addView(
@@ -1165,6 +1165,15 @@ class YapperActivity : SheetActivity() {
         }
         column.addView(box, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
+
+    /** What was said of day, priority or labels for the things added to [to]. The day that list is due says which one was meant, and is not theirs. */
+    private fun extra(e: Entry, to: Into.Target): List<String> {
+        val said = if (!thatDay(e, to)) e.said else said(JSONObject(e.said.source.toString()).apply { remove("date"); remove("when") }) ?: e.said
+        return said.parts.filter { !it.startsWith("#") }
+    }
+
+    private fun thatDay(e: Entry, to: Into.Target) =
+        to.day != null && e.said.source.str("date") == to.day && listOf("time", "repeat", "deadline").all { e.said.source.str(it).isNullOrBlank() }
 
     private fun wide() = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(6f) }
 
@@ -1211,8 +1220,8 @@ class YapperActivity : SheetActivity() {
             Store.addAdd(this, Add(key, was.title, "", LocalDate.now().toString(), clock(), was.title, JSONObject(), n++, null, was.projectId))
             Add.ID + key
         }
-        val fields = p?.fields?.let { f -> JSONObject(f.toString()).apply { for (k in listOf("project_id", "sector", "links")) remove(k) } }
-        val more = e.said.parts.filter { !it.startsWith("#") }.joinToString(" ")
+        val fields = p?.fields?.takeIf { !thatDay(e, was) }?.let { f -> JSONObject(f.toString()).apply { for (k in listOf("project_id", "sector", "links")) remove(k) } }
+        val more = extra(e, was).joinToString(" ")
         items.forEachIndexed { i, item ->
             val key = UUID.randomUUID().toString()
             // Unread, the server reads the day from the line.

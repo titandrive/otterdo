@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The folder with the key releases are signed with, and its password: `-PreleaseKey=<folder>`. Never in this repo.
+val releaseKey = providers.gradleProperty("releaseKey").orNull?.let { File(it) }
+
 android {
     namespace = "io.github.titandrive.otterdo"
     compileSdk = 37
@@ -15,13 +18,24 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        if (releaseKey != null) create("release") {
+            val secret = File(releaseKey, "password").readText().trimEnd('\n')
+            storeFile = File(releaseKey, "release.p12")
+            storeType = "pkcs12"
+            storePassword = secret
+            keyAlias = "otterdo"
+            keyPassword = secret
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Sideload-only: sign release builds with the debug key so the APK installs.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without the release key, the debug key: enough to install it yourself.
+            signingConfig = signingConfigs.getByName(if (releaseKey != null) "release" else "debug")
         }
     }
 

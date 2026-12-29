@@ -235,29 +235,27 @@ object Notes {
     fun plain(markdown: String): String =
         RULES.fold(markdown.take(MOST).replace("\r\n", "\n")) { s, (what, with) -> what.replace(s, with) }.trim()
 
-    /** "Yapper:" (or a name it had before) at the start of a line, in any case, also as a heading, a list item or in bold. */
-    private val YAPPER = Regex("""^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+)?[*_]{0,3}(?:yapper|blather|ramble)[*_]{0,3}[ \t]*:[*_]{0,3}[ \t]*""", RegexOption.IGNORE_CASE)
+    /** "Otterdo:" at the start of a line, in any case, also as a heading, a list item or in bold. */
+    private val MARK = Regex("""^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+)?[*_]{0,3}otterdo[*_]{0,3}[ \t]*:[*_]{0,3}[ \t]*""", RegexOption.IGNORE_CASE)
     private val HEADING = Regex("""^[ \t]*#{1,6}[ \t]+\S.*""")
 
     /**
-     * What a project's note tells Yapper, on one line: the paragraph after each "Yapper:", which may
-     * begin on a line below it, and nothing else of the note. Without one, the start of the note.
+     * What a project's note tells Yapper, on one line: the paragraph after each "Otterdo:", which may
+     * begin on a line below it, and nothing else of the note. Without one, nothing.
      */
     fun forYapper(markdown: String): String {
         val lines = markdown.replace("\r\n", "\n").split('\n')
         val parts = ArrayList<String>()
-        var marked = false
         var i = 0
         while (i < lines.size) {
-            val m = YAPPER.find(lines[i])
+            val m = MARK.find(lines[i])
             if (m == null) { i++; continue }
-            marked = true
             val part = arrayListOf(lines[i++].substring(m.range.last + 1))
             if (part[0].isBlank()) while (i < lines.size && lines[i].isBlank()) i++
-            while (i < lines.size && lines[i].isNotBlank() && !HEADING.matches(lines[i]) && YAPPER.find(lines[i]) == null) part.add(lines[i++])
+            while (i < lines.size && lines[i].isNotBlank() && !HEADING.matches(lines[i]) && MARK.find(lines[i]) == null) part.add(lines[i++])
             parts.add(part.joinToString("\n"))
         }
-        return plain(if (marked) parts.joinToString("\n") else markdown).replace(Regex("\\s+"), " ").trim()
+        return plain(parts.joinToString("\n")).replace(Regex("\\s+"), " ").trim()
     }
 
     /** What a closed notification has room for. */
@@ -364,6 +362,9 @@ data class Row(
         const val OVERDUE = "overdue"
     }
 }
+
+/** How many tasks these rows are, as the header and the menu say it: not those ticked here, nor sub-tasks only shown for their parent. */
+fun List<Row>.open(): Int = count { !it.done && !it.along }
 
 /** What a widget's list is made of, from the top: each a [Row], a [Heading], a [Part] or [Clear]. */
 sealed interface Line {

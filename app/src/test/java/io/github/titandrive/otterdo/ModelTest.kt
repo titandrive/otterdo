@@ -560,6 +560,18 @@ class ModelTest {
     }
 
     @Test
+    fun aSubTaskShownForItsParentIsNotCounted() {
+        val s = snapshot(
+            task("trip", "due" to due("2026-12-18")), task("step", "parent_id" to "trip"),
+            task("own", "parent_id" to "trip", "due" to due("2026-12-18")), task("milk", "due" to due("2026-12-18")),
+        )
+        val rows = s.rows(ViewSpec(), LocalDate.parse("2026-12-18"), noon, zone, null)
+        assertEquals(4, rows.size)
+        assertEquals(3, rows.open())
+        assertEquals(2, rows.map { if (it.id == "milk") it.copy(done = true) else it }.open())
+    }
+
+    @Test
     fun tasksWithoutATimeCanComeFirst() {
         fun at(date: String, time: String) = JSONObject().put("date", date).put("time", time)
         val s = snapshot(
@@ -1293,7 +1305,7 @@ class ModelTest {
         fun list(json: String) = org.json.JSONArray(json)
         val s = Snapshot.fromServer(
             0, list("[]"),
-            list("""[{"id":"a","name":"Work","description":"**Only** for\n\nmy job","deleted_at":null},{"id":"b","name":"Bare","description":"","deleted_at":null},{"id":"c","name":"Long","description":"${"x".repeat(2_500)}","deleted_at":null}]"""),
+            list("""[{"id":"a","name":"Work","description":"Otterdo: **Only** for\nmy job","deleted_at":null},{"id":"b","name":"Bare","description":"","deleted_at":null},{"id":"c","name":"Long","description":"Otterdo: ${"x".repeat(2_500)}","deleted_at":null}]"""),
             list("[]"), list("[]"),
         )
         assertEquals(listOf("Only for my job", "", "x".repeat(2_000)), s.projects.values.map { it.note })
@@ -1309,21 +1321,22 @@ class ModelTest {
     }
 
     @Test
-    fun onlyWhatFollowsYapperIsReadOfANote() {
+    fun onlyWhatFollowsOtterdoIsReadOfANote() {
         val old = "x".repeat(3_000)
-        assertEquals("Repairs and guests.", Notes.forYapper("Links and plans\n$old\n\nYapper: Repairs and **guests**.\n\n- [ ] sell the car"))
-        for (mark in listOf("yapper:", "YAPPER :", "**Yapper:**", "**Yapper**:", "## Yapper:", "- Yapper:", "  yapper:", "Blather:", "**Ramble:**")) {
+        assertEquals("Repairs and guests.", Notes.forYapper("Links and plans\n$old\n\nOtterdo: Repairs and **guests**.\n\n- [ ] sell the car"))
+        for (mark in listOf("otterdo:", "OTTERDO :", "**Otterdo:**", "**Otterdo**:", "## Otterdo:", "- Otterdo:", "  otterdo:", "**otterdo:**")) {
             assertEquals(mark, "Work things", Notes.forYapper("a\n\n$mark Work things\n\nb"))
         }
         // On the lines below it, up to an empty line or a heading.
-        assertEquals("Work • Clients • Taxes", Notes.forYapper("Yapper:\r\n\r\nWork\r\n- Clients\r\n- Taxes\r\n\r\nother"))
-        assertEquals("Work", Notes.forYapper("Yapper: Work\n## Log\nother"))
-        assertEquals("One Two", Notes.forYapper("Yapper: One\nyapper: Two\n\nthree"))
+        assertEquals("Work • Clients • Taxes", Notes.forYapper("Otterdo:\r\n\r\nWork\r\n- Clients\r\n- Taxes\r\n\r\nother"))
+        assertEquals("Work", Notes.forYapper("Otterdo: Work\n## Log\nother"))
+        assertEquals("One Two", Notes.forYapper("Otterdo: One\notterdo: Two\n\nthree"))
         // Only at the start of a line; without it, or with nothing after it.
-        assertEquals("Notes on Yapper: how it works", Notes.forYapper("Notes on Yapper: how it works"))
-        assertEquals("Anything for my job.", Notes.forYapper("Anything for my job."))
-        assertEquals("", Notes.forYapper("My plans\n\nYapper:\n"))
-        assertEquals(2_000, Notes.forYapper("Yapper: $old").length)
+        assertEquals("", Notes.forYapper("Notes on Otterdo: how it works"))
+        assertEquals("", Notes.forYapper("Anything for my job."))
+        assertEquals("", Notes.forYapper("Yapper: Anything for my job."))
+        assertEquals("", Notes.forYapper("My plans\n\nOtterdo:\n"))
+        assertEquals(2_000, Notes.forYapper("Otterdo: $old").length)
     }
 
     @Test
@@ -1597,6 +1610,20 @@ class ModelTest {
     }
 
     @Test
+    fun withoutAnOtterdoNoteATaskGoesToTheInbox() {
+        val day = LocalDate.of(2026, 12, 22)
+        val projects = listOf("Anything about the car.", "").mapIndexed { i, d -> Named("$i", listOf("Car", "Garden")[i], null, note = Notes.forYapper(d)) }
+        assertFalse(Claude.chooses(true, projects))
+        assertNull(AddTo.project(AddTo.SMART, "0", projects.map { it.id }.toSet()))
+        fun line(said: String, noted: Set<String>) =
+            Claude.apply(emptyList(), JSONArray("""[{"task":0,"title":"Change the oil","project":"Car"}]"""), day, listOf("Car", "Garden"), emptyList(), said, noted, said, noted.isNotEmpty(), setOf("Car", "Garden") - noted).single().line
+        assertEquals("Change the oil", line("change the oil", emptySet()))
+        // Nor when another project has one; named aloud it is taken all the same.
+        assertEquals("Change the oil", line("change the oil", setOf("Garden")))
+        assertEquals("Change the oil #Car", line("change the oil in the car project", emptySet()))
+    }
+
+    @Test
     fun aTaskLeftWithoutAProjectIsGivenOneAndNothingElseChanges() {
         val day = LocalDate.of(2026, 12, 22)
         val list = Claude.apply(emptyList(), JSONArray("""[{"task":0,"title":"Go for a run"},{"task":0,"title":"Plant bulbs","project":"Garden"},{"task":0,"title":"Call Sue","project":"Inbox"}]"""), day, listOf("Garden", "Car"), emptyList())
@@ -1633,6 +1660,26 @@ class ModelTest {
     }
 
     @Test
+    fun aDayTellsWhichListWasMeant() {
+        val today = LocalDate.of(2026, 12, 22)
+        fun on(title: String, day: String?) = Into.Target("$title $day", title, null, listOf("Milk"), day)
+        val lists = listOf(on("Grocery list", "2026-12-22"), on("Grocery list", "2026-12-23"), on("Packing list", "2026-12-25"))
+        fun found(name: String, of: List<Into.Target> = lists, day: String? = null) = Into.find(name, of, emptyList(), day, today).let { it.all.firstOrNull()?.id to it.clear }
+        assertEquals("Grocery list 2026-12-23" to true, found("tomorrow's grocery list"))
+        assertEquals("Grocery list 2026-12-22" to true, found("grocery list for today"))
+        assertEquals("Packing list 2026-12-25" to true, found("friday\u2019s packing list"))
+        // The day said apart from the name.
+        assertEquals("Grocery list 2026-12-23" to true, found("grocery list", day = "2026-12-23"))
+        assertEquals(false, found("grocery list").second)
+        // None on that day, or only something like it: asked.
+        assertEquals("Packing list 2026-12-25" to false, found("tomorrow's packing list"))
+        assertEquals("Shopping list 2026-12-23" to false, found("tomorrow's grocery list", listOf(on("Shopping list", "2026-12-23"))))
+        assertEquals(null to true, found("tomorrow's reading list"))
+        // A list that is called that.
+        assertEquals("Friday list null" to true, found("friday list", listOf(on("Friday list", null), on("Grocery list", "2026-12-25"))))
+    }
+
+    @Test
     fun anyOpenTaskCanBeAddedTo() {
         val projects = JSONArray("""[{"id":"p","name":"Home"},{"id":"old","name":"Old","archived_at":1}]""")
         val s = snapshot(
@@ -1647,6 +1694,20 @@ class ModelTest {
             assertEquals(listOf("child"), t.first { it.id == "parent" }.items)
         }
         assertFalse(Into.targets(s.without("plain"), emptyList(), emptySet()).any { it.id == "plain" })
+    }
+
+    @Test
+    fun aDayGoesOnForWhatComesAfter() {
+        val day = LocalDate.of(2026, 12, 23)
+        fun dates(said: String, vararg changes: String) = Claude.apply(emptyList(), JSONArray(changes.joinToString(",", "[", "]")), day, emptyList(), emptyList(), said, emptySet(), said).map { it.source.optString("date") to it.source.optString("time") }
+        val drill = """{"task":0,"title":"Return the drill","when":"tomorrow at 9","date":"2026-12-24","time":"09:00"}"""
+        val bakery = """{"task":0,"title":"Go to the bakery","add_subtasks":["Rolls"]}"""
+        val sue = """{"task":0,"title":"Call Sue"}"""
+        assertEquals(listOf("2026-12-24" to "09:00", "2026-12-24" to ""), dates("return the drill tomorrow at 9, then the bakery for rolls", drill, bakery))
+        assertEquals(listOf("2026-12-24" to "09:00", "2026-12-24" to "", "2026-12-24" to ""), dates("return the drill tomorrow at 9 then the bakery for rolls and after that call Sue", drill, bakery, sue))
+        // Only what follows it: not a thing that is merely named next, nor one with a day of its own.
+        assertEquals(listOf("2026-12-24" to "09:00", "" to ""), dates("return the drill tomorrow at 9 and call Sue", drill, sue))
+        assertEquals(listOf("2026-12-24" to "09:00", "2026-12-25" to ""), dates("return the drill tomorrow at 9 then on friday call Sue", drill, """{"task":0,"title":"Call Sue","when":"on friday","date":"2026-12-25"}"""))
     }
 
     @Test

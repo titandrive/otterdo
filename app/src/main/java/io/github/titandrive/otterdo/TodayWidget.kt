@@ -145,7 +145,7 @@ class TodayWidget : AppWidgetProvider() {
                 v.setRemoteAdapter(R.id.list, rows)
                 val title = Lists.title(context, spec)
                 pen.write(v, R.id.title, title, R.color.mauve, 17f, pen.px(190f))
-                val open = Lists.rows(context, spec).count { !it.done }
+                val open = Lists.rows(context, spec).open()
                 pen.count(v, width, title, pen.px(190f), pen.px(if (prefs.live) 146f else 194f), if (open == 0) "" else context.resources.getQuantityString(R.plurals.tasks_count, open, open))
                 v.setEmptyView(R.id.list, R.id.empty)
                 v.setPendingIntentTemplate(R.id.list, RowAction.template(context))

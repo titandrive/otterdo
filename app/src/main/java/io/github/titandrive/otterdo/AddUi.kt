@@ -53,7 +53,7 @@ fun LocationRow(setting: String, projects: List<Named>, smart: Boolean, enabled:
             name = { name(it) },
             detail = {
                 when (it) {
-                    AddTo.SMART -> "Picked by each project\u2019s note in OpenTodo"
+                    AddTo.SMART -> "Picked by the Otterdo: line in each project\u2019s note"
                     AddTo.LAST -> "Where the last task you added went"
                     else -> null
                 }

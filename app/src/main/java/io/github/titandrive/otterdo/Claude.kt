@@ -118,14 +118,14 @@ A change has "task": the number of the task on the list it is about, or 0 for a 
 How to read the words:
 - They carry on from what was said before, often in the middle of a sentence. A few words alone that name nothing to do belong to what was named last, in "Said before": "tomorrow" gives it that day, "at ten" that time, "and also bagels" adds an item to a list being named, "actually make that friday" moves it. Words that name another thing to do, like "and call Sue", are a new task, unless it is done at the place that was just named.
 - A day or time belongs to the thing to do it was said with, never to an earlier one. A task that has a time keeps it when another time is said for something else; only a correction changes it ("no, at ten", "make that ten", "move the store to ten").
-- A day said ahead of several things to do counts for every one of them: give each its own "when" and date, also those that come in later pieces, until another day is said ahead of something; from there on that day counts in the same way. Look for it in "Said before". "Today I need to get gas, get groceries and call Bob at 2pm" is three tasks, all with today's date, and only "Call Bob" has a time, 14:00. A time is never carried on like this, only a day. Sharing a day does not make a step toward a task on the list a task beside it: that is still its subtask.
+- A day said ahead of several things to do counts for every one of them: give each its own "when" and date, also those that come in later pieces, until another day is said ahead of something; from there on that day counts in the same way. Look for it in "Said before". "Today I need to get gas, get groceries and call Bob at 2pm" is three tasks, all with today's date, and only "Call Bob" has a time, 14:00. A time is never carried on like this, only a day. A day said with one thing goes on in the same way for what follows it with "then" or "after that": "return the drill on monday at 9, then the bakery" is two tasks, both on monday, only the first at 09:00. Sharing a day does not make a step toward a task on the list a task beside it: that is still its subtask.
 - If a day or time is said for something that stands on the list as a subtask, it is a task of its own after all: take it off with remove_subtasks and give it as a new task with that day or time. The task it was under keeps its own. With only a time said, it is on the same day as that task.
 - The speaker sees the list and changes it by voice: "add eggs to the store one", "call it groceries instead", "that one's urgent", "move the rent to thursday". An instruction about the list is never a task. The last thing said wins.
 - The words may stop in the middle of a sentence, as the speaker is still talking: take what is clear so far, and leave out an unfinished last word or thought rather than guess at it.
 - If they change nothing, answer with no changes.
 
 The fields:
-- when: first of all, copy the words that say when this task is to be done, exactly as spoken: "tomorrow", "friday at 5", "every monday", "by the end of the month". Look for them anywhere in what was said about the task, before or after its items. A day said for the whole belongs to the task, not to one of its parts. A new task without a day in its own words: look back through "Said now" and "Said before" for the last day that was said ahead of the things being named, and copy that day here, together with its own time if it has one ("on the 5th at 4"). Only when there is none does it go without a day.
+- when: first of all, copy the words that say when this task is to be done, exactly as spoken: "tomorrow", "friday at 5", "every monday", "by the end of the month". Look for them anywhere in what was said about the task, before or after its items. A day said for the whole belongs to the task, not to one of its parts. A new task without a day in its own words: look back through "Said now" and "Said before" for the last day that was said ahead of the things being named, or with the thing this one follows with "then", and copy that day here, together with its own time if it has one ("on the 5th at 4"). Only when there is none does it go without a day.
 - title: short, starting with a verb where that is natural, in the speaker's language. Leave out what the other fields hold (dates, times, priority, project, subtasks).
   - People talk in more words than a list needs. Reword a new task into what they would have written down themselves, clear at a glance, mostly two to seven words, without filler, doubts, feelings and reasons: "I should probably figure out how much it would cost to get the fence painted" is "Get a quote for painting the fence", "see if Omar is able to pick up the kids" is "Ask Omar to pick up the kids", "find out whether the shop is still open on Sundays" is "Check the shop's Sunday hours".
   - Keep every name, number, place and thing that says what is to be done, and what is to be found out about it. Never make it vaguer, and never add what was not said: "someone" does not become a plumber. What is short and clear already stays as it was said, and a title the speaker dictates ("call it ...") is taken word for word.
@@ -350,6 +350,17 @@ With nothing to change: {"changes":[]}"""
             }.maxByOrNull { it.first }?.second
         }
 
+        /** The date of the task that [title] was [said] to come after: "return the drill on monday at 9, then the bakery". English alone. */
+        private fun after(title: String, said: List<String>, tasks: List<Said>): String? {
+            fun places(t: String) = spoken(t).filter { it.length > 2 && it !in PLAIN }.map { said.lastIndexOf(it) }.filter { it >= 0 }
+            val here = places(title).minOrNull() ?: return null
+            val before = tasks.mapNotNull { t -> (listOf(t.title) + t.subs).flatMap(::places).filter { it < here }.maxOrNull()?.let { it to t } }.maxByOrNull { it.first } ?: return null
+            // Right ahead of it, and after what it follows.
+            val link = said.subList(maxOf(before.first + 1, here - 6), here)
+            if (link.none { it == "then" || it == "afterwards" } && link.zipWithNext().none { it == "after" to "that" }) return null
+            return before.second.source.takeIf { it.str("repeat").isNullOrBlank() }?.str("date")?.takeIf { it.isNotBlank() }
+        }
+
         /**
          * The [list] with the [changes] made: a task or sub-task goes only when a change says so. [heard] is all that was said, for the day that goes on for the next task.
          * With [noted], the projects that have a note, what an assistant that answers at once is apt to make up is
@@ -472,7 +483,9 @@ With nothing to change: {"changes":[]}"""
                     if (texts(c.optJSONArray("add_subtasks")).isNotEmpty() && old?.subs.isNullOrEmpty() && old?.source?.str("time").isNullOrBlank()) Errands.join(o, heard)
                 }
                 if (old == null && !into && dayWords(spoken).isEmpty() && listOf("repeat", "deadline").all { o.str(it).isNullOrBlank() } && (spoken.isNotEmpty() || o.str("date").isNullOrBlank())) {
-                    carried(o.optString("title"), all, out.filterNotNull())?.let { (on, date) -> if (date != null) o.put("date", date) else if (spoken.isEmpty()) o.put("when", on) }
+                    val follows = after(o.optString("title"), all, out.filterNotNull())
+                    if (follows != null) o.put("date", follows)
+                    else carried(o.optString("title"), all, out.filterNotNull())?.let { (on, date) -> if (date != null) o.put("date", date) else if (spoken.isEmpty()) o.put("when", on) }
                 }
                 // Not left to Claude, which takes it now one way and now the other.
                 if (o.str("repeat").isNullOrBlank() && o.str("deadline").isNullOrBlank()) {

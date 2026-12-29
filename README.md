@@ -4,6 +4,8 @@ An Android home-screen widget for [OpenTodo](https://github.com/OpenTodoApp/Open
 
 Not affiliated with OpenTodo.
 
+<img src="docs/pictures/home.png" alt="The tasks, habits and issues widgets on a home screen, dark and light" width="640">
+
 ## What you need
 
 - Android 10 or later (themes need Android 12)
@@ -21,15 +23,21 @@ The app lists your widgets, each with a page of its own, and what they share: th
 
 ## The widget
 
+<img src="docs/pictures/tasks.png" alt="Today by time of day, and Upcoming" width="800">
+
 - **Tap the title** to choose what it shows: Today, Upcoming or the Inbox, narrowed to projects or labels, with or without habits, and Today by time of day. Tasks with a time come first each day, or those without one. Each widget keeps its own choice.
 - **Tap a circle** to complete a task. It stays crossed out for 2 seconds, so you can take it back.
 - **Tap a task** to open it: edit it, reschedule it, add sub-tasks and comments, or change its priority, reminders, labels, deadline and project. Priorities go by your own names for them, if you gave them any in OpenTodo.
 - **Buttons at the top:** open OpenTodo, refresh, Yapper and quick add. Refresh is hidden while live updates are on.
 - **When today is finished**, an otter tells you so.
 
+<img src="docs/pictures/done.png" alt="The otter over an empty list, dark and light" width="640">
+
 Without a connection the widget keeps showing the last list. What you add, change or tick is saved on the phone and sent once the server can be reached.
 
 ## The habits widget
+
+<img src="docs/pictures/habits.png" alt="The habits widget as a week of dots, as large rings, and at three small sizes" width="800">
 
 **Otterdo habits** is a widget of its own for the habits you track in OpenTodo.
 
@@ -40,6 +48,8 @@ Without a connection the widget keeps showing the last list. What you add, chang
 - **Tap a name** to open the habit in OpenTodo. With the large rings it opens the last days, as there are no dots.
 
 ## The issues widget
+
+<img src="docs/pictures/issues.png" alt="Open issues under their repositories" width="420">
 
 **Otterdo issues** lists the open issues OpenTodo brings in from GitHub and other trackers (in OpenTodo, **Settings → Integrations**), under their repositories.
 
@@ -56,6 +66,8 @@ OpenTodo imports only issues assigned to you unless you tell it otherwise. For e
 
 ## Quick add
 
+<img src="docs/pictures/panes.png" alt="Quick add, an open task, and the menu under the title" width="640">
+
 Type a task the way you'd say it. The dates, projects and labels it recognizes are highlighted as you type.
 
 | You type | You get |
@@ -71,11 +83,13 @@ It reads the line with OpenTodo's own parser, on the phone. Long-press the date 
 
 Tap the microphone and talk. Tasks appear while you're still speaking, with their dates, sub-tasks and projects, and nothing is added until you tap **Add**.
 
+<img src="docs/pictures/yapper.png" alt="Several tasks from one sentence, eggs added to tomorrow's grocery list, and a choice between two packing lists" width="640">
+
 - **Change the list by voice:** "make that Friday", "add eggs to the store one", "never mind the dentist".
 - **Or by hand:** tap a task to edit it.
 - **Tap the microphone** to pause and go on. The arrow clears the list and starts over, with 5 seconds to undo.
 
-You can also add to a task you already have: "add toilet paper to the shopping list". The task is shown before anything is added, and if several could be meant, they are numbered: tap one or say "number two". If there is none, a new list is made.
+You can also add to a task you already have: "add eggs to tomorrow's grocery list". The task is shown before anything is added, and if several could be meant, they are numbered: tap one or say "number two". If there is none, a new list is made.
 
 It uses Claude (Haiku 5.5) or ChatGPT (GPT-6 Luna), whichever you choose in the widget's settings, with your own API key from [Anthropic](https://platform.claude.com) or [OpenAI](https://platform.openai.com). Both are paid per use; a Claude or ChatGPT subscription is something else.
 
@@ -83,19 +97,23 @@ It uses Claude (Haiku 5.5) or ChatGPT (GPT-6 Luna), whichever you choose in the 
 
 A project you name out loud always wins. Otherwise it depends on **Default location** in the settings: the Inbox, the last one used, a project you pick, or **Smart selection**.
 
-Smart selection goes by the notes on your projects in OpenTodo. Write what belongs in a project:
+Smart selection goes by the notes on your projects in OpenTodo. Write what belongs in a project after `Otterdo:`, at the start of a line:
 
 ```
-Yapper: Anything about the house, repairs and the garden.
+Otterdo: Anything about the house, repairs and the garden.
 ```
 
-If a note has a line starting with `Yapper:`, only that paragraph is used. Otherwise the start of the note is. When no project clearly fits, Yapper picks the closest one. Turn off **Always pick a project** to have those tasks go to the Inbox instead. Without a note on any project, they always do.
+Only that paragraph is read. The rest of the note, and any note without `Otterdo:`, is ignored. When no project clearly fits, Yapper picks the closest one. Turn off **Always pick a project** to have those tasks go to the Inbox instead.
+
+A project without an `Otterdo:` note only gets the tasks you name it for. If no project has one, everything else goes to the Inbox.
 
 ## Reminders
 
 The widget can show your OpenTodo reminders as notifications, with up to three buttons that you choose and order in the settings: **Complete**, **Schedule**, **Snooze**, **Tomorrow**, **This weekend** and **Snooze for…**. The phone sets the alarms itself, so there is no push service involved. If the OpenTodo app also sends you notifications, turn those off so each reminder shows once.
 
 ## Settings
+
+<img src="docs/pictures/settings.png" alt="The app and the page of the tasks widget, dark and light" width="800">
 
 - **Updates:** check every 15, 30 or 60 minutes, or **Live**, which refreshes the moment a task changes. Live keeps a connection open and shows a silent notification.
 - **Theme:** follows the theme you use in OpenTodo, or pick another one.
@@ -119,7 +137,7 @@ You need JDK 17 or later and the Android SDK (platform 37).
 ./gradlew testDebugUnitTest assembleRelease
 ```
 
-The APK ends up in `app/build/outputs/apk/release/`. Release builds are signed with your debug key, so they are for installing yourself, not for a store.
+The APK ends up in `app/build/outputs/apk/release/`. It is signed with your debug key, so it is for installing yourself. To sign with a key of your own, add `-PreleaseKey=<folder>`: the folder holds the key as `release.p12`, with the alias `otterdo`, and its password in a file named `password`.
 
 The app includes scripts built from OpenTodo's parser and themes. They're already in the repo. To update them from a newer OpenTodo, with Node installed:
 

@@ -2,6 +2,9 @@ package io.github.titandrive.otterdo
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 
 /**
  * "Add toilet paper to the shopping list": finds the open task that was meant among the ones on the
@@ -18,8 +21,8 @@ object Into {
     const val OPTIONS = "options"
     const val OPEN = "open"
 
-    /** A task that others can be added to. [items] are its open sub-tasks. */
-    class Target(val id: String, val title: String, val projectId: String?, val items: List<String>)
+    /** A task that others can be added to. [items] are its open sub-tasks, [day] the date it is due. */
+    class Target(val id: String, val title: String, val projectId: String?, val items: List<String>, val day: String? = null)
 
     /** The tasks a name can stand for, the likeliest first; [clear] when there is no doubt about it. */
     class Found(val all: List<Target>, val clear: Boolean)
@@ -75,14 +78,37 @@ object Into {
         return if (a.all { x -> b.any { alike(x, it) } }) 1 else 0
     }
 
-    /** The [targets] that [name] can stand for. Among equals one with sub-tasks comes first, then the one added to last, by [recent]. */
-    fun find(name: String, targets: List<Target>, recent: List<String> = emptyList()): Found {
+    private val DAY = Regex("\\b(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?:['\u2019]?s)?\\b", RegexOption.IGNORE_CASE)
+
+    /** "Tomorrow's grocery list" as the day and what is left of the name. English alone. */
+    private fun dated(name: String, today: LocalDate): Pair<LocalDate, String>? {
+        val m = DAY.findAll(name).singleOrNull() ?: return null
+        val day = when (val w = m.groupValues[1].lowercase()) {
+            "today", "tonight" -> today
+            "tomorrow" -> today.plusDays(1)
+            else -> today.with(TemporalAdjusters.nextOrSame(DayOfWeek.valueOf(w.uppercase())))
+        }
+        return name.removeRange(m.range).takeIf { words(it).isNotEmpty() }?.let { day to it }
+    }
+
+    /**
+     * The [targets] that [name] can stand for. A day in the name, or else the one said with it, [day], tells
+     * the list due then from others alike. Among equals one with sub-tasks comes first, then the one added to last, by [recent].
+     */
+    fun find(name: String, targets: List<Target>, recent: List<String> = emptyList(), day: String? = null, today: LocalDate = LocalDate.now()): Found {
+        // Unless the day is part of what a list is called.
+        val named = dated(name, today)?.takeIf { targets.none { t -> likeness(name, t) > 1 } }
+        if (named != null) {
+            val rest = find(named.second, targets, recent, named.first.toString(), today)
+            // None on that day: it may be another that was meant.
+            return Found(rest.all, rest.clear && (rest.all.isEmpty() || rest.all[0].day == named.first.toString()))
+        }
         val by = targets.map { it to likeness(name, it) }.filter { it.second > 0 }.sortedWith(
-            compareByDescending<Pair<Target, Int>> { it.second }.thenByDescending { it.first.items.isNotEmpty() }
+            compareByDescending<Pair<Target, Int>> { it.second }.thenByDescending { day != null && it.first.day == day }.thenByDescending { it.first.items.isNotEmpty() }
                 .thenBy { recent.indexOf(it.first.id).let { i -> if (i < 0) Int.MAX_VALUE else i } },
         )
         val best = by.firstOrNull()?.second ?: return Found(emptyList(), true)
-        return Found(by.map { it.first }, best > 1 && by.count { it.second == best } == 1)
+        return Found(by.map { it.first }, best > 1 && (by.count { it.second == best } == 1 || day != null && by.count { it.second == best && it.first.day == day } == 1))
     }
 
     /** Whether [item] is among the [there] already. */
@@ -92,7 +118,8 @@ object Into {
     fun targets(s: Snapshot?, waiting: List<Task>, ticked: Set<String>): List<Target> {
         val subs = s?.subs.orEmpty().filter { it.id !in ticked }.groupBy({ it.parentId }, { it.title })
         val more = waiting.filter { it.parentId != null }.groupBy({ it.parentId!! }, { it.title })
-        fun target(id: String, title: String, project: String?) = Target(id, title, project, subs[id].orEmpty() + more[id].orEmpty())
+        val days = (s?.tasks.orEmpty() + waiting).associate { it.id to it.due?.date }
+        fun target(id: String, title: String, project: String?) = Target(id, title, project, subs[id].orEmpty() + more[id].orEmpty(), days[id])
         return (s?.tasks.orEmpty() + waiting).filter { it.parentId == null && !it.habit }.map { Triple(it.id, it.title, it.projectId) }
             .plus(s?.others.orEmpty().map { Triple(it.id, it.title, it.projectId) })
             .filter { it.first !in ticked && it.second.isNotBlank() && s?.projects?.get(it.third)?.archived != true }

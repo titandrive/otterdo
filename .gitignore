@@ -2,6 +2,9 @@
 build/
 local.properties
 *.apk
+*.p12
+*.jks
+*.keystore
 .idea/
 .kotlin/
 # A screenshot of a real home screen: kept local.
