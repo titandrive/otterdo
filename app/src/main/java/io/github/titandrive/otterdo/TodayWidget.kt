@@ -442,8 +442,10 @@ object Lists {
         val crossed = held.mapTo(HashSet()) { it.id }
         val adds = Store.adds(context)
         val refused = adds.filter { it.refused != null }.mapTo(HashSet()) { Add.ID + it.key }
+        // Quick add holds a new one for a moment: too soon to call it not sent.
+        val fresh = adds.filter { it.held() }.mapTo(HashSet()) { Add.ID + it.key }
         return snapshot.with(adds.map { if (it.refused != null) it.stuck(LocalDate.now().toString()) else it.task() })
-            .rows(spec, LocalDate.now(), LocalTime.now(), ZoneId.systemDefault(), Prefs(context).userId, hidden, Prefs(context).daysAhead, refused).take(MOST).map { if (it.id in crossed) it.copy(done = true) else if (it.id in refused) it.copy(refused = true) else it }
+            .rows(spec, LocalDate.now(), LocalTime.now(), ZoneId.systemDefault(), Prefs(context).userId, hidden, Prefs(context).daysAhead, refused).take(MOST).map { if (it.id in crossed) it.copy(done = true) else if (it.id in refused) it.copy(refused = true) else if (it.id in fresh) it.copy(waiting = false) else it }
     }
 
     fun name(context: Context, kind: String): String = context.getString(

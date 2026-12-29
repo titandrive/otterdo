@@ -167,6 +167,11 @@ object Store {
         writeAdds(context, adds(context).map { if (it.key == key) it.refused(why) else it })
     }
 
+    /** The held task [key] is to be sent now. */
+    fun release(context: Context, key: String) = synchronized(lock) {
+        writeAdds(context, adds(context).map { if (it.key == key) Add(it.key, it.line, it.notes, it.today, it.now, it.title, it.fields, it.at, it.parent, it.parentProject, it.refused) else it })
+    }
+
     fun removeAdd(context: Context, key: String) = synchronized(lock) {
         writeAdds(context, adds(context).filter { it.key != key })
     }

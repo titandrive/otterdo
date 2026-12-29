@@ -596,6 +596,12 @@ class AddActivity : PickerActivity() {
     /** That task, under [Add.ID] and its key until the server has it; and the one of those that was tapped already. */
     private var shown: Task? = null
     private var opening: String? = null
+
+    /** What the pane held: the line, the words in it that are only words, the description and where it goes. */
+    private class Typed(val line: String, val plain: List<IntRange>, val notes: String, val home: String?)
+    /** What was typed for the task the card is about, for Undo; and what was typed after it when that was undone, for once it is saved again. */
+    private var saved: Typed? = null
+    private var aside: Typed? = null
     private val fade = Runnable { hideAdded() }
     private val told: (String, Sync.Sent) -> Unit = { key, sent -> main.post { arrived(key, sent) } }
     private val read = Runnable { readNow() }
@@ -1234,8 +1240,10 @@ class AddActivity : PickerActivity() {
         val add = Add(
             key, text, description.text.toString().trim(), LocalDate.now().toString(), clock(), known?.title, known?.fields, System.currentTimeMillis(),
             fixing?.parent?.takeIf { !it.startsWith(Add.ID) }, home,
+            until = if (fixing == null) System.currentTimeMillis() + Add.HOLD_MS else 0,
         )
         Store.addAdd(this, add)
+        val typed = typed()
         val fixed = fixing
         if (fixed != null) Store.removeAdd(this, fixed.key)
         val task = add.task()
@@ -1245,8 +1253,21 @@ class AddActivity : PickerActivity() {
         val offline = getSystemService(ConnectivityManager::class.java)?.activeNetwork == null
         next(if (offline) getString(R.string.task_kept) else null)
         updateSend()
-        if (!offline && fixed == null) showAdded(task)
+        if (fixed == null) {
+            showAdded(task)
+            saved = typed
+            aside?.let { put(it) }
+            aside = null
+        }
         TodayWidget.redrawAll(this)
+        // Held while Undo is up. The job sends it should this process be gone by then.
+        if (fixed != null) push(task) else later.postDelayed({ if (Store.adds(applicationContext).any { it.key == add.key }) push(task) }, Add.HOLD_MS)
+        SyncJob.soon(this, if (fixed != null) 0 else Add.HOLD_MS + 1_000)
+        if (fixed != null) finish()
+    }
+
+    /** Has a refresh send what waits, [task] with it. */
+    private fun push(task: Task) {
         val app = applicationContext
         Sync.runAsync(app) {
             val refused = Prefs(app).lastError?.takeIf { it.startsWith(Sync.REFUSED) }
@@ -1258,8 +1279,53 @@ class AddActivity : PickerActivity() {
                 if (tapped) hideAdded()
             }
         }
+    }
+
+    /** The pane is closing, and Undo with it: the task that was held for it goes now. */
+    private fun sendHeld() {
+        val task = shown?.takeIf { it.id.startsWith(Add.ID) && opening != it.id } ?: return
+        hideAdded(now = true)
+        Store.release(this, task.id.removePrefix(Add.ID))
+        push(task)
         SyncJob.soon(this)
-        if (fixed != null) finish()
+    }
+
+    override fun finish() {
+        sendHeld()
+        super.finish()
+    }
+
+    /** Left with Home, or for another app. */
+    override fun onStop() {
+        sendHeld()
+        super.onStop()
+    }
+
+    private fun typed() = Typed(line.text.toString(), line.plain(), description.text.toString(), home)
+
+    private fun put(t: Typed) {
+        home = t.home
+        parsed = null
+        line.setText(t.line)
+        for (r in t.plain) line.keep(r.first, r.last + 1)
+        line.setSelection(line.text.length)
+        description.setText(t.notes)
+        line.requestFocus()
+        changed()
+        drawChips()
+    }
+
+    /** Takes back the task the card is about, into the pane as it was typed: it was held, so the server never heard of it. */
+    private fun undo() {
+        val key = shown?.id?.takeIf { it.startsWith(Add.ID) }?.removePrefix(Add.ID) ?: return
+        val back = saved ?: return
+        Store.removeAdd(this, key)
+        hideAdded()
+        closeMenu()
+        hideSuggestions()
+        if (line.text.isNotBlank() || description.text.isNotBlank()) aside = typed()
+        put(back)
+        TodayWidget.redrawAll(this)
     }
 
     /** The server has the task that waited under [key]. */
@@ -1272,7 +1338,7 @@ class AddActivity : PickerActivity() {
         if (open) openAdded()
     }
 
-    /** Says which task was added, just above the pane, for [ADDED_MS]. */
+    /** Says which task was added, just above the pane, for [Add.SHOWN_MS], with a way to take it back and one to open it. */
     private fun showAdded(task: Task) {
         if (isFinishing || isDestroyed) return
         hideAdded(now = true)
@@ -1283,7 +1349,7 @@ class AddActivity : PickerActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundResource(R.drawable.quick_bg)
-            setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
+            setPadding(dp(16f), dp(6f), dp(4f), dp(6f))
             minimumHeight = dp(52f)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             setOnClickListener { openAdded() }
@@ -1293,8 +1359,17 @@ class AddActivity : PickerActivity() {
         text.addView(words(task.title, R.color.text, 15f))
         val note = listOfNotNull(due, place).joinToString(" · ")
         if (note.isNotEmpty()) text.addView(words(note, R.color.subtext1, 12.5f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(2f) })
-        card.addView(text, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(12f); marginEnd = dp(12f) })
-        card.addView(words(getString(R.string.added_open), R.color.mauve, 14f))
+        card.addView(text, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(12f); marginEnd = dp(4f) })
+        fun action(label: Int, tap: () -> Unit) = card.addView(
+            words(getString(label), R.color.mauve, 14f).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12f), 0, dp(12f), 0)
+                setOnClickListener { tap() }
+            },
+            LinearLayout.LayoutParams(WRAP_CONTENT, dp(40f)),
+        )
+        action(R.string.undo_complete) { undo() }
+        action(R.string.added_open) { openAdded() }
         val gap = resources.getDimensionPixelSize(R.dimen.pane_gap)
         root.addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply { setMargins(gap, 0, gap, above(0) + dp(8f)) })
         added = card
@@ -1302,7 +1377,7 @@ class AddActivity : PickerActivity() {
         card.alpha = 0f
         card.translationY = dp(12f).toFloat()
         card.animate().alpha(1f).translationY(0f).setDuration(160).start()
-        main.postDelayed(fade, ADDED_MS)
+        main.postDelayed(fade, Add.SHOWN_MS)
     }
 
     private fun hideAdded(now: Boolean = false) {
@@ -1320,8 +1395,11 @@ class AddActivity : PickerActivity() {
         val task = shown ?: return
         // Still on its way to the server: it opens when it is there.
         if (task.id.startsWith(Add.ID)) {
+            if (opening == task.id) return
             opening = task.id
             main.removeCallbacks(fade)
+            Store.release(this, task.id.removePrefix(Add.ID))
+            push(task)
             return
         }
         // The refresh that brings it may still be on its way.
@@ -1346,6 +1424,7 @@ class AddActivity : PickerActivity() {
     companion object {
         /** The key of a waiting task the server refused, to open it here. */
         const val FIX = "fix"
-        private const val ADDED_MS = 5000L
+        /** Outlives the pane, which may be closed before a held task is sent. */
+        private val later = Handler(Looper.getMainLooper())
     }
 }

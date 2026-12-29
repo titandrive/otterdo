@@ -24,7 +24,7 @@ object Sync {
 
     /** Nothing waits to be sent and the last refresh is seconds old: a queued job has nothing left to do. */
     fun fresh(context: Context): Boolean =
-        Store.pending(context).isEmpty() && Habits.taps(context).isEmpty() && !Habits.wanted(context) && Store.adds(context).none { it.refused == null } && Store.edits(context).isEmpty() && System.currentTimeMillis() - Prefs(context).lastSync in 0 until 30_000
+        Store.pending(context).isEmpty() && Habits.taps(context).isEmpty() && !Habits.wanted(context) && Store.adds(context).none { it.refused == null && !it.held() } && Store.edits(context).isEmpty() && System.currentTimeMillis() - Prefs(context).lastSync in 0 until 30_000
 
     /** How the word on a task the server would not take begins. */
     const val REFUSED = "The server refused a task"
@@ -108,6 +108,8 @@ object Sync {
         }
         // This run may have used up the job that was to send a tick still held.
         if (Store.pending(app).any { it.held() } || Habits.taps(app).any { it.held() }) SyncJob.soon(app, Tick.HOLD_MS + 1_000)
+        // Or the one that was to send a task quick add still holds.
+        else if (Store.adds(app).any { it.held() }) SyncJob.soon(app, Add.HOLD_MS + 1_000)
         error
     }
 
@@ -197,7 +199,7 @@ object Sync {
         var refused: String? = null
         while (true) {
             // Read again each time: sending a task gives its waiting sub-tasks their parent.
-            val next = Store.adds(context).firstOrNull { it.refused == null } ?: break
+            val next = Store.adds(context).firstOrNull { it.refused == null && !it.held() } ?: break
             // A parent that was refused is not coming: its sub-tasks are kept as tasks.
             val add = if (next.parent?.startsWith(Add.ID) == true) next.under(null) else next
             var made: String? = null

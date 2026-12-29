@@ -30,7 +30,12 @@ class Add(
     val parentProject: String? = null,
     /** Why the server would not take it, in words; null while it is still to be sent. It then stays here until it is changed or deleted. */
     val refused: String? = null,
+    /** Not sent before this, unix ms: until then it can be taken back as if it was never typed. */
+    val until: Long = 0,
 ) {
+    /** Held back for a moment, for an undo; a clock that was set back does not hold it for longer. */
+    fun held(now: Long = System.currentTimeMillis()): Boolean = until - now in 1..HOLD_MS
+
     fun refused(why: String): Add = Add(key, line, notes, today, now, title, fields, at, parent, parentProject, why)
 
     /** As [task], but in every list, under today and by itself: a task the server refused has to be seen wherever it was to go. */
@@ -39,7 +44,7 @@ class Add(
     fun toJson(): JSONObject = JSONObject()
         .put("key", key).put("line", line).put("notes", notes).put("today", today).put("now", now)
         .put("title", title ?: JSONObject.NULL).put("fields", fields ?: JSONObject.NULL).put("at", at)
-        .put("parent", parent ?: JSONObject.NULL).put("parent_project", parentProject ?: JSONObject.NULL).put("refused", refused ?: JSONObject.NULL)
+        .put("parent", parent ?: JSONObject.NULL).put("parent_project", parentProject ?: JSONObject.NULL).put("refused", refused ?: JSONObject.NULL).put("until", until)
 
     /** The same task under [id], or under none: for one whose parent was itself waiting. */
     fun under(id: String?): Add = Add(key, line, notes, today, now, title, fields, at, id, parentProject, refused)
@@ -153,12 +158,16 @@ class Add(
         /** Before the key of a waiting task, where a row carries an id. */
         const val ID = "add:"
 
+        /** How long quick add shows what it added, with Undo; and how long that task is held, a little longer so the two never meet. */
+        const val SHOWN_MS = 2000L
+        const val HOLD_MS = 2500L
+
         fun parse(o: JSONObject): Add? {
             val key = o.str("key") ?: return null
             val line = o.str("line") ?: return null
             return Add(
                 key, line, o.optString("notes"), o.str("today") ?: return null, o.str("now") ?: "09:00",
-                o.str("title"), o.optJSONObject("fields"), o.optLong("at", 0), o.str("parent"), o.str("parent_project"), o.str("refused"),
+                o.str("title"), o.optJSONObject("fields"), o.optLong("at", 0), o.str("parent"), o.str("parent_project"), o.str("refused"), o.optLong("until", 0),
             )
         }
     }
