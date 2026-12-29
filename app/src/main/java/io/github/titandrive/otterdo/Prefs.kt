@@ -29,6 +29,26 @@ val AHEAD = listOf(0, 1, 3, 7, 14, 30, 90)
  */
 class Prefs(context: Context) {
     private val p = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val look = Look.id(context)
+
+    /** Where the look's setting [name] is kept: the app's, or the one of the widget this was made for ([Look]). */
+    private fun own(name: String) = if (look == null) name else "$name@$look"
+
+    /** Gives the widget [id] its own copy of the app's look, once. */
+    fun settle(id: Int) {
+        if (p.getBoolean("look@$id", false)) return
+        val all = p.all
+        val e = p.edit().putBoolean("look@$id", true)
+        for (k in Look.KEYS) when (val v = all[k]) {
+            is String -> e.putString("$k@$id", v)
+            is Int -> e.putInt("$k@$id", v)
+            is Boolean -> e.putBoolean("$k@$id", v)
+        }
+        e.apply()
+    }
+
+    /** The font files in use, the app's and the widgets'. */
+    fun fontFiles(): Set<String> = p.all.filterKeys { it.substringBefore('@') == "fontFile" }.values.filterIsInstance<String>().toSet()
 
     /** The server's address without a trailing slash, e.g. `https://todo.example.com`; empty until set up. */
     var server: String
@@ -113,8 +133,8 @@ class Prefs(context: Context) {
 
     /** The widget's background, 0 (clear, the wallpaper shows through) to 100 (solid). */
     var opacity: Int
-        get() = p.getInt("opacity", 0)
-        set(v) = p.edit().putInt("opacity", v.coerceIn(0, 100)).apply()
+        get() = p.getInt(own("opacity"), 0)
+        set(v) = p.edit().putInt(own("opacity"), v.coerceIn(0, 100)).apply()
 
     /** Keep a connection to the server open and refresh the moment something changes (off unless turned on). */
     var live: Boolean
@@ -148,19 +168,19 @@ class Prefs(context: Context) {
 
     /** The font the user added: the file it is kept in and its name, and which font is in use, of [Fonts]' kinds. */
     var fontFile: String
-        get() = p.getString("fontFile", null).orEmpty()
-        set(v) = p.edit().putString("fontFile", v).apply()
+        get() = p.getString(own("fontFile"), null).orEmpty()
+        set(v) = p.edit().putString(own("fontFile"), v).apply()
     var fontName: String
-        get() = p.getString("fontName", null).orEmpty()
-        set(v) = p.edit().putString("fontName", v).apply()
+        get() = p.getString(own("fontName"), null).orEmpty()
+        set(v) = p.edit().putString(own("fontName"), v).apply()
     var font: String
-        get() = p.getString("font", null) ?: Fonts.INTER
-        set(v) = p.edit().putString("font", v).apply()
+        get() = p.getString(own("font"), null) ?: Fonts.INTER
+        set(v) = p.edit().putString(own("font"), v).apply()
 
     /** How large the words are, in percent of what they are by the phone's own setting. */
     var fontSize: Int
-        get() = p.getInt("fontSize", 100)
-        set(v) = p.edit().putInt("fontSize", v.coerceIn(Fonts.SIZES)).apply()
+        get() = p.getInt(own("fontSize"), 100)
+        set(v) = p.edit().putInt(own("fontSize"), v.coerceIn(Fonts.SIZES)).apply()
 
     /** Which otter an all-finished Today shows, of [AllDone.OTTERS]. */
     var otter: String
@@ -191,17 +211,17 @@ class Prefs(context: Context) {
 
     /** The theme for light and for dark: a [Skin] as JSON, or empty for this app's own colours. */
     var themeLight: String
-        get() = p.getString("themeLight", null).orEmpty()
-        set(v) = p.edit().putString("themeLight", v).apply()
+        get() = p.getString(own("themeLight"), null).orEmpty()
+        set(v) = p.edit().putString(own("themeLight"), v).apply()
 
     var themeDark: String
-        get() = p.getString("themeDark", null).orEmpty()
-        set(v) = p.edit().putString("themeDark", v).apply()
+        get() = p.getString(own("themeDark"), null).orEmpty()
+        set(v) = p.edit().putString(own("themeDark"), v).apply()
 
     /** The theme is the one chosen in OpenTodo ([accountLight], [accountDark]), not one picked here. */
     var themeFollow: Boolean
-        get() = p.getBoolean("themeFollow", true)
-        set(v) = p.edit().putBoolean("themeFollow", v).apply()
+        get() = p.getBoolean(own("themeFollow"), true)
+        set(v) = p.edit().putBoolean(own("themeFollow"), v).apply()
 
     /** The account's theme for light and for dark as last read, as keys (`user:<id>`, …); empty before a first read. */
     var accountLight: String
@@ -214,8 +234,8 @@ class Prefs(context: Context) {
 
     /** `system` (as the phone), `light` or `dark`. */
     var themeMode: String
-        get() = p.getString("themeMode", null)?.takeIf { it == "light" || it == "dark" } ?: "system"
-        set(v) = p.edit().putString("themeMode", v).apply()
+        get() = p.getString(own("themeMode"), null)?.takeIf { it == "light" || it == "dark" } ?: "system"
+        set(v) = p.edit().putString(own("themeMode"), v).apply()
 
     /** Reminders snoozed on this phone, as JSON: `[{id, of, task, title, at}]` (see [Reminders.snooze]). */
     var snoozed: String
@@ -308,7 +328,7 @@ class Prefs(context: Context) {
 
     fun setView(id: Int, spec: ViewSpec) = p.edit().putString("view.$id", spec.toJson().toString()).apply()
 
-    fun forgetView(id: Int) = p.edit().remove("view.$id").remove("habits.$id").remove("hidden.$id").apply()
+    fun forgetView(id: Int) = p.edit().remove("view.$id").remove("habits.$id").remove("hidden.$id").remove("look@$id").apply { Look.KEYS.forEach { remove("$it@$id") } }.apply()
 
     /** The habits widget [id] shows today alone, as large rings, not the last seven days. */
     fun habitRings(id: Int): Boolean = p.getBoolean("habits.$id", false)

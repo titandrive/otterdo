@@ -249,7 +249,7 @@ class MenuActivity : SheetActivity() {
         pick(R.string.menu_habits, R.drawable.ic_habit, all.map { Choice(it.id, it.title.ifBlank { getString(R.string.habit) }, R.drawable.ic_ring, Palette.nearest(it.color)) }, HabitWidget::redrawAll) { habits() }
         rule()
         row(0, 0, getString(R.string.menu_open, getString(R.string.habits))) { OpenTodo.open(this, "/habits"); finish() }
-        foot(null)
+        foot()
         scroll.post { scroll.scrollTo(0, at) }
     }
 
@@ -263,7 +263,7 @@ class MenuActivity : SheetActivity() {
         pick(R.string.menu_repos, R.drawable.ic_repo, repos.map { Choice(it.issue.repo, names.getValue(it.issue.repo), if (it.issue.provider == "github") R.drawable.ic_github else R.drawable.ic_repo, R.color.muted) }, IssueWidget::redrawAll) { issues() }
         if (repos.isNotEmpty()) rule()
         row(0, 0, getString(R.string.menu_open, getString(R.string.issues))) { OpenTodo.open(this, IssueWidget.path(rows)); finish() }
-        foot(null)
+        foot()
         scroll.post { scroll.scrollTo(0, at) }
     }
 
@@ -289,10 +289,10 @@ class MenuActivity : SheetActivity() {
     }
 
     /** Refresh, the settings and when the data is from. [of] is the widget the settings show. */
-    private fun foot(of: Int?) {
+    private fun foot() {
         if (!Prefs(this).live) row(0, 0, getString(R.string.menu_refresh)) { TodayWidget.refresh(this); finish() }
         row(0, 0, getString(R.string.menu_settings)) {
-            startActivity(Intent(this, SettingsActivity::class.java).apply { if (of != null) putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, of) })
+            startActivity(Intent(this, SettingsActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget))
             finish()
         }
         items.addView(words(Status.line(this), R.color.muted, 11.5f).apply {
@@ -433,7 +433,7 @@ class MenuActivity : SheetActivity() {
 
         rule()
         row(0, 0, getString(R.string.menu_open, Lists.name(this, spec.kind))) { OpenTodo.open(this, spec.path); finish() }
-        foot(widget)
+        foot()
         scroll.post { scroll.scrollTo(0, at) }
     }
 }

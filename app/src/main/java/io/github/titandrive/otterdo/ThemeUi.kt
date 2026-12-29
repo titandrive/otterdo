@@ -226,10 +226,9 @@ fun ThemeRows(
 /** The choice of [FontRow] that is no font yet. */
 private const val PICK = "pick"
 
-/** The font's row of the Appearance card. [onUse] is told the kind chosen; [onPick] has another file picked. */
+/** The font's row of the Appearance card, for the look [context] has. [onUse] is told the kind chosen; [onPick] has another file picked. */
 @Composable
-fun FontRow(note: String?, onPick: () -> Unit, onUse: (String) -> Unit) {
-    val context = LocalContext.current
+fun FontRow(context: android.content.Context, note: String?, onPick: () -> Unit, onUse: (String) -> Unit) {
     val (kinds, kind) = remember(Fonts.version) { Fonts.kinds(context) to Fonts.kind(context) }
     var open by remember { mutableStateOf(false) }
     NavRow(title = Fonts.name(context, kind), subtitle = "Font", leading = {

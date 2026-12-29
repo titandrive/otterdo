@@ -63,10 +63,11 @@ class HabitWidget : AppWidgetProvider() {
 
         val DOTS = listOf(R.id.day1, R.id.day2, R.id.day3, R.id.day4, R.id.day5, R.id.day6, R.id.day7)
 
-        private fun frame(context: Context, id: Int): RemoteViews {
+        /** The widget; for the [preview] in Settings without its lists, which that fills itself. */
+        fun frame(base: Context, id: Int, width: Int = TodayWidget.width(base, id), preview: Boolean = false): RemoteViews {
+            val context = Look.of(base, id)
             val prefs = Prefs(context)
             val pen = Pen(context)
-            val width = TodayWidget.width(context, id)
             val today = LocalDate.now()
             val habits = Habits.shown(context, id)
             val rings = prefs.habitRings(id)
@@ -94,7 +95,7 @@ class HabitWidget : AppWidgetProvider() {
             v.setViewVisibility(R.id.list, if (some && !rings) View.VISIBLE else View.GONE)
             v.setViewVisibility(R.id.rings, if (some && rings) View.VISIBLE else View.GONE)
             v.setViewVisibility(R.id.empty_text, if (some) View.GONE else View.VISIBLE)
-            for ((view, ringed) in listOf(R.id.list to false, R.id.rings to true)) {
+            if (!preview) for ((view, ringed) in listOf(R.id.list to false, R.id.rings to true)) {
                 val rows = Intent(context, HabitsService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(HabitsService.RINGS, ringed)
                 rows.data = Uri.parse(rows.toUri(Intent.URI_INTENT_SCHEME))
                 v.setRemoteAdapter(view, rows)
@@ -120,7 +121,7 @@ class HabitWidget : AppWidgetProvider() {
             return v
         }
 
-        /** One habit: a row with its last days, or with [rings] a large ring over its name. */
+        /** One habit, in the look [context] has ([Look]): a row with its last days, or with [rings] a large ring over its name. */
         fun habit(context: Context, h: Habit, today: LocalDate, width: Int, rings: Boolean): RemoteViews {
             val pen = Pen(context)
             val day = today.toString()
@@ -240,5 +241,5 @@ class HabitsFactory(private val context: Context, private val widget: Int, priva
     // With the phone's font and with words drawn as pictures.
     override fun getViewTypeCount(): Int = 3
     override fun getLoadingView(): RemoteViews = RemoteViews(context.packageName, R.layout.widget_loading)
-    override fun getViewAt(position: Int): RemoteViews = habits.getOrNull(position)?.let { HabitWidget.habit(context, it, today, width, rings) } ?: loadingView
+    override fun getViewAt(position: Int): RemoteViews = habits.getOrNull(position)?.let { HabitWidget.habit(Look.of(context, widget), it, today, width, rings) } ?: loadingView
 }

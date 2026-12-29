@@ -17,7 +17,7 @@ Not affiliated with OpenTodo.
 2. In OpenTodo, go to **Settings → Integrations → API tokens → New token** and give it full access.
 3. Tap the widget, enter your server's address and the token, and tap **Connect**.
 
-To get back to the settings later, long-press the widget and choose to configure it, or open the app.
+To get back to the settings later, long-press any of the widgets and choose to configure it, or open the app. Each habits and issues widget has a theme, font, size and opacity of its own; the main widget's are also those of the app's panes.
 
 ## The widget
 

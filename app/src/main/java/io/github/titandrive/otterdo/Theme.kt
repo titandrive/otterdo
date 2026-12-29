@@ -265,6 +265,10 @@ object Theme {
     private var own: Pair<Map<Int, Int>, Map<Int, Int>>? = null
     private var day: Map<Int, Int>? = null
     private var night: Map<Int, Int>? = null
+    /** What a widget with a look of its own ([Look]) has chosen; [from] is what it was read from. */
+    private class Sides(val from: List<String>, val day: Map<Int, Int>?, val night: Map<Int, Int>?, val mode: String)
+    private val looks = HashMap<Int, Sides>()
+
     /** `system`, or the side the app and the widget always show: `light` or `dark`. */
     private var mode = "system"
 
@@ -326,7 +330,12 @@ object Theme {
     fun pair(context: Context, resource: Int): Pair<Int, Int>? {
         if (!supported) return null
         try { start(context.applicationContext) } catch (e: Exception) { return null }
-        if (day == null && night == null && mode == "system") return null
+        val look = Look.id(context)?.let { sides(it, Prefs(context)) }
+        val day = if (look != null) look.day else day
+        val night = if (look != null) look.night else night
+        val mode = look?.mode ?: mode
+        // A look of its own is always given by value: the resources may be in the app's theme.
+        if (look == null && day == null && night == null && mode == "system") return null
         val (light, dark) = own ?: return null
         val a = day?.get(resource) ?: light[resource] ?: return null
         val b = night?.get(resource) ?: dark[resource] ?: return null
@@ -383,10 +392,17 @@ object Theme {
         }
     }
 
+    private fun ints(skin: Skin?): Map<Int, Int>? = skin?.let { s -> Skins.colors(s.tokens).mapNotNull { (name, c) -> IDS[name]?.let { it to c } }.toMap() }?.takeIf { it.isNotEmpty() }
+
+    private fun sides(id: Int, prefs: Prefs): Sides {
+        val from = listOf(prefs.themeLight, prefs.themeDark, prefs.themeMode)
+        looks[id]?.let { if (it.from == from) return it }
+        return Sides(from, ints(Skin.parse(from[0])), ints(Skin.parse(from[1])), from[2]).also { looks[id] = it }
+    }
+
     @RequiresApi(Build.VERSION_CODES.R)
     private fun build(app: Context) {
         val prefs = Prefs(app)
-        fun ints(skin: Skin?): Map<Int, Int>? = skin?.let { s -> Skins.colors(s.tokens).mapNotNull { (name, c) -> IDS[name]?.let { it to c } }.toMap() }?.takeIf { it.isNotEmpty() }
         day = ints(Skin.parse(prefs.themeLight))
         night = ints(Skin.parse(prefs.themeDark))
         mode = prefs.themeMode

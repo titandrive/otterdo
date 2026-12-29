@@ -13,7 +13,6 @@ import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.ListView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -78,6 +77,15 @@ class SettingsActivity : ComponentActivity() {
     private lateinit var prefs: Prefs
     /** The widget the preview stands for: the one being configured, else the first on the home screen. */
     private var shown = AppWidgetManager.INVALID_APPWIDGET_ID
+    /** What that widget is: its preview and its own settings follow. */
+    private var kind = Widgets.Kind.TASKS
+    /** A habits or an issues widget: this page is about it alone, and changes its own look. */
+    private val alone get() = kind != Widgets.Kind.TASKS
+    /** Whose look this page changes: that widget's, or the app's. */
+    private lateinit var styled: Context
+    private lateinit var look: Prefs
+    /** Counts up when a widget's own colours changed, for its preview. */
+    private val painted = mutableIntStateOf(0)
     private val themeLight = mutableStateOf<Skin?>(null)
     private val themeDark = mutableStateOf<Skin?>(null)
     /** The themes to choose from: OpenTodo's own, then those read from the server. */
@@ -93,7 +101,7 @@ class SettingsActivity : ComponentActivity() {
     private val fontFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
         io.execute {
-            val wrong = Fonts.add(this, uri)
+            val wrong = Fonts.add(styled, uri)
             runOnUiThread {
                 fontNote.value = wrong
                 if (wrong == null) {
@@ -108,8 +116,9 @@ class SettingsActivity : ComponentActivity() {
 
     /** Light, dark, or as the phone is. */
     private fun setMode(mode: String) {
-        prefs.themeMode = mode
+        look.themeMode = mode
         themeMode.value = mode
+        if (alone) return repaint()
         Theme.changed(this)
         TodayWidget.redrawAll(this)
         // Android redraws this page itself when that changes its side.
@@ -119,23 +128,30 @@ class SettingsActivity : ComponentActivity() {
     /** Every theme there is to resolve a choice from: OpenTodo's own, which ship with this app, and those read. */
     private fun allSkins() = skins.value
 
-    /** The theme of each side as Settings now has it: the one chosen in OpenTodo, or [family]'s. True if that changed the colours. */
-    private fun use(family: Family?): Boolean {
-        val before = prefs.themeLight to prefs.themeDark
-        prefs.themeFollow = family == null
+    /** The theme of each side as [look] now has it: the one chosen in OpenTodo, or [family]'s. True if that changed the colours. */
+    private fun use(family: Family?, look: Prefs = this.look): Boolean {
+        val before = look.themeLight to look.themeDark
+        look.themeFollow = family == null
         if (family == null) {
             val all = allSkins()
             // Before a first read there is nothing to follow: what is shown stays.
-            if (prefs.accountLight.isNotEmpty()) prefs.themeLight = ThemeStore.pick(all, prefs.accountLight, false)
-            if (prefs.accountDark.isNotEmpty()) prefs.themeDark = ThemeStore.pick(all, prefs.accountDark, true)
+            if (prefs.accountLight.isNotEmpty()) look.themeLight = ThemeStore.pick(all, prefs.accountLight, false)
+            if (prefs.accountDark.isNotEmpty()) look.themeDark = ThemeStore.pick(all, prefs.accountDark, true)
         } else {
-            prefs.themeLight = family.light?.toJson()?.toString().orEmpty()
-            prefs.themeDark = family.dark?.toJson()?.toString().orEmpty()
+            look.themeLight = family.light?.toJson()?.toString().orEmpty()
+            look.themeDark = family.dark?.toJson()?.toString().orEmpty()
         }
-        return before != prefs.themeLight to prefs.themeDark
+        return before != look.themeLight to look.themeDark
     }
 
     private fun repaint() {
+        if (alone) {
+            themeLight.value = Skin.parse(look.themeLight)
+            themeDark.value = Skin.parse(look.themeDark)
+            painted.intValue++
+            TodayWidget.redrawAll(this)
+            return
+        }
         Theme.changed(this)
         TodayWidget.redrawAll(this)
         // This page was drawn in the old colours.
@@ -185,16 +201,20 @@ class SettingsActivity : ComponentActivity() {
                     prefs.accountDark = fetched.dark
                     android.util.Log.i("Otterdo", "themes: read ${fetched.docs.size} from OpenTodo, ${found.size} usable; chosen there: light ${fetched.light}, dark ${fetched.dark}")
                     themeNote.value = if (found.size < fetched.docs.size) "${fetched.docs.size - found.size} of the themes could not be used." else null
-                    val changed = if (prefs.themeFollow) use(null) else {
+                    // For the app and for each widget with a look of its own.
+                    fun fresh(p: Prefs): Boolean = if (p.themeFollow) use(null, p) else {
                         // One in use that was edited in OpenTodo takes its new colours.
-                        val light = ThemeStore.refreshed(prefs.themeLight, found)
-                        val dark = ThemeStore.refreshed(prefs.themeDark, found)
-                        (light != prefs.themeLight || dark != prefs.themeDark).also {
-                            prefs.themeLight = light
-                            prefs.themeDark = dark
+                        val light = ThemeStore.refreshed(p.themeLight, found)
+                        val dark = ThemeStore.refreshed(p.themeDark, found)
+                        (light != p.themeLight || dark != p.themeDark).also {
+                            p.themeLight = light
+                            p.themeDark = dark
                         }
                     }
-                    if (changed) repaint()
+                    val widgets = Widgets.looks(this).map { fresh(it) }.any { it }
+                    val app = fresh(prefs)
+                    if (app && alone) Theme.changed(this)
+                    if (app || (alone && widgets)) repaint() else if (widgets) TodayWidget.redrawAll(this)
                 }
             }
         }
@@ -252,21 +272,24 @@ class SettingsActivity : ComponentActivity() {
         prefs = Prefs(this)
         maker = prefs.maker
         keySaved = prefs.key(maker) != null
-        themeLight.value = Skin.parse(prefs.themeLight)
-        themeDark.value = Skin.parse(prefs.themeDark)
-        themeMode.value = prefs.themeMode
-        themeFollow.value = prefs.themeFollow
         skins.value = ThemeStore.shipped(this) + ThemeStore.fetched(this)
-        // What was changed in OpenTodo since, the theme chosen or its colours, shows from here on.
-        if (savedInstanceState == null && Theme.supported && prefs.configured) readThemes(quiet = true)
-        notify.value = prefs.notify && allowed()
-        weekStart.intValue = prefs.weekStart
-        weekend.intValue = prefs.weekend
         // Opened by the launcher for one widget: nothing here has to be filled in, so the widget
         // stays however this screen is left.
         val widget = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         if (widget != AppWidgetManager.INVALID_APPWIDGET_ID) setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget))
         shown = if (widget != AppWidgetManager.INVALID_APPWIDGET_ID) widget else Lists.firstWidget(this)
+        kind = Widgets.kind(this, shown)
+        styled = if (alone) Look.of(this, shown) else this
+        look = Prefs(styled)
+        themeLight.value = Skin.parse(look.themeLight)
+        themeDark.value = Skin.parse(look.themeDark)
+        themeMode.value = look.themeMode
+        themeFollow.value = look.themeFollow
+        // What was changed in OpenTodo since, the theme chosen or its colours, shows from here on.
+        if (savedInstanceState == null && Theme.supported && prefs.configured) readThemes(quiet = true)
+        notify.value = prefs.notify && allowed()
+        weekStart.intValue = prefs.weekStart
+        weekend.intValue = prefs.weekend
         Live.apply(this)
         enableEdgeToEdge()
         setContent { AppTheme { Screen() } }
@@ -286,8 +309,8 @@ class SettingsActivity : ComponentActivity() {
         var connecting by remember { mutableStateOf(false) }
         var problem by remember { mutableStateOf<String?>(null) }
         // Kept on Save.
-        var opacity by remember { mutableIntStateOf(prefs.opacity) }
-        var fontSize by remember { mutableIntStateOf(prefs.fontSize) }
+        var opacity by remember { mutableIntStateOf(look.opacity) }
+        var fontSize by remember { mutableIntStateOf(look.fontSize) }
         var check by remember { mutableIntStateOf(if (prefs.live) LIVE else prefs.intervalMinutes) }
         // Counts up whenever the tasks may have changed, so the preview and the counts are read again.
         var version by remember { mutableIntStateOf(0) }
@@ -328,7 +351,7 @@ class SettingsActivity : ComponentActivity() {
         }
 
         fun save() {
-            prefs.opacity = opacity
+            look.opacity = opacity
             prefs.live = check == LIVE
             if (check != LIVE) prefs.intervalMinutes = check
             SyncJob.schedule(this)
@@ -361,7 +384,7 @@ class SettingsActivity : ComponentActivity() {
                 containerColor = Color.Transparent,
                 // Transparent has no matching text colour, so give the page's own.
                 contentColor = MaterialTheme.colorScheme.onBackground,
-                topBar = { PageHeader("Widget settings", onBack = { finish() }) },
+                topBar = { PageHeader(when (kind) { Widgets.Kind.TASKS -> "Widget settings"; Widgets.Kind.HABITS -> "Habits widget"; Widgets.Kind.ISSUES -> "Issues widget" }, onBack = { finish() }) },
                 // Out of the way while something is typed, or it would stand over the button that belongs to the field.
                 bottomBar = {
                     if (!keyboardUp()) Box(
@@ -385,7 +408,9 @@ class SettingsActivity : ComponentActivity() {
                 ) {
                     Preview(opacity, version, fontSize) { previewBounds = it }
 
-                    SectionCard("Server", R.drawable.ic_server, action = if (!connected) null else ({
+                    if (alone) OwnCard(version) { version++ }
+
+                    if (!alone || !connected) SectionCard("Server", R.drawable.ic_server, action = if (!connected) null else ({
                         CompactButton("Disconnect") {
                             prefs.signOut()
                             Live.apply(this@SettingsActivity)
@@ -427,9 +452,9 @@ class SettingsActivity : ComponentActivity() {
                             },
                             onChoose = { choose(it) }, onMode = { setMode(it) },
                         )
-                        FontRow(fontNote.value, onPick = { fontFile.launch(arrayOf("*/*")) }) {
+                        FontRow(styled, fontNote.value, onPick = { fontFile.launch(arrayOf("*/*")) }) {
                             fontNote.value = null
-                            Fonts.use(this@SettingsActivity, it)
+                            Fonts.use(styled, it)
                             TodayWidget.redrawAll(this@SettingsActivity)
                         }
                         SettingLabel("Font size", value = "$fontSize%")
@@ -438,11 +463,12 @@ class SettingsActivity : ComponentActivity() {
                             Fonts.changed()
                             TodayWidget.redrawAll(this@SettingsActivity)
                         }) {
-                            prefs.fontSize = it
+                            look.fontSize = it
                             fontSize = it
                         }
                         SettingLabel("Background opacity", value = "$opacity%")
                         StepSlider(opacity, 0..100, step = 5) { opacity = it }
+                        if (alone) return@SectionCard
                         var haptics by remember { mutableStateOf(prefs.haptics) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) { SettingLabel("Haptics") }
@@ -481,113 +507,118 @@ class SettingsActivity : ComponentActivity() {
                         }
                     }
 
-                    SectionCard("Notifications", R.drawable.ic_alarm, action = { Switch(checked = notify.value, onCheckedChange = { setNotify(it) }) }) {
-                        if (notify.value) {
-                            var buttons by remember { mutableStateOf(NotifButtons.order(prefs.notifButtons)) }
-                            var on by remember { mutableStateOf(NotifButtons.shown(prefs.notifButtonsShown)) }
-                            var editing by remember { mutableStateOf(false) }
-                            NavRow(
-                                title = "Buttons",
-                                subtitle = buttons.filter { it in on }.joinToString(" \u00b7 ") { NotifButtons.ALL.getValue(it) }.ifEmpty { "None" },
-                            ) { editing = true }
-                            if (editing) NotifButtonsSheet(buttons, on, onDismiss = { editing = false }) { order, shown ->
-                                prefs.notifButtons = order?.joinToString(",")
-                                prefs.notifButtonsShown = shown?.joinToString(",")
-                                buttons = NotifButtons.order(prefs.notifButtons)
-                                on = NotifButtons.shown(prefs.notifButtonsShown)
+                    if (alone) QuietButton("App settings") {
+                        startActivity(Intent(this@SettingsActivity, SettingsActivity::class.java))
+                        finish()
+                    } else {
+                        SectionCard("Notifications", R.drawable.ic_alarm, action = { Switch(checked = notify.value, onCheckedChange = { setNotify(it) }) }) {
+                            if (notify.value) {
+                                var buttons by remember { mutableStateOf(NotifButtons.order(prefs.notifButtons)) }
+                                var on by remember { mutableStateOf(NotifButtons.shown(prefs.notifButtonsShown)) }
+                                var editing by remember { mutableStateOf(false) }
+                                NavRow(
+                                    title = "Buttons",
+                                    subtitle = buttons.filter { it in on }.joinToString(" \u00b7 ") { NotifButtons.ALL.getValue(it) }.ifEmpty { "None" },
+                                ) { editing = true }
+                                if (editing) NotifButtonsSheet(buttons, on, onDismiss = { editing = false }) { order, shown ->
+                                    prefs.notifButtons = order?.joinToString(",")
+                                    prefs.notifButtonsShown = shown?.joinToString(",")
+                                    buttons = NotifButtons.order(prefs.notifButtons)
+                                    on = NotifButtons.shown(prefs.notifButtonsShown)
+                                }
+                                var snooze by remember { mutableIntStateOf(prefs.snoozeMinutes) }
+                                var picking by remember { mutableStateOf(false) }
+                                val length = { m: Int -> if (m < 60) "$m minutes" else if (m == 60) "1 hour" else "${m / 60} hours" }
+                                // How long the plain Snooze button puts one off.
+                                if (NotifButtons.SNOOZE in on) NavRow(title = "Snooze for", subtitle = null, value = length(snooze)) { picking = true }
+                                if (picking) PickerSheet(title = "Snooze for", options = Reminders.SNOOZES, selected = snooze, name = length, onDismiss = { picking = false }) {
+                                    picking = false
+                                    snooze = it
+                                    prefs.snoozeMinutes = it
+                                }
+                                var issues by remember { mutableStateOf(prefs.notifyIssues) }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.weight(1f)) { SettingLabel("New issues", "Shows each new issue that OpenTodo imports") }
+                                    Switch(checked = issues, onCheckedChange = {
+                                        issues = it
+                                        prefs.notifyIssues = it
+                                        Haptics.click(this@SettingsActivity)
+                                        Reminders.arm(this@SettingsActivity)
+                                    })
+                                }
                             }
-                            var snooze by remember { mutableIntStateOf(prefs.snoozeMinutes) }
+                        }
+
+                        var addTo by remember { mutableStateOf(prefs.addTo) }
+                        var order by remember { mutableStateOf(prefs.projectOrder) }
+                        val boxes = remember(version, order) { ProjectOrder.sorted(this@SettingsActivity, Store.snapshot(this@SettingsActivity)?.projects?.values?.filter { !it.archived }.orEmpty()) }
+                        SectionCard("Tasks", R.drawable.ic_lines) {
+                            var ahead by remember { mutableIntStateOf(prefs.daysAhead) }
                             var picking by remember { mutableStateOf(false) }
-                            val length = { m: Int -> if (m < 60) "$m minutes" else if (m == 60) "1 hour" else "${m / 60} hours" }
-                            // How long the plain Snooze button puts one off.
-                            if (NotifButtons.SNOOZE in on) NavRow(title = "Snooze for", subtitle = null, value = length(snooze)) { picking = true }
-                            if (picking) PickerSheet(title = "Snooze for", options = Reminders.SNOOZES, selected = snooze, name = length, onDismiss = { picking = false }) {
+                            val name = { d: Int -> if (d == 0) "No limit" else if (d == 1) "1 day" else "$d days" }
+                            NavRow(title = name(ahead), subtitle = "Days shown in Upcoming") { picking = true }
+                            if (picking) PickerSheet(title = "Days ahead", options = AHEAD, selected = ahead, name = name, onDismiss = { picking = false }) {
                                 picking = false
-                                snooze = it
-                                prefs.snoozeMinutes = it
+                                ahead = it
+                                prefs.daysAhead = it
+                                TodayWidget.redrawAll(this@SettingsActivity)
+                                version++
                             }
-                            var issues by remember { mutableStateOf(prefs.notifyIssues) }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.weight(1f)) { SettingLabel("New issues", "Shows each new issue that OpenTodo imports") }
-                                Switch(checked = issues, onCheckedChange = {
-                                    issues = it
-                                    prefs.notifyIssues = it
-                                    Haptics.click(this@SettingsActivity)
-                                    Reminders.arm(this@SettingsActivity)
-                                })
+                            LocationRow(addTo, boxes, smart = false, label = "Quick add\u2019s default location") {
+                                addTo = it
+                                prefs.addTo = it
+                            }
+                            ProjectOrderRow(order) {
+                                prefs.projectOrder = it
+                                order = it
+                            }
+                            val days = listOf(1, 2, 3, 4, 5, 6, 7)
+                            val dayName = { d: Int -> java.time.DayOfWeek.of(d).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).take(2) }
+                            SettingLabel("Week starts on", "The calendar's first column, and the day Next week means")
+                            PillSegmented(days, weekStart.intValue, dayName) {
+                                weekStart.intValue = it
+                                prefs.weekStart = it
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            SettingLabel("Weekend", "The day This weekend and Next weekend mean")
+                            PillSegmented(days, weekend.intValue, dayName) {
+                                weekend.intValue = it
+                                prefs.weekend = it
                             }
                         }
-                    }
 
-                    var addTo by remember { mutableStateOf(prefs.addTo) }
-                    var order by remember { mutableStateOf(prefs.projectOrder) }
-                    val boxes = remember(version, order) { ProjectOrder.sorted(this@SettingsActivity, Store.snapshot(this@SettingsActivity)?.projects?.values?.filter { !it.archived }.orEmpty()) }
-                    SectionCard("Tasks", R.drawable.ic_lines) {
-                        var ahead by remember { mutableIntStateOf(prefs.daysAhead) }
-                        var picking by remember { mutableStateOf(false) }
-                        val name = { d: Int -> if (d == 0) "No limit" else if (d == 1) "1 day" else "$d days" }
-                        NavRow(title = name(ahead), subtitle = "Days shown in Upcoming") { picking = true }
-                        if (picking) PickerSheet(title = "Days ahead", options = AHEAD, selected = ahead, name = name, onDismiss = { picking = false }) {
-                            picking = false
-                            ahead = it
-                            prefs.daysAhead = it
-                            TodayWidget.redrawAll(this@SettingsActivity)
-                            version++
-                        }
-                        LocationRow(addTo, boxes, smart = false, label = "Quick add\u2019s default location") {
-                            addTo = it
-                            prefs.addTo = it
-                        }
-                        ProjectOrderRow(order) {
-                            prefs.projectOrder = it
-                            order = it
-                        }
-                        val days = listOf(1, 2, 3, 4, 5, 6, 7)
-                        val dayName = { d: Int -> java.time.DayOfWeek.of(d).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).take(2) }
-                        SettingLabel("Week starts on", "The calendar's first column, and the day Next week means")
-                        PillSegmented(days, weekStart.intValue, dayName) {
-                            weekStart.intValue = it
-                            prefs.weekStart = it
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        SettingLabel("Weekend", "The day This weekend and Next weekend mean")
-                        PillSegmented(days, weekend.intValue, dayName) {
-                            weekend.intValue = it
-                            prefs.weekend = it
-                        }
-                    }
-
-                    SectionCard("Updates", R.drawable.ic_refresh) {
-                        SettingLabel(
-                            "Check for changes",
-                            when (check) {
-                                LIVE -> "Refreshes the moment a task changes. Keeps a silent notification"
-                                60 -> "Checks every hour for changes"
-                                else -> "Checks every $check minutes for changes"
-                            },
-                        )
-                        PillSegmented(CHOICES, check, { if (it == LIVE) "Live" else if (it == 60) "1h" else "${it}m" }) { check = it }
-                        if (connected) {
-                            Text(
-                                if (prefs.live) "$status Live updates: $liveState." else status,
-                                style = MaterialTheme.typography.bodySmall, color = noteColor(),
-                                modifier = Modifier.padding(top = 8.dp),
+                        SectionCard("Updates", R.drawable.ic_refresh) {
+                            SettingLabel(
+                                "Check for changes",
+                                when (check) {
+                                    LIVE -> "Refreshes the moment a task changes. Keeps a silent notification"
+                                    60 -> "Checks every hour for changes"
+                                    else -> "Checks every $check minutes for changes"
+                                },
                             )
-                            if (check != LIVE) QuietButton(if (refreshing) "Refreshing…" else getString(R.string.refresh_now), enabled = !refreshing) {
-                                refreshing = true
-                                io.execute {
-                                    Sync.run(this@SettingsActivity)
-                                    runOnUiThread {
-                                        refreshing = false
-                                        status = Status.line(this@SettingsActivity)
-                                        version++
+                            PillSegmented(CHOICES, check, { if (it == LIVE) "Live" else if (it == 60) "1h" else "${it}m" }) { check = it }
+                            if (connected) {
+                                Text(
+                                    if (prefs.live) "$status Live updates: $liveState." else status,
+                                    style = MaterialTheme.typography.bodySmall, color = noteColor(),
+                                    modifier = Modifier.padding(top = 8.dp),
+                                )
+                                if (check != LIVE) QuietButton(if (refreshing) "Refreshing…" else getString(R.string.refresh_now), enabled = !refreshing) {
+                                    refreshing = true
+                                    io.execute {
+                                        Sync.run(this@SettingsActivity)
+                                        runOnUiThread {
+                                            refreshing = false
+                                            status = Status.line(this@SettingsActivity)
+                                            version++
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    YapperCard(boxes)
+                        YapperCard(boxes)
+                    }
 
                     Spacer(Modifier.height(8.dp))
                 }
@@ -743,12 +774,71 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
+    /** What is set for this widget alone: how a habits widget shows them and which, or an issues widget's repositories. */
+    @Composable
+    private fun OwnCard(version: Int, changed: () -> Unit) {
+        val habits = kind == Widgets.Kind.HABITS
+        val all = remember(version) {
+            if (habits) Habits.list(this).orEmpty().map { it.id to it.title.ifBlank { getString(R.string.habit) } }
+            else IssueWidget.all(this).orEmpty().map { it.issue.repo }.let { Issue.names(it) }.toList().sortedBy { it.second.lowercase() }
+        }
+        SectionCard("This widget", if (habits) R.drawable.ic_habit else R.drawable.ic_issue) {
+            if (habits) {
+                var rings by remember { mutableStateOf(prefs.habitRings(shown)) }
+                SettingLabel("Layout")
+                PillSegmented(listOf(false, true), rings, { getString(if (it) R.string.menu_rings else R.string.menu_week) }) {
+                    rings = it
+                    prefs.setHabitRings(shown, it)
+                    HabitWidget.redrawAll(this@SettingsActivity)
+                    changed()
+                }
+            }
+            if (!habits && notify.value) {
+                var told by remember { mutableStateOf(prefs.notifyIssues) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { SettingLabel("Notify about new issues") }
+                    Switch(checked = told, onCheckedChange = {
+                        told = it
+                        prefs.notifyIssues = it
+                        Haptics.click(this@SettingsActivity)
+                        Reminders.arm(this@SettingsActivity)
+                    })
+                }
+            }
+            var hidden by remember { mutableStateOf(prefs.hidden(shown)) }
+            var open by remember { mutableStateOf(false) }
+            val count = all.count { it.first !in hidden }
+            if (all.isNotEmpty()) NavRow(
+                title = getString(if (habits) R.string.menu_habits else R.string.menu_repos), subtitle = null,
+                value = if (count == all.size) getString(R.string.menu_all) else getString(R.string.menu_some, count, all.size),
+            ) { open = !open }
+            if (open) for ((id, name) in all) Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { SettingLabel(name) }
+                Switch(checked = id !in hidden, onCheckedChange = {
+                    hidden = if (it) hidden - id else hidden + id
+                    prefs.setHidden(shown, hidden)
+                    Haptics.click(this@SettingsActivity)
+                    if (habits) HabitWidget.redrawAll(this@SettingsActivity) else IssueWidget.redrawAll(this@SettingsActivity)
+                    changed()
+                })
+            }
+        }
+    }
+
     /** The widget as it looks now, over the real wallpaper (see the hole in the page behind it). */
     @Composable
     private fun Preview(opacity: Int, version: Int, fontSize: Int, onBounds: (Rect) -> Unit) {
-        val lines = remember(version) { Lists.lines(this, shown, LocalDate.now()).take(4) }
-        val otter = remember(version) { TodayWidget.otterOver(this, shown) }
-        val tall = lines.take(3).sumOf { if (it is Line.Task) 54 else 32 }
+        // The header and up to three lines, or room for what an empty widget shows.
+        val tall = remember(version) {
+            when (kind) {
+                Widgets.Kind.TASKS -> {
+                    val lines = Lists.lines(this, shown, LocalDate.now()).take(3)
+                    if (lines.isNotEmpty()) lines.sumOf { if (it is Line.Task) 54.0 else 32.0 } else if (TodayWidget.otterOver(this, shown)) 190.0 else null
+                }
+                Widgets.Kind.HABITS -> Habits.shown(this, shown)?.size?.takeIf { it > 0 }?.let { if (prefs.habitRings(shown)) 112.0 else minOf(it, 3) * 46.0 }
+                Widgets.Kind.ISSUES -> IssueWidget.Line.of(IssueWidget.shown(this, shown).orEmpty()).take(4).takeIf { it.isNotEmpty() }?.sumOf { if (it is IssueWidget.Line.One) 46.0 else 28.0 }
+            }
+        }
         Box(
             Modifier
                 .fillMaxWidth()
@@ -757,10 +847,9 @@ class SettingsActivity : ComponentActivity() {
                 .padding(12.dp),
         ) {
             AndroidView(
-                factory = { WidgetPreview(it, shown) },
-                update = { it.show(opacity, listOf(version, Fonts.version, fontSize)) },
-                // The header and up to three lines, or room for what an empty widget shows.
-                modifier = Modifier.fillMaxWidth().height(if (lines.isEmpty() && !otter) 120.dp else 48.dp + (if (lines.isEmpty()) 190 else tall).dp * maxOf(1f, fontSize / 100f)),
+                factory = { WidgetPreview(it, shown, kind) },
+                update = { it.show(opacity, listOf(version, Fonts.version, fontSize, painted.intValue)) },
+                modifier = Modifier.fillMaxWidth().height(if (tall == null) 120.dp else 48.dp + tall.dp * maxOf(1f, fontSize / 100f)),
             )
         }
     }
@@ -817,36 +906,55 @@ class SettingsActivity : ComponentActivity() {
  * The widget drawn in the app: the same layouts a launcher gets, filled from the cached tasks. It
  * is only to look at, so touches pass through to the page (which scrolls) and its buttons do nothing.
  */
-private class WidgetPreview(context: Context, private val shown: Int) : FrameLayout(context) {
+private class WidgetPreview(context: Context, private val shown: Int, private val kind: Widgets.Kind) : FrameLayout(context) {
     private var drawn: List<Int>? = null
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
+
+    private fun fill(list: android.widget.AbsListView, rows: List<android.widget.RemoteViews>) {
+        list.adapter = object : BaseAdapter() {
+            override fun getCount() = rows.size
+            override fun getItem(position: Int) = rows[position]
+            override fun getItemId(position: Int) = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View = rows[position].apply(context, parent)
+        }
+    }
 
     fun show(opacity: Int, version: List<Int>) {
         if (drawn != version) {
             drawn = version
             removeAllViews()
             val today = LocalDate.now()
-            val rows = Lists.lines(context, shown, today).take(4)
             // As wide as the page, less the space around it.
             val wide = resources.displayMetrics.let { it.widthPixels - (24 * it.density).toInt() }
-            val widget = TodayWidget.frame(context, shown, wide).apply(context, this)
-            val list = widget.findViewById<ListView>(R.id.list)
-            list.adapter = object : BaseAdapter() {
-                override fun getCount() = rows.size
-                override fun getItem(position: Int) = rows[position]
-                override fun getItemId(position: Int) = position.toLong()
-                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View = RowViews.line(context, rows[position], today, wide, first = position == 0).apply(context, parent)
+            val widget: View
+            when (kind) {
+                Widgets.Kind.TASKS -> {
+                    val rows = Lists.lines(context, shown, today).take(4)
+                    widget = TodayWidget.frame(context, shown, wide).apply(context, this)
+                    fill(widget.findViewById(R.id.list), rows.map { RowViews.line(context, it, today, wide, first = it === rows[0]) })
+                    widget.findViewById<View>(R.id.list).visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
+                    widget.findViewById<View>(R.id.empty).visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+                }
+                Widgets.Kind.HABITS -> {
+                    val rings = Prefs(context).habitRings(shown)
+                    widget = HabitWidget.frame(context, shown, wide, preview = true).apply(context, this)
+                    fill(widget.findViewById(if (rings) R.id.rings else R.id.list), Habits.shown(context, shown).orEmpty().take(4).map { HabitWidget.habit(Look.of(context, shown), it, today, wide, rings) })
+                }
+                Widgets.Kind.ISSUES -> {
+                    widget = IssueWidget.frame(context, shown, wide, preview = true).apply(context, this)
+                    fill(widget.findViewById(R.id.list), IssueWidget.Line.of(IssueWidget.shown(context, shown).orEmpty()).take(5).mapIndexed { i, l -> IssueWidget.line(Look.of(context, shown), l, wide, i == 0) })
+                }
             }
-            list.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
-            widget.findViewById<View>(R.id.empty).visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
             addView(widget, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
+        val dark = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val base = (if (kind == Widgets.Kind.TASKS) null else Theme.both(Look.of(context, shown), R.color.base))?.let { if (dark) it.second else it.first } ?: context.getColor(R.color.base)
         // As the widget does it: the colour carries the opacity.
         findViewById<ImageView>(R.id.background)?.apply {
             visibility = View.VISIBLE
             imageAlpha = 255
-            imageTintList = android.content.res.ColorStateList.valueOf((context.getColor(R.color.base) and 0x00ffffff) or ((opacity * 255 / 100) shl 24))
+            imageTintList = android.content.res.ColorStateList.valueOf((base and 0x00ffffff) or ((opacity * 255 / 100) shl 24))
         }
     }
 }

@@ -15,6 +15,19 @@ import android.widget.RemoteViewsService
 
 /** The widgets of this app: the refresh job runs while any of them is on a home screen, or notifications are on, which come from it too. */
 object Widgets {
+    enum class Kind { TASKS, HABITS, ISSUES }
+
+    /** The looks there are beside the app's: one for each habits and issues widget. */
+    fun looks(context: Context): List<Prefs> = listOf(HabitWidget::class.java, IssueWidget::class.java)
+        .flatMap { AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, it)).toList() }.map { Prefs(Look.of(context, it)) }
+
+    /** Which of them the widget [id] is; the main one when Android does not know it. */
+    fun kind(context: Context, id: Int): Kind = when (AppWidgetManager.getInstance(context).getAppWidgetInfo(id)?.provider?.className) {
+        HabitWidget::class.java.name -> Kind.HABITS
+        IssueWidget::class.java.name -> Kind.ISSUES
+        else -> Kind.TASKS
+    }
+
     fun placed(context: Context): Boolean = TodayWidget.placed(context) || HabitWidget.placed(context) || IssueWidget.placed(context)
 
     /**
@@ -22,6 +35,8 @@ object Widgets {
      * of those messages during an update; so whichever comes does it all: every widget, the refresh, the alarms.
      */
     fun back(context: Context) {
+        // Each has its own look from the start, before the app's is changed.
+        looks(context)
         TodayWidget.redrawAll(context)
         SyncJob.schedule(context)
         Reminders.arm(context)
@@ -154,10 +169,11 @@ class IssueWidget : AppWidgetProvider() {
         /** Those of the repositories the widget [id] is set to show. */
         fun shown(context: Context, id: Int): List<Row>? = Prefs(context).hidden(id).let { hidden -> all(context)?.filter { it.issue.repo !in hidden } }
 
-        private fun frame(context: Context, id: Int): RemoteViews {
+        /** The widget; for the [preview] in Settings without its list, which that fills itself. */
+        fun frame(base: Context, id: Int, width: Int = TodayWidget.width(base, id), preview: Boolean = false): RemoteViews {
+            val context = Look.of(base, id)
             val prefs = Prefs(context)
             val pen = Pen(context)
-            val width = TodayWidget.width(context, id)
             val rows = shown(context, id)
             val left = rows != null && rows.isEmpty() && !all(context).isNullOrEmpty()
             val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_issues_drawn else R.layout.widget_issues)
@@ -178,10 +194,12 @@ class IssueWidget : AppWidgetProvider() {
             val some = !rows.isNullOrEmpty()
             v.setViewVisibility(R.id.list, if (some) View.VISIBLE else View.GONE)
             v.setViewVisibility(R.id.empty_text, if (some) View.GONE else View.VISIBLE)
-            val list = Intent(context, IssuesService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-            list.data = Uri.parse(list.toUri(Intent.URI_INTENT_SCHEME))
-            v.setRemoteAdapter(R.id.list, list)
-            v.setPendingIntentTemplate(R.id.list, RowAction.template(context))
+            if (!preview) {
+                val list = Intent(context, IssuesService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                list.data = Uri.parse(list.toUri(Intent.URI_INTENT_SCHEME))
+                v.setRemoteAdapter(R.id.list, list)
+                v.setPendingIntentTemplate(R.id.list, RowAction.template(context))
+            }
             pen.write(
                 v, R.id.empty_text,
                 when {
@@ -278,5 +296,5 @@ class IssuesFactory(private val context: Context, private val widget: Int) : Rem
     // A repository and an issue, each with the phone's font and with words drawn as pictures, and the loading row.
     override fun getViewTypeCount(): Int = 5
     override fun getLoadingView(): RemoteViews = RemoteViews(context.packageName, R.layout.widget_loading)
-    override fun getViewAt(position: Int): RemoteViews = lines.getOrNull(position)?.let { IssueWidget.line(context, it, width, position == 0) } ?: loadingView
+    override fun getViewAt(position: Int): RemoteViews = lines.getOrNull(position)?.let { IssueWidget.line(Look.of(context, widget), it, width, position == 0) } ?: loadingView
 }

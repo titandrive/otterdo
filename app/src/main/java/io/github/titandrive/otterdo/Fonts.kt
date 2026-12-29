@@ -41,7 +41,7 @@ object Fonts {
     var version by mutableIntStateOf(0)
         private set
 
-    private var read: Pair<String, Typeface?>? = null
+    private val read = HashMap<String, Typeface?>()
 
     private fun folder(context: Context) = File(context.filesDir, "fonts")
 
@@ -58,8 +58,7 @@ object Fonts {
     @Synchronized
     private fun own(context: Context): Typeface? {
         val f = kept(context, Prefs(context)) ?: return null
-        read?.let { if (it.first == f.path) return it.second }
-        return open(f).also { read = f.path to it }
+        return read.getOrPut(f.path) { open(f) }
     }
 
     fun file(context: Context): File? = kept(context, Prefs(context))
@@ -113,7 +112,9 @@ object Fonts {
         prefs.fontName = title(shown)
         prefs.fontFile = f.name
         prefs.font = FILE
-        dir.listFiles()?.forEach { if (it.name != f.name) it.delete() }
+        // Another widget may still have the one before.
+        val used = prefs.fontFiles()
+        dir.listFiles()?.forEach { if (it.name !in used) it.delete() }
         return null
     }
 
