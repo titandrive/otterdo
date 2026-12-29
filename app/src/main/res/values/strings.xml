@@ -142,6 +142,8 @@
     <string name="notif_due_now">Due now</string>
     <string name="date_title">Date</string>
     <string name="date_hint">Type a date</string>
+    <string name="pin_on">Stays open after you add a task</string>
+    <string name="pin_off">Closes after you add a task</string>
     <string name="added_open">Open</string>
     <string name="task_kept">Saved on the phone. It will be added when the server can be reached.</string>
     <string name="row_waiting">not sent yet</string>

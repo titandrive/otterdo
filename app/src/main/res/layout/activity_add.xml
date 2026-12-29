@@ -33,23 +33,42 @@
                 android:background="@drawable/handle_bg" />
         </FrameLayout>
 
-        <io.github.titandrive.otterdo.QuickLine
-            android:id="@+id/line"
+        <!-- The task name, and whether the pane stays open after one is added. -->
+        <LinearLayout
+            android:id="@+id/title_row"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="0dp"
-            android:background="@null"
-            android:fontFamily="@font/inter"
-            android:hint="@string/task_name"
-            android:imeOptions="actionSend"
-            android:importantForAutofill="no"
-            android:includeFontPadding="false"
-            android:inputType="textCapSentences|textAutoCorrect"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="4dp"
-            android:textColor="@color/text"
-            android:textColorHint="@color/overlay1"
-            android:textSize="20sp" />
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <io.github.titandrive.otterdo.QuickLine
+                android:id="@+id/line"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@null"
+                android:fontFamily="@font/inter"
+                android:hint="@string/task_name"
+                android:imeOptions="actionSend"
+                android:importantForAutofill="no"
+                android:includeFontPadding="false"
+                android:inputType="textCapSentences|textAutoCorrect"
+                android:paddingStart="16dp"
+                android:paddingEnd="4dp"
+                android:paddingVertical="4dp"
+                android:textColor="@color/text"
+                android:textColorHint="@color/overlay1"
+                android:textSize="20sp" />
+
+            <ImageView
+                android:id="@+id/pin"
+                android:layout_width="40dp"
+                android:layout_height="32dp"
+                android:layout_marginEnd="6dp"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="6dp"
+                android:src="@drawable/ic_pin" />
+        </LinearLayout>
 
         <EditText
             android:id="@+id/description"

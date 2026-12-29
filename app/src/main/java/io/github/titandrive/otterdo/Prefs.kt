@@ -268,6 +268,11 @@ class Prefs(context: Context) {
         get() = p.getBoolean("yapLog", false)
         set(v) = p.edit().putBoolean("yapLog", v).apply()
 
+    /** Quick add stays open after a task is added, for the next one. */
+    var addStays: Boolean
+        get() = p.getBoolean("addStays", true)
+        set(v) = p.edit().putBoolean("addStays", v).apply()
+
     var addedTo: String
         get() = p.getString("addedTo", null).orEmpty()
         set(v) {

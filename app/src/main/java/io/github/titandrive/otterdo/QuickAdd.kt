@@ -602,7 +602,9 @@ class AddActivity : PickerActivity() {
     /** What was typed for the task the card is about, for Undo; and what was typed after it when that was undone, for once it is saved again. */
     private var saved: Typed? = null
     private var aside: Typed? = null
-    private val fade = Runnable { hideAdded() }
+    /** The pane is put away after a task was added, as the pin says: only the card is left, and with it this goes too. */
+    private var leaving = false
+    private val fade = Runnable { cardDone() }
     private val told: (String, Sync.Sent) -> Unit = { key, sent -> main.post { arrived(key, sent) } }
     private val read = Runnable { readNow() }
     /** The parser on the phone; null when this phone cannot run it, and the server reads the line instead. */
@@ -612,6 +614,8 @@ class AddActivity : PickerActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Folded or turned while only the card was left.
+        if (savedInstanceState?.getBoolean(LEAVING) == true) return finish()
         if (twice) return
         // Opened from the shortcut before the app is connected: there is nowhere to add a task to yet.
         if (!Prefs(this).configured) {
@@ -641,7 +645,7 @@ class AddActivity : PickerActivity() {
         Sync.onSent = told
         // The pane grows with its text and moves with the keyboard: what is above it follows.
         sheet.addOnLayoutChangeListener { _, _, top, _, _, _, before, _, _ ->
-            if (top != before) added?.let { card -> card.post { card.layoutParams = (card.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = above(0) + dp(8f) } } }
+            if (top != before && !leaving) added?.let { card -> card.post { card.layoutParams = (card.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = above(0) + dp(8f) } } }
         }
 
         setting = LocalParser.setting(this, projects.values, labels)
@@ -683,8 +687,36 @@ class AddActivity : PickerActivity() {
         send.setOnClickListener { submit() }
         intent.getStringExtra(FIX)?.let { key -> Store.adds(this).firstOrNull { it.key == key && it.refused != null } }?.let { fix(it) }
         findViewById<View>(R.id.plus).setOnClickListener { plusMenu() }
+        findViewById<ImageView>(R.id.pin).apply {
+            setOnClickListener {
+                val prefs = Prefs(this@AddActivity)
+                prefs.addStays = !prefs.addStays
+                drawPin()
+            }
+            // Held, it says what it does; that is no tap.
+            setOnLongClickListener {
+                held = true
+                Haptics.click(this@AddActivity)
+                false
+            }
+        }
+        drawPin()
         drawChips()
         updateSend()
+    }
+
+    /** The pin in the accent while the pane stays open. A refused task is put right alone: there is no next one. */
+    private fun drawPin() = findViewById<ImageView>(R.id.pin).run {
+        val stays = Prefs(this@AddActivity).addStays
+        imageTintList = android.content.res.ColorStateList.valueOf(getColor(if (stays) R.color.mauve else R.color.overlay1))
+        contentDescription = getString(if (stays) R.string.pin_on else R.string.pin_off)
+        tooltipText = contentDescription
+        visibility = if (fixing == null) View.VISIBLE else View.GONE
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putBoolean(LEAVING, leaving)
     }
 
     /** The field the caret was in when the finger went down. */
@@ -717,6 +749,7 @@ class AddActivity : PickerActivity() {
     /** Back, or a tap outside: closes what is open on top first, and asks before throwing typed text away. */
     private fun leave() {
         when {
+            leaving -> finish()
             menu.isNotEmpty() -> closeMenu()
             suggestions != null -> hideSuggestions()
             sending -> {}
@@ -730,6 +763,7 @@ class AddActivity : PickerActivity() {
     /** Opens [add], which the server refused, as it was typed, with the reason and a way to delete it. */
     private fun fix(add: Add) {
         fixing = add
+        drawPin()
         home = add.parentProject?.takeIf { it in projects }
         line.setText(add.line)
         line.setSelection(line.text.length)
@@ -1171,7 +1205,7 @@ class AddActivity : PickerActivity() {
         val height = minOf(dp(48f) * (items.size + 1), dp(201f))
         root.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, height, Gravity.BOTTOM).apply {
             leftMargin = dp(75.4f)
-            bottomMargin = above(line.top + line.totalPaddingTop)
+            bottomMargin = above((line.parent as View).top + line.top + line.totalPaddingTop)
         })
         suggestions = view
     }
@@ -1256,6 +1290,8 @@ class AddActivity : PickerActivity() {
         if (fixed == null) {
             showAdded(task)
             saved = typed
+            // What was typed since is not done with: the pane stays for it.
+            if (aside == null && !Prefs(this).addStays) putAway()
             aside?.let { put(it) }
             aside = null
         }
@@ -1276,9 +1312,36 @@ class AddActivity : PickerActivity() {
                 val tapped = opening == task.id && !isDestroyed
                 if (refused != null) Toast.makeText(app, refused, Toast.LENGTH_LONG).show()
                 else if (tapped) Toast.makeText(app, R.string.row_waiting_tap, Toast.LENGTH_SHORT).show()
-                if (tapped) hideAdded()
+                if (tapped) cardDone()
             }
         }
+    }
+
+    /** Only the card stays, at the bottom, for as long as it has: the pane, the keyboard and the dimmed screen go. */
+    private fun putAway() {
+        leaving = true
+        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(line.windowToken, 0)
+        sheet.visibility = View.GONE
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        added?.let { card -> card.layoutParams = (card.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = resources.getDimensionPixelSize(R.dimen.pane_gap) } }
+    }
+
+    /** The pane again, as it was before [putAway]. */
+    private fun bringBack() {
+        if (!leaving) return
+        leaving = false
+        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        sheet.visibility = View.VISIBLE
+        line.requestFocus()
+        line.post { getSystemService(InputMethodManager::class.java)?.showSoftInput(line, 0) }
+    }
+
+    /** The card has been up for long enough. */
+    private fun cardDone() {
+        val card = added
+        if (!leaving || card == null) return hideAdded()
+        // Closing sends what it held.
+        card.animate().alpha(0f).setDuration(160).withEndAction { if (leaving) finish() }.start()
     }
 
     /** The pane is closing, and Undo with it: the task that was held for it goes now. */
@@ -1323,6 +1386,7 @@ class AddActivity : PickerActivity() {
         hideAdded()
         closeMenu()
         hideSuggestions()
+        bringBack()
         if (line.text.isNotBlank() || description.text.isNotBlank()) aside = typed()
         put(back)
         TodayWidget.redrawAll(this)
@@ -1424,6 +1488,7 @@ class AddActivity : PickerActivity() {
     companion object {
         /** The key of a waiting task the server refused, to open it here. */
         const val FIX = "fix"
+        private const val LEAVING = "leaving"
         /** Outlives the pane, which may be closed before a held task is sent. */
         private val later = Handler(Looper.getMainLooper())
     }
