@@ -71,6 +71,7 @@
     <string name="issue_done">Check off %1$s</string>
     <string name="no_browser">No app to open this link</string>
     <string name="menu_repos">Repos shown</string>
+    <string name="habits_done">All done</string>
     <string name="habits_hidden">All habits are hidden here. Tap to pick some.</string>
     <string name="menu_layout">Layout</string>
     <string name="menu_days">7 days</string>

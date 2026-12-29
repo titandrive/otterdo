@@ -386,6 +386,23 @@ class ModelTest {
     }
 
     @Test
+    fun aSmallHabitsWidgetShowsWhatIsStillToDo() {
+        val day = today.toString()
+        fun one(id: String, state: String, avoid: Boolean = false) = Habit(id, id, avoid = avoid, current = day, days = mapOf(day to (state to 0.0)))
+        val habits = listOf(one("a", DayState.DONE), one("no", DayState.DONE, avoid = true), one("b", DayState.PENDING), one("c", DayState.PENDING))
+        assertEquals("b", HabitWidget.next(habits, day, emptySet())?.id)
+        // Done a moment ago: it stays, to be taken back.
+        assertEquals("a", HabitWidget.next(habits, day, setOf("a"))?.id)
+        assertNull(HabitWidget.next(habits.take(2), day, setOf("no")))
+        assertEquals(listOf("a", "no", "b", "c"), HabitWidget.row(habits, day, emptySet(), 240, 70).map { it.id })
+        assertEquals(listOf("b", "c", "a", "no"), HabitWidget.row(habits, day, emptySet(), 180, 70).map { it.id })
+        // Under each other, there is room for all four.
+        assertEquals(listOf("a", "no", "b", "c"), HabitWidget.row(habits, day, emptySet(), 90, 250).map { it.id })
+        assertEquals(listOf(4, 3, 1, 1), listOf(473, 180, 90, 40).map { HabitWidget.columns(4, it) })
+        assertEquals(listOf("WIDE", "NARROW", "ROW", "ROW", "TINY", "ROW", "WIDE"), listOf(473 to 158, 173 to 126, 173 to 70, 473 to 70, 80 to 90, 100 to 200, 473 to 0).map { (w, h) -> HabitWidget.shape(w, h).name })
+    }
+
+    @Test
     fun habitsStandUnderTheirTimeOfDay() {
         val habits = listOf(Habit("a", "Stretch", part = DayPart.MORNING), Habit("b", "Read", part = DayPart.EVENING), Habit("c", "Walk"))
         fun said(all: List<Habit>, split: Boolean) = HabitWidget.lines(all, split).map { if (it is HabitLine.One) it.habit.id else (it as HabitLine.Part).part }

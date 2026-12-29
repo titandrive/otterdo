@@ -56,6 +56,55 @@ class HabitWidget : AppWidgetProvider() {
             for (id in ids) manager.updateAppWidget(id, frame(context, id))
             manager.notifyAppWidgetViewDataChanged(ids, R.id.list)
             manager.notifyAppWidgetViewDataChanged(ids, R.id.rings)
+            manager.notifyAppWidgetViewDataChanged(ids, R.id.rings_small)
+        }
+
+        /** How a widget of its size shows the habits: as set, a line each, a row of rings, or the next one alone. */
+        enum class Shape { WIDE, NARROW, ROW, TINY }
+
+        /** The shape for a widget [width] by [height] dp; a [height] of 0 is one the launcher does not say. */
+        fun shape(width: Int, height: Int): Shape = when {
+            height in 1 until 130 && width < 130 -> Shape.TINY
+            // One row high, or as narrow as an icon: then the rings stand under each other.
+            height in 1 until 90 || width < 130 -> Shape.ROW
+            width < 260 -> Shape.NARROW
+            else -> Shape.WIDE
+        }
+
+        fun shape(context: Context, id: Int, width: Int): Shape = shape((width / context.resources.displayMetrics.density).toInt(), TodayWidget.height(context, id))
+
+        /** How high a small ring with its name is, and the least it is wide, dp. */
+        private const val RING = 55
+        private const val RING_WIDE = 54
+
+        /** How many of [count] small rings stand beside each other in a widget [width] dp wide. */
+        fun columns(count: Int, width: Int): Int = ((width - 12) / RING_WIDE).coerceIn(1, maxOf(count, 1))
+
+        /** The small rings a widget [width] by [height] dp shows: when they do not all fit, those still to do come first. One in [held] keeps its place. */
+        fun row(habits: List<Habit>, day: String, held: Set<String>, width: Int, height: Int): List<Habit> =
+            if (habits.size <= columns(habits.size, width) * maxOf(1, height / (RING + 6))) habits else habits.sortedBy { !(it.due(day) || (it.id in held && !it.avoid)) }
+
+        /** The habit a tiny widget shows: the next to do, or one just done for as long as that can be taken back. */
+        fun next(habits: List<Habit>, day: String, held: Set<String>): Habit? = habits.firstOrNull { it.due(day) || (it.id in held && !it.avoid) }
+
+        private fun tiny(context: Context, id: Int, habits: List<Habit>, width: Int): RemoteViews {
+            val pen = Pen(context)
+            val day = LocalDate.now().toString()
+            val h = next(habits, day, Habits.held(context))
+            val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_habits_tiny_drawn else R.layout.widget_habits_tiny)
+            back(context, v, Prefs(context).opacity)
+            val done = h == null || DayState.full(h.state(day, day))
+            if (h == null) {
+                v.setImageViewResource(R.id.ring, R.drawable.ic_ring_done)
+                v.tint(context, R.id.ring, R.color.mauve)
+            } else ring(context, v, h, h.state(day, day), true, Palette.nearest(h.color), pen.px(38f))
+            val name = if (h == null) context.getString(R.string.habits_done) else h.title.ifBlank { context.getString(R.string.habit) }
+            // Too low for both, the ring alone.
+            v.setViewVisibility(R.id.habit_title, if (TodayWidget.height(context, id) in 1 until 58) View.GONE else View.VISIBLE)
+            pen.write(v, R.id.habit_title, name, if (done) R.color.muted else R.color.text, 11.5f, width - pen.px(12f), center = true, struck = h != null && done)
+            v.setContentDescription(R.id.root, if (h == null) name else context.getString(if (done) R.string.habit_undo else R.string.habit_log, name))
+            v.setOnClickPendingIntent(R.id.root, if (h == null) RowAction.app(context, "/habits") else if (h.ask) RowAction.app(context, "/habits/" + Uri.encode(h.id)) else RowAction.habit(context, h.id))
+            return v
         }
 
         /** The days a widget [width] px wide has room for beside the names. */
@@ -70,10 +119,21 @@ class HabitWidget : AppWidgetProvider() {
             val pen = Pen(context)
             val today = LocalDate.now()
             val habits = Habits.shown(context, id)
-            val rings = prefs.habitRings(id)
+            val shape = if (preview) Shape.WIDE else shape(context, id, width)
+            if (shape == Shape.TINY && !habits.isNullOrEmpty()) return tiny(context, id, habits, width)
+            val row = shape == Shape.ROW
+            val rings = !row && prefs.habitRings(id)
             val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_habits_drawn else R.layout.widget_habits)
             back(context, v, prefs.opacity)
-            v.header(prefs.headerHidden(id))
+            // A small one has no room for it.
+            v.header(prefs.headerHidden(id) || shape != Shape.WIDE)
+            if (row) {
+                v.setViewVisibility(R.id.no_header, View.GONE)
+                v.setInt(R.id.rings_small, "setNumColumns", columns(habits.orEmpty().size, (width / context.resources.displayMetrics.density).toInt()))
+                // One row stands in the middle of the height, and nothing of the next shows under it.
+                val above = pen.px(((TodayWidget.height(context, id) - RING) / 2f).coerceIn(0f, if (TodayWidget.height(context, id) < 90) 20f else 8f))
+                v.setViewPadding(R.id.rings_small, pen.px(6f), above, pen.px(6f), above)
+            }
             v.tint(context, R.id.chevron, R.color.mauve)
             v.tint(context, R.id.open, R.color.mauve)
             pen.write(v, R.id.title, context.getString(R.string.habits), R.color.mauve, 17f, pen.px(150f))
@@ -93,11 +153,12 @@ class HabitWidget : AppWidgetProvider() {
             val some = !habits.isNullOrEmpty()
             // There are habits, and this widget was set to show none of them.
             val left = !some && !Habits.list(context).isNullOrEmpty()
-            v.setViewVisibility(R.id.list, if (some && !rings) View.VISIBLE else View.GONE)
+            v.setViewVisibility(R.id.list, if (some && !rings && !row) View.VISIBLE else View.GONE)
             v.setViewVisibility(R.id.rings, if (some && rings) View.VISIBLE else View.GONE)
+            v.setViewVisibility(R.id.rings_small, if (some && row) View.VISIBLE else View.GONE)
             v.setViewVisibility(R.id.empty_text, if (some) View.GONE else View.VISIBLE)
-            if (!preview) for ((view, ringed) in listOf(R.id.list to false, R.id.rings to true)) {
-                val rows = Intent(context, HabitsService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(HabitsService.RINGS, ringed)
+            if (!preview) for ((view, kind) in listOf(R.id.list to HabitsService.LIST, R.id.rings to HabitsService.RINGS, R.id.rings_small to HabitsService.ROW)) {
+                val rows = Intent(context, HabitsService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(HabitsService.KIND, kind)
                 rows.data = Uri.parse(rows.toUri(Intent.URI_INTENT_SCHEME))
                 v.setRemoteAdapter(view, rows)
                 v.setPendingIntentTemplate(view, RowAction.template(context))
@@ -122,29 +183,47 @@ class HabitWidget : AppWidgetProvider() {
             return v
         }
 
-        /** One habit, in the look [context] has ([Look]): a row with its last days, or with [rings] a large ring over its name. */
-        fun habit(context: Context, h: Habit, today: LocalDate, width: Int, rings: Boolean, week: java.time.DayOfWeek? = null): RemoteViews {
+        /** One habit, in the look [context] has ([Look]): a row with its last days, or with [rings] a large ring over its name. [small] is for a widget with little room: a line, or a smaller ring in one of [columns]. */
+        fun habit(context: Context, h: Habit, today: LocalDate, width: Int, rings: Boolean, week: java.time.DayOfWeek? = null, small: Boolean = false, columns: Int = 1): RemoteViews {
             val pen = Pen(context)
             val day = today.toString()
-            val layout = if (rings) (if (pen.draws) R.layout.widget_ring_drawn else R.layout.widget_ring) else if (pen.draws) R.layout.widget_habit_drawn else R.layout.widget_habit
+            val layout = if (small && rings) (if (pen.draws) R.layout.widget_ring_small_drawn else R.layout.widget_ring_small)
+            else if (small) (if (pen.draws) R.layout.widget_habit_line_drawn else R.layout.widget_habit_line)
+            else if (rings) (if (pen.draws) R.layout.widget_ring_drawn else R.layout.widget_ring) else if (pen.draws) R.layout.widget_habit_drawn else R.layout.widget_habit
             val v = RemoteViews(context.packageName, layout)
             val color = Palette.nearest(h.color)
             val state = h.state(day, day)
             val open = h.open(day)
 
-            ring(context, v, h, state, open, color, pen.px(if (rings) 46f else 18f))
+            ring(context, v, h, state, open, color, pen.px(if (!rings) 18f else if (small) 34f else 46f))
             v.setContentDescription(R.id.check, context.getString(if (h.goal == 0.0 && (DayState.full(state) != h.avoid)) R.string.habit_undo else R.string.habit_log, h.title))
             // How much is asked for in OpenTodo, whose page for the habit has the field.
             val page = RowAction.fillApp("/habits/" + Uri.encode(h.id))
             v.setOnClickFillInIntent(R.id.check, if (!open) RowAction.fillWeek(h.id) else if (h.ask) page else RowAction.fillHabit(h.id))
-            // The large rings have no days to tap, so there the name leads to them.
-            v.setOnClickFillInIntent(R.id.open, if (rings) RowAction.fillWeek(h.id) else page)
+            // The large rings and a small widget have no days to tap, so there the name leads to them.
+            v.setOnClickFillInIntent(R.id.open, if (rings || small) RowAction.fillWeek(h.id) else page)
+            if (small) {
+                val name = h.title.ifBlank { context.getString(R.string.habit) }
+                val checked = checked(h, state, open)
+                val ink = if (checked) R.color.muted else if (open) R.color.text else R.color.subtext0
+                if (rings) {
+                    pen.write(v, R.id.habit_title, name, ink, 11f, (width - pen.px(12f)) / columns - pen.px(4f), center = true, struck = checked)
+                    return v
+                }
+                val streak = h.streak > 0
+                v.setViewVisibility(R.id.flame, if (streak) View.VISIBLE else View.GONE)
+                v.setViewVisibility(R.id.habit_facts, if (streak) View.VISIBLE else View.GONE)
+                v.tint(context, R.id.flame, R.color.peach)
+                val said = h.streak.toString()
+                if (streak) pen.write(v, R.id.habit_facts, said, R.color.subtext1, 12.45f, pen.px(40f))
+                pen.write(v, R.id.habit_title, name, ink, 13.75f, width - pen.px(48f + 13.2f) - if (streak) pen.px(20f) + pen.wide(said, 12.45f) else 0, struck = checked)
+                return v
+            }
             if (!rings) v.setOnClickFillInIntent(R.id.days, RowAction.fillWeek(h.id))
 
             val shown = if (rings) 0 else days(width, pen)
             val room = if (rings) pen.px(76f) else width - pen.px(48f + 13.2f + shown * DAY + 6f)
-            // Checked today: done, or for one to avoid, slipped.
-            val checked = open && if (h.avoid) state == DayState.SLIPPED else DayState.full(state)
+            val checked = checked(h, state, open)
             pen.write(v, R.id.habit_title, h.title.ifBlank { context.getString(R.string.habit) }, if (checked) R.color.muted else if (open) R.color.text else R.color.subtext0, if (rings) 12.45f else 13.75f, room, lines = if (rings) 1 else 2, center = rings, struck = checked)
             val facts = facts(context, h, day, rings)
             val streak = if (h.streak > 0) h.streak.toString() else context.getString(R.string.habit_no_streak)
@@ -162,6 +241,9 @@ class HabitWidget : AppWidgetProvider() {
             }
             return v
         }
+
+        /** Checked today: done, or for one to avoid, slipped. */
+        private fun checked(h: Habit, state: String?, open: Boolean): Boolean = open && if (h.avoid) state == DayState.SLIPPED else DayState.full(state)
 
         /** The streak, and how far today or the week is. */
         fun said(context: Context, h: Habit, day: String): String = listOfNotNull(if (h.streak > 0) h.streak.toString() else context.getString(R.string.habit_no_streak), facts(context, h, day, false)).joinToString(" · ")
@@ -199,7 +281,6 @@ class HabitWidget : AppWidgetProvider() {
             c.drawArc(w / 2, w / 2, size - w / 2, size - w / 2, -90f, 360f * part.coerceIn(0f, 1f), false, p)
         }
 
-        /** A day of the week behind: full when kept, faint for a part of it, an outline for today still to do, a speck for a day off. */
         /** The list's lines: the habits, and with [split] the time of day over those that are for it. When none is for any, there is nothing to split. */
         fun lines(habits: List<Habit>, split: Boolean): List<HabitLine> {
             if (!split || habits.all { it.part == null }) return habits.map { HabitLine.One(it) }
@@ -207,9 +288,9 @@ class HabitWidget : AppWidgetProvider() {
         }
 
         /** One of [lines]. */
-        fun line(context: Context, line: HabitLine, today: LocalDate, width: Int, rings: Boolean, week: java.time.DayOfWeek?, first: Boolean): RemoteViews = when (line) {
+        fun line(context: Context, line: HabitLine, today: LocalDate, width: Int, rings: Boolean, week: java.time.DayOfWeek?, first: Boolean, small: Boolean = false, columns: Int = 1): RemoteViews = when (line) {
             is HabitLine.Part -> RowViews.part(context, line.part, width, first)
-            is HabitLine.One -> habit(context, line.habit, today, width, rings, week)
+            is HabitLine.One -> habit(context, line.habit, today, width, rings, week, small, columns)
         }
 
         /** The days the dots stand for: the seven up to [today], or the week it is in from its [start] on. */
@@ -218,6 +299,7 @@ class HabitWidget : AppWidgetProvider() {
             return List(DAYS) { first.plusDays(it.toLong()) }
         }
 
+        /** A day: full when kept, faint for a part of it, an outline for today still to do, a cross for a slip, a speck for a day off. */
         private fun dot(context: Context, v: RemoteViews, id: Int, state: String?, color: Int) {
             val (picture, tint) = when (state) {
                 DayState.DONE, DayState.TINY, DayState.PARTIAL -> R.drawable.ic_dot to color
@@ -235,18 +317,25 @@ class HabitWidget : AppWidgetProvider() {
 
 class HabitsService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory =
-        HabitsFactory(applicationContext, intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID), intent.getBooleanExtra(RINGS, false))
+        HabitsFactory(applicationContext, intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID), intent.getIntExtra(KIND, LIST))
 
     companion object {
-        const val RINGS = "rings"
+        /** Which of the widget's lists it is for. */
+        const val KIND = "list"
+        const val LIST = 0
+        const val RINGS = 1
+        const val ROW = 2
     }
 }
 
 /** The habits, read from the cache each time the launcher is told the data changed. */
-class HabitsFactory(private val context: Context, private val widget: Int, private val rings: Boolean) : RemoteViewsService.RemoteViewsFactory {
+class HabitsFactory(private val context: Context, private val widget: Int, private val kind: Int) : RemoteViewsService.RemoteViewsFactory {
     private var lines: List<HabitLine> = emptyList()
     private var today: LocalDate = LocalDate.now()
     private var width = 0
+    private val rings = kind != HabitsService.LIST
+    private var small = false
+    private var columns = 1
 
     override fun onCreate() {}
     override fun onDestroy() {}
@@ -254,16 +343,25 @@ class HabitsFactory(private val context: Context, private val widget: Int, priva
     override fun onDataSetChanged() {
         today = LocalDate.now()
         width = TodayWidget.width(context, widget)
-        lines = HabitWidget.lines(Habits.shown(context, widget).orEmpty(), !rings && Prefs(context).habitParts(widget))
+        val shape = HabitWidget.shape(context, widget, width)
+        small = kind == HabitsService.ROW || (!rings && shape == HabitWidget.Companion.Shape.NARROW)
+        val habits = Habits.shown(context, widget).orEmpty()
+        val wide = (width / context.resources.displayMetrics.density).toInt()
+        columns = HabitWidget.columns(habits.size, wide)
+        lines = when {
+            kind == HabitsService.ROW -> HabitWidget.row(habits, today.toString(), Habits.held(context), wide, TodayWidget.height(context, widget)).map { HabitLine.One(it) }
+            // The headings are left out where they would take the room of the habits.
+            else -> HabitWidget.lines(habits, !rings && Prefs(context).habitParts(widget) && !(small && TodayWidget.height(context, widget) in 1 until 200))
+        }
     }
 
     override fun getCount(): Int = lines.size
     override fun getItemId(position: Int): Long = lines.getOrNull(position)?.let { if (it is HabitLine.One) it.habit.id else "part:" + (it as HabitLine.Part).part }?.hashCode()?.toLong() ?: position.toLong()
     override fun hasStableIds(): Boolean = true
-    // A habit and a time of day, each with the phone's font and with words drawn as pictures.
-    override fun getViewTypeCount(): Int = 5
+    // A habit in each of its ways and a time of day, each with the phone's font and with words drawn as pictures.
+    override fun getViewTypeCount(): Int = 11
     override fun getLoadingView(): RemoteViews = RemoteViews(context.packageName, R.layout.widget_loading)
-    override fun getViewAt(position: Int): RemoteViews = lines.getOrNull(position)?.let { HabitWidget.line(Look.of(context, widget), it, today, width, rings, Prefs(context).habitWeek(widget), position == 0) } ?: loadingView
+    override fun getViewAt(position: Int): RemoteViews = lines.getOrNull(position)?.let { HabitWidget.line(Look.of(context, widget), it, today, width, rings, Prefs(context).habitWeek(widget), position == 0, small, columns) } ?: loadingView
 }
 
 /** A line of the habits list: a time of day, or a habit under it. */

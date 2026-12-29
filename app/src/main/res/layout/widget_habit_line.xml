@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One habit on one line, in a narrow widget: its ring (tap: log today), its name and its streak (tap: the last days). -->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingEnd="13.2dp">
+    <FrameLayout
+        android:id="@+id/check"
+        android:layout_width="48dp"
+        android:layout_height="37dp">
+        <ImageView
+            android:id="@+id/ring"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_ring_priority"
+            android:tint="@color/mauve"
+            android:layout_gravity="center" />
+    </FrameLayout>
+    <LinearLayout
+        android:id="@+id/open"
+        android:layout_width="0dp"
+        android:layout_height="37dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1">
+            <TextView
+                android:id="@+id/habit_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:textColor="@color/text"
+                android:textSize="13.75sp" />
+        </FrameLayout>
+        <ImageView
+            android:id="@+id/flame"
+            android:layout_width="11dp"
+            android:layout_height="11dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_habit"
+            android:tint="@color/peach"
+            android:layout_marginStart="6dp"
+            android:layout_marginEnd="3dp" />
+        <TextView
+            android:id="@+id/habit_facts"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:includeFontPadding="false"
+            android:singleLine="true"
+            android:textColor="@color/subtext1"
+            android:textSize="12.45sp" />
+    </LinearLayout>
+</LinearLayout>

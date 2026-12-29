@@ -97,12 +97,16 @@ class TodayWidget : AppWidgetProvider() {
             prefs.configured && spec.kind == ViewSpec.TODAY && !spec.filtered && Store.snapshot(context) != null &&
                 AllDone.on(LocalDate.now(), ZoneId.systemDefault(), Store.pending(context).map { it.at } + prefs.lastFinished)
 
+        /** How high the widget [id] is, dp; 0 when the launcher does not say. */
+        fun height(context: Context, id: Int): Int {
+            val upright = context.resources.configuration.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            return AppWidgetManager.getInstance(context).getAppWidgetOptions(id)
+                .getInt(if (upright) AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+        }
+
         /** Too low for the otter over its lines. A launcher that does not say how high the widget is gets the full one. */
         private fun low(context: Context, id: Int): Boolean {
-            val upright = context.resources.configuration.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE
-            val height = AppWidgetManager.getInstance(context).getAppWidgetOptions(id)
-                .getInt(if (upright) AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
-            return height in 1 until if (Prefs(context).headerHidden(id)) 194 else 230
+            return height(context, id) in 1 until if (Prefs(context).headerHidden(id)) 194 else 230
         }
 
         /** Whether the widget [id], with nothing on its list, has the otter over its lines, which wants more room than a line that says so. */

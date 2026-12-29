@@ -63,6 +63,9 @@ object RowAction {
     /** OpenTodo at [path], by way of this app so that the tap can be felt. */
     fun app(context: Context, path: String): PendingIntent = header(context, 5, APP, path)
 
+    /** The ring of the habit [id], outside a list. */
+    fun habit(context: Context, id: String): PendingIntent = header(context, 7, HABIT, id)
+
     fun refresh(context: Context): PendingIntent = header(context, 4, REFRESH, "")
 
     fun checkIssues(context: Context): PendingIntent = header(context, 6, ISSUES, "")

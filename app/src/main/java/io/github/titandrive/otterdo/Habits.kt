@@ -73,6 +73,9 @@ data class Habit(
     /** To avoid, and counted from tomorrow only: today can be logged all the same, which has it count from today ([Habits.send]). */
     fun early(today: String): Boolean = avoid && current == LocalDate.parse(today).plusDays(1).toString()
 
+    /** Still to do on [day]: for one to avoid there is nothing to do. */
+    fun due(day: String): Boolean = !avoid && open(day) && state(day, day).let { !DayState.full(it) && it != DayState.SKIPPED && it != DayState.REST }
+
     /** [day] can be logged: it is one of the habit's days, and not ahead. */
     fun open(day: String, today: String = day): Boolean = day <= today && state(day, today).let { it != null && it != DayState.UPCOMING }
 
@@ -223,6 +226,9 @@ object Habits {
     /** Those the habits widget [widget] is set to show. */
     fun shown(context: Context, widget: Int): List<Habit>? = Prefs(context).hidden(widget).let { hidden -> list(context)?.filter { it.id !in hidden } }
 
+    /** Those tapped a moment ago: where a habit goes once it is done, it stays until then, to be taken back. */
+    fun held(context: Context): Set<String> = taps(context).filter { it.held() }.mapTo(HashSet()) { it.id }
+
     /** Whether a habits widget is there that has nothing to show yet. */
     fun wanted(context: Context): Boolean = HabitWidget.placed(context) && !file(context).exists()
 
@@ -250,7 +256,7 @@ object Habits {
             writeTaps(app, if (!sent && base?.already(tap) == true) others else others + tap)
         }
         HabitWidget.redrawAll(app)
-        Handler(Looper.getMainLooper()).postDelayed({ if (taps(app).any { !it.held() }) Sync.runAsync(app) }, Tick.HOLD_MS + 50)
+        Handler(Looper.getMainLooper()).postDelayed({ HabitWidget.redrawAll(app); if (taps(app).any { !it.held() }) Sync.runAsync(app) }, Tick.HOLD_MS + 50)
         SyncJob.soon(app, Tick.HOLD_MS + 1_000)
         return true
     }
