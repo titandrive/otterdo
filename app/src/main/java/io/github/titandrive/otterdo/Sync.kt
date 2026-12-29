@@ -24,7 +24,7 @@ object Sync {
 
     /** Nothing waits to be sent and the last refresh is seconds old: a queued job has nothing left to do. */
     fun fresh(context: Context): Boolean =
-        Store.pending(context).isEmpty() && Store.adds(context).isEmpty() && Store.edits(context).isEmpty() && System.currentTimeMillis() - Prefs(context).lastSync in 0 until 30_000
+        Store.pending(context).isEmpty() && Habits.taps(context).isEmpty() && !Habits.wanted(context) && Store.adds(context).isEmpty() && Store.edits(context).isEmpty() && System.currentTimeMillis() - Prefs(context).lastSync in 0 until 30_000
 
     /** When the newest refresh began, unix ms: one that began after a change was announced already has it. */
     @Volatile var lastStarted = 0L
@@ -39,6 +39,7 @@ object Sync {
         val error = if (api == null) "Open the app to connect to your OpenTodo server." else try {
             push(app, api)
             sendEdits(app, api)
+            Habits.send(app, api)
             refused = sendAdds(app, api)
             val me = api.get("/me")
             if (me.optJSONObject("encryption")?.optBoolean("enabled", false) == true) {
@@ -49,13 +50,20 @@ object Sync {
                     prefs.userId = u.str("id")
                     prefs.userName = u.str("name") ?: u.str("email")
                 }
-                val snapshot = Snapshot.fromServer(System.currentTimeMillis(), api.list("tasks"), api.list("projects"), api.list("labels"), api.list("reminders"))
+                val tasks = api.list("tasks")
+                val snapshot = Snapshot.fromServer(System.currentTimeMillis(), tasks, api.list("projects"), api.list("labels"), api.list("reminders"))
                 // Only the "all done" screen wants it: a server that will not say does not fail the refresh.
                 try {
                     val since = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
                     prefs.lastFinished = AllDone.newest(api.list("tasks?completed_after=$since", "tasks"), since, prefs.userId)
                 } catch (e: ApiException) {
                     android.util.Log.i("Otterdo", "finished today: HTTP ${e.status}")
+                }
+                if (HabitWidget.placed(app)) try {
+                    Habits.fetch(app, api, tasks, snapshot.projects)
+                } catch (e: ApiException) {
+                    // A server without habits; the tasks are there all the same.
+                    android.util.Log.i("Otterdo", "habits: HTTP ${e.status}")
                 }
                 Store.save(app, snapshot)
                 prefs.lastSync = snapshot.fetchedAt
@@ -83,7 +91,7 @@ object Sync {
             android.util.Log.i("Otterdo", "priorities: names not read (${(e as? ApiException)?.status ?: e.javaClass.simpleName})")
         }
         // This run may have used up the job that was to send a tick still held.
-        if (Store.pending(app).any { it.held() }) SyncJob.soon(app, Tick.HOLD_MS + 1_000)
+        if (Store.pending(app).any { it.held() } || Habits.taps(app).any { it.held() }) SyncJob.soon(app, Tick.HOLD_MS + 1_000)
         error
     }
 

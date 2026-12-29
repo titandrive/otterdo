@@ -217,6 +217,7 @@ class MenuActivity : SheetActivity() {
         font = mono
         widget = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         if (widget == AppWidgetManager.INVALID_APPWIDGET_ID) widget = Lists.firstWidget(this)
+        if (intent.getBooleanExtra(HABITS, false)) return habits()
         spec = prefs.view(widget)
         // A project or label that is gone would narrow the list to nothing, unseen: it is unticked.
         Store.snapshot(this)?.let { s ->
@@ -227,6 +228,39 @@ class MenuActivity : SheetActivity() {
             if (kept != spec) set(kept)
         }
         render()
+    }
+
+    /** The menu of a habits widget: how it shows them, then what every menu ends with. */
+    private fun habits() {
+        items.addView(words(getString(R.string.menu_layout), R.color.muted, 12f).apply { setPadding(dp(16f), dp(8f), dp(16f), dp(6f)) })
+        for ((rings, icon, name) in listOf(Triple(false, R.drawable.ic_lines, R.string.menu_week), Triple(true, R.drawable.ic_ring, R.string.menu_rings))) {
+            row(icon, R.color.subtext1, getString(name), inset = 2f, ticked = prefs.habitRings(widget) == rings) {
+                prefs.setHabitRings(widget, rings)
+                HabitWidget.redrawAll(this)
+                finish()
+            }
+        }
+        rule()
+        row(0, 0, getString(R.string.menu_open, getString(R.string.habits))) { OpenTodo.open(this, "/habits"); finish() }
+        foot(null)
+    }
+
+    /** Refresh, the settings and when the data is from. [of] is the widget the settings show. */
+    private fun foot(of: Int?) {
+        if (!Prefs(this).live) row(0, 0, getString(R.string.menu_refresh)) { TodayWidget.refresh(this); finish() }
+        row(0, 0, getString(R.string.menu_settings)) {
+            startActivity(Intent(this, SettingsActivity::class.java).apply { if (of != null) putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, of) })
+            finish()
+        }
+        items.addView(words(Status.line(this), R.color.muted, 11.5f).apply {
+            maxLines = 4
+            setPadding(dp(16f), dp(6f), dp(16f), dp(8f))
+        })
+    }
+
+    companion object {
+        /** The menu is for a habits widget. */
+        const val HABITS = "habits"
     }
 
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).roundToInt()
@@ -354,15 +388,7 @@ class MenuActivity : SheetActivity() {
 
         rule()
         row(0, 0, getString(R.string.menu_open, Lists.name(this, spec.kind))) { OpenTodo.open(this, spec.path); finish() }
-        if (!Prefs(this).live) row(0, 0, getString(R.string.menu_refresh)) { TodayWidget.refresh(this); finish() }
-        row(0, 0, getString(R.string.menu_settings)) {
-            startActivity(Intent(this, SettingsActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget))
-            finish()
-        }
-        items.addView(words(Status.line(this), R.color.muted, 11.5f).apply {
-            maxLines = 4
-            setPadding(dp(16f), dp(6f), dp(16f), dp(8f))
-        })
+        foot(widget)
         scroll.post { scroll.scrollTo(0, at) }
     }
 }

@@ -45,6 +45,8 @@ object RowAction {
     /** The header's buttons that open no pane of this app: OpenTodo at the path in [ID], and a refresh. */
     const val APP = "app"
     const val REFRESH = "refresh"
+    /** The ring of a habit, in the habits widget. */
+    const val HABIT = "habit"
 
     /**
      * The list's template is an activity, since only an activity started by the tap may open another
@@ -65,6 +67,8 @@ object RowAction {
     )
 
     fun fillOpen(id: String): Intent = Intent().putExtra(KIND, OPEN).putExtra(ID, id)
+    fun fillHabit(id: String): Intent = Intent().putExtra(KIND, HABIT).putExtra(ID, id)
+    fun fillApp(path: String): Intent = Intent().putExtra(KIND, APP).putExtra(ID, path)
     fun fillComplete(id: String): Intent = Intent().putExtra(KIND, COMPLETE).putExtra(ID, id)
 
     fun kind(intent: Intent?): String? = intent?.getStringExtra(KIND)
@@ -88,6 +92,7 @@ class RowActionActivity : Activity() {
             RowAction.OPEN -> if (id != null) startActivity(Haptics.inside(Intent(this, TaskActivity::class.java).putExtra(TaskActivity.ID, id)))
             // The ring of a task crossed out a moment ago takes that back.
             RowAction.COMPLETE -> if (id != null && !Tick.undo(this, id)) Tick.task(this, id)
+            RowAction.HABIT -> if (id != null) Habits.tap(this, id)
             RowAction.APP -> if (id != null) OpenTodo.open(this, id)
             RowAction.REFRESH -> TodayWidget.refresh(this)
         }

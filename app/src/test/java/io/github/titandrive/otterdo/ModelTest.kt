@@ -290,6 +290,57 @@ class ModelTest {
         assertEquals(emptyList<String>(), YapLog.trimmed(lines, "2027-01-01T00:00:00.000", false))
     }
 
+    private fun habit(id: String, vararg days: Pair<String, String>, task: JSONObject? = null, more: JSONObject.() -> Unit = {}) = Habit.fromServer(
+        JSONObject().put("habit", JSONObject().put("id", id).put("untrusted_text", JSONObject().put("title", id).put("unit", "glasses")).put("current_date", "2026-12-20").put("streak", 4).apply(more))
+            .put("days", JSONArray(days.map { (d, s) -> JSONObject().put("date", d).put("state", s) })), task, null,
+    )!!
+
+    @Test
+    fun aTapLogsAHabitAndTakesItBack() {
+        val day = today.toString()
+        val read = habit("read", "2026-12-19" to "done", day to "pending", "2026-12-21" to "upcoming")
+        val done = read.with(read.tap(day, 0, 0)!!)
+        assertEquals("done" to 5, done.state(day, day) to done.streak)
+        val back = done.tap(day, 0, 0)!!
+        assertEquals("clear", back.state)
+        assertTrue(read.already(back) && !read.already(read.tap(day, 0, 0)!!))
+        assertEquals("pending" to 4, done.with(back).let { it.state(day, day) to it.streak })
+        // Done on the server, which moved it on: taken back, it stands on today again.
+        val moved = done.copy(current = "2026-12-21")
+        assertEquals("pending", moved.with(back).state(day, day))
+        assertEquals(day, moved.with(back).current)
+
+        // Counted: each tap adds its step, one more at the goal starts over.
+        var water = habit("water", day to "pending") { put("amount", 2).put("step", 1) }
+        val seen = (1..3).map { water = water.with(water.tap(day, 0, 0)!!); Triple(water.state(day, day), water.amount(day), water.streak) }
+        assertEquals(listOf(Triple("partial", 1.0, 5), Triple("done", 2.0, 5), Triple("pending", 0.0, 4)), seen)
+
+        // To keep from: a tap logs a slip, another clears it.
+        val sugar = habit("sugar", day to "done") { put("mode", "avoid") }
+        val slip = sugar.with(sugar.tap(day, 0, 0)!!)
+        assertEquals("slipped" to 0, slip.state(day, day) to slip.streak)
+        assertEquals("done", slip.with(slip.tap(day, 0, 0)!!).state(day, day))
+
+        // So many times a week: the count goes up, not the streak of weeks.
+        val gym = habit("gym", day to "rest") { put("target", 3).put("period", "week").put("kept", 1) }
+        assertEquals(2 to 4, gym.with(gym.tap(day, 0, 0)!!).let { it.kept to it.streak })
+        assertTrue(gym.already(HabitTap("gym", day, "clear", null, 0, 0)))
+    }
+
+    @Test
+    fun aHabitsDaysTurnOverWithoutTheServer() {
+        val h = habit("read", "2026-12-20" to "pending", "2026-12-21" to "upcoming", "2026-12-22" to "upcoming")
+        assertEquals(listOf("missed", "pending", "upcoming"), listOf("2026-12-20", "2026-12-21", "2026-12-22").map { h.state(it, "2026-12-21") })
+        // Done ahead of today, or none of its days: nothing to log.
+        assertEquals(null, h.copy(current = "2026-12-22").tap("2026-12-21", 0, 0))
+        assertEquals(null, h.tap("2026-12-25", 0, 0))
+        assertEquals(h, Habit.parse(h.toJson()))
+        assertEquals("#123456", habit("x", task = JSONObject().put("habit_color", "#123456")).color)
+        // As the web app picks them.
+        assertEquals(listOf("#ec4899", "#06b6d4"), listOf("a", "3f2b8c1e-9d47-4a6b-8e21-5c7d9f0a1b2c").map(Habit::hue))
+        assertEquals(listOf("b", "c", "a"), Habit.sorted(listOf(h.copy(title = "a"), h.copy(title = "c", part = "evening"), h.copy(title = "b", part = "morning"))).map { it.title })
+    }
+
     @Test
     fun todayIsSplitByTimeOfDay() {
         val now = "due" to due("2026-12-20")

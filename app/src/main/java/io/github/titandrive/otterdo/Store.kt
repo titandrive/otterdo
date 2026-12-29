@@ -171,6 +171,7 @@ object Store {
         pendingFile(context).delete()
         addsFile(context).delete()
         editsFile(context).delete()
+        Habits.clear(context)
         cached = null
     }
 }

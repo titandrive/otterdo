@@ -29,6 +29,14 @@ To get back to the settings later, long-press the widget and choose to configure
 
 Without a connection the widget keeps showing the last list. What you add, change or tick is saved on the phone and sent once the server can be reached.
 
+## The habits widget
+
+**Otterdo habits** is a widget of its own for the habits you track in OpenTodo.
+
+- **Tap the title** to choose the layout: the last 7 days with a dot for each, or a large ring for each habit with just today.
+- **Tap a ring** to log today, and again to take it back. A habit with an amount, like 8 glasses, goes up a step per tap.
+- **Tap a name** to open the habit in OpenTodo.
+
 ## Quick add
 
 Type a task the way you'd say it. The dates, projects and labels it recognizes are highlighted as you type.

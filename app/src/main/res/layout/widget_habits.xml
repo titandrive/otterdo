@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The habits widget: its header, the letters of the days, then the habits as rows or as large rings. -->
+<FrameLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <ImageView
+        android:id="@+id/background"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_bg"
+        android:visibility="invisible" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <LinearLayout
+                android:id="@+id/heading"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="14.2dp">
+                <TextView
+                    android:id="@+id/title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:textColor="@color/mauve"
+                    android:textSize="17sp"
+                    android:text="@string/habits" />
+                <ImageView
+                    android:id="@+id/chevron"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_chevron_down"
+                    android:tint="@color/mauve" />
+            </LinearLayout>
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+            <TextView
+                android:id="@+id/count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:textColor="@color/subtext1"
+                android:textSize="12.45sp" />
+            <ImageView
+                android:id="@+id/open"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="2dp"
+                android:contentDescription="@string/open_opentodo"
+                android:padding="12dp"
+                android:src="@drawable/ic_external"
+                android:tint="@color/mauve" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/letters"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="-6dp"
+            android:gravity="end"
+            android:orientation="horizontal"
+            android:paddingEnd="14dp">
+            <TextView
+                android:id="@+id/day1"
+                android:layout_width="19dp"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:textColor="@color/subtext0"
+                android:textSize="11sp"
+                android:gravity="center" />
+            <TextView
+                android:id="@+id/day2"
+                android:layout_width="19dp"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:textColor="@color/subtext0"
+                android:textSize="11sp"
+                android:gravity="center" />
+            <TextView
+                android:id="@+id/day3"
+                android:layout_width="19dp"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:textColor="@color/subtext0"
+                android:textSize="11sp"
+                android:gravity="center" />
+            <TextView
+                android:id="@+id/day4"
+                android:layout_width="19dp"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:textColor="@color/subtext0"
+                android:textSize="11sp"
+                android:gravity="center" />
+            <TextView
+                android:id="@+id/day5"
+                android:layout_width="19dp"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:textColor="@color/subtext0"
+                android:textSize="11sp"
+                android:gravity="center" />
+            <TextView
+                android:id="@+id/day6"
+                android:layout_width="19dp"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:textColor="@color/subtext0"
+                android:textSize="11sp"
+                android:gravity="center" />
+            <TextView
+                android:id="@+id/day7"
+                android:layout_width="19dp"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:textColor="@color/subtext0"
+                android:textSize="11sp"
+                android:gravity="center" />
+        </LinearLayout>
+        <ListView
+            android:id="@+id/list"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:divider="@null"
+            android:dividerHeight="0dp"
+            android:listSelector="@android:color/transparent"
+            android:scrollbars="none" />
+        <GridView
+            android:id="@+id/rings"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:columnWidth="80dp"
+            android:gravity="center_horizontal"
+            android:listSelector="@android:color/transparent"
+            android:numColumns="auto_fit"
+            android:paddingHorizontal="6dp"
+            android:scrollbars="none"
+            android:stretchMode="columnWidth"
+            android:verticalSpacing="6dp"
+            android:visibility="gone" />
+        <TextView
+            android:id="@+id/empty_text"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fontFamily="sans-serif"
+            android:gravity="center"
+            android:paddingHorizontal="24dp"
+            android:textColor="@color/subtext1"
+            android:textSize="12.5sp"
+            android:visibility="gone" />
+    </LinearLayout>
+</FrameLayout>

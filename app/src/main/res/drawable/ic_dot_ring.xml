@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Today, still to do. White so it can be tinted. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="12dp" android:height="12dp" android:viewportWidth="12" android:viewportHeight="12">
+    <path android:pathData="M6,1.25 A4.75,4.75 0 1 1 6,10.75 A4.75,4.75 0 1 1 6,1.25 Z" android:strokeWidth="1.5" android:strokeColor="#ffffffff" android:fillColor="#00000000" />
+</vector>

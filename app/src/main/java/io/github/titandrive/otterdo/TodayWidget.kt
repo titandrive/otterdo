@@ -43,7 +43,9 @@ class TodayWidget : AppWidgetProvider() {
         if (Prefs(context).configured) SyncJob.soon(context)
     }
 
-    override fun onDisabled(context: Context) = SyncJob.cancel(context)
+    override fun onDisabled(context: Context) {
+        if (!HabitWidget.placed(context)) SyncJob.cancel(context)
+    }
 
     override fun onDeleted(context: Context, ids: IntArray) {
         val prefs = Prefs(context)
@@ -57,11 +59,14 @@ class TodayWidget : AppWidgetProvider() {
     companion object {
         const val ACTION_REFRESH = "io.github.titandrive.otterdo.REFRESH"
 
+        fun placed(context: Context): Boolean = ids(context, AppWidgetManager.getInstance(context)).isNotEmpty()
+
         private fun ids(context: Context, manager: AppWidgetManager): IntArray =
             manager.getAppWidgetIds(ComponentName(context, TodayWidget::class.java))
 
         /** Redraws every widget's header and reloads its rows from the cache. */
         fun redrawAll(context: Context) {
+            HabitWidget.redrawAll(context)
             val manager = AppWidgetManager.getInstance(context)
             val ids = ids(context, manager)
             if (ids.isEmpty()) return
@@ -120,20 +125,7 @@ class TodayWidget : AppWidgetProvider() {
             run {
                 val pen = Pen(context)
                 val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_today_drawn else R.layout.widget_today)
-                // The background's colour carries the opacity itself: a tint laid over the picture's own
-                // alpha was drawn solid. Before Android 12 there is no tint, and the picture's alpha does it.
-                val alpha = prefs.opacity * 255 / 100
-                // Fully transparent is no background at all, whatever the launcher makes of a clear one.
-                v.setViewVisibility(R.id.background, if (alpha == 0) View.INVISIBLE else View.VISIBLE)
-                val back = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Theme.both(context, R.color.base) else null
-                android.util.Log.i("Otterdo", "widget: background %d%%, light %08x, dark %08x".format(prefs.opacity, back?.first ?: 0, back?.second ?: 0))
-                if (back != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    fun faded(c: Int) = android.content.res.ColorStateList.valueOf((c and 0x00ffffff) or (alpha shl 24))
-                    v.setInt(R.id.background, "setImageAlpha", 255)
-                    v.setColorStateList(R.id.background, "setImageTintList", faded(back.first), faded(back.second))
-                } else {
-                    v.setInt(R.id.background, "setImageAlpha", alpha)
-                }
+                back(context, v, prefs.opacity)
                 // The colours the layout names, said again: the launcher draws this and knows no theme.
                 v.tint(context, R.id.chevron, R.color.mauve)
                 v.paint(context, R.id.refresh_busy, "setIndeterminateTintList", R.color.mauve)
@@ -210,6 +202,24 @@ class TodayWidget : AppWidgetProvider() {
                 return v
             }
         }
+    }
+}
+
+/** The widget's background at [opacity] percent. */
+internal fun back(context: Context, v: RemoteViews, opacity: Int) {
+    // The background's colour carries the opacity itself: a tint laid over the picture's own
+    // alpha was drawn solid. Before Android 12 there is no tint, and the picture's alpha does it.
+    val alpha = opacity * 255 / 100
+    // Fully transparent is no background at all, whatever the launcher makes of a clear one.
+    v.setViewVisibility(R.id.background, if (alpha == 0) View.INVISIBLE else View.VISIBLE)
+    val back = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Theme.both(context, R.color.base) else null
+    android.util.Log.i("Otterdo", "widget: background %d%%, light %08x, dark %08x".format(opacity, back?.first ?: 0, back?.second ?: 0))
+    if (back != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        fun faded(c: Int) = android.content.res.ColorStateList.valueOf((c and 0x00ffffff) or (alpha shl 24))
+        v.setInt(R.id.background, "setImageAlpha", 255)
+        v.setColorStateList(R.id.background, "setImageTintList", faded(back.first), faded(back.second))
+    } else {
+        v.setInt(R.id.background, "setImageAlpha", alpha)
     }
 }
 
