@@ -15,8 +15,6 @@ import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import java.time.LocalDate
-import java.time.format.TextStyle
-import java.util.Locale
 
 /**
  * The habits widget: a row for each habit with its ring, its streak and its last seven days, or a
@@ -63,7 +61,7 @@ class HabitWidget : AppWidgetProvider() {
         /** The days a widget [width] px wide has room for beside the names. */
         fun days(width: Int, pen: Pen): Int = if (width < pen.px(260f)) 0 else DAYS
 
-        val LETTERS = listOf(R.id.day1, R.id.day2, R.id.day3, R.id.day4, R.id.day5, R.id.day6, R.id.day7)
+        val DOTS = listOf(R.id.day1, R.id.day2, R.id.day3, R.id.day4, R.id.day5, R.id.day6, R.id.day7)
 
         private fun frame(context: Context, id: Int): RemoteViews {
             val prefs = Prefs(context)
@@ -78,22 +76,24 @@ class HabitWidget : AppWidgetProvider() {
             v.tint(context, R.id.open, R.color.mauve)
             pen.write(v, R.id.title, context.getString(R.string.habits), R.color.mauve, 17f, pen.px(150f))
 
-            // Of those there is something to do for today: not one to keep from, nor one that is off or has its week's count.
-            val due = habits.orEmpty().filter { !it.avoid && it.open(today.toString()) && it.state(today.toString(), today.toString()) !in setOf(DayState.REST, DayState.SKIPPED) }
+            // Not one that is off today or has its week's count. One to keep from is done until a slip is logged.
+            val due = habits.orEmpty().filter { it.open(today.toString()) && it.state(today.toString(), today.toString()) !in setOf(DayState.REST, DayState.SKIPPED) }
             val done = due.count { DayState.full(it.state(today.toString(), today.toString())) }
-            pen.write(v, R.id.count, if (due.isEmpty()) "" else context.getString(R.string.habits_count, done, due.size), R.color.subtext1, 12.45f, (width - pen.px(180f)).coerceIn(pen.px(40f), pen.px(170f)))
+            val said = if (due.isEmpty()) "" else context.getString(R.string.habits_count, done, due.size)
+            // In the middle of the widget, where the title leaves room for it there.
+            val middle = width - 2 * pen.px(105f)
+            val fits = middle >= pen.px(95f)
+            v.setViewVisibility(R.id.count, if (fits) View.VISIBLE else View.GONE)
+            v.setViewVisibility(R.id.count_side, if (fits) View.GONE else View.VISIBLE)
+            if (fits) pen.write(v, R.id.count, said, R.color.subtext1, 12.45f, middle, center = true)
+            else pen.write(v, R.id.count_side, said, R.color.subtext1, 12.45f, (width - pen.px(180f)).coerceIn(pen.px(40f), pen.px(170f)))
 
             val some = !habits.isNullOrEmpty()
             // There are habits, and this widget was set to show none of them.
             val left = !some && !Habits.list(context).isNullOrEmpty()
             v.setViewVisibility(R.id.list, if (some && !rings) View.VISIBLE else View.GONE)
             v.setViewVisibility(R.id.rings, if (some && rings) View.VISIBLE else View.GONE)
-            v.setViewVisibility(R.id.letters, if (some && !rings && days(width, pen) > 0) View.VISIBLE else View.GONE)
             v.setViewVisibility(R.id.empty_text, if (some) View.GONE else View.VISIBLE)
-            for ((i, letter) in LETTERS.withIndex()) {
-                val day = today.minusDays((DAYS - 1 - i).toLong())
-                pen.write(v, letter, day.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()), if (i == DAYS - 1) R.color.mauve else R.color.subtext0, 11f, pen.px(DAY), center = true)
-            }
             for ((view, ringed) in listOf(R.id.list to false, R.id.rings to true)) {
                 val rows = Intent(context, HabitsService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(HabitsService.RINGS, ringed)
                 rows.data = Uri.parse(rows.toUri(Intent.URI_INTENT_SCHEME))
@@ -153,7 +153,7 @@ class HabitWidget : AppWidgetProvider() {
 
             if (!rings) {
                 v.setViewVisibility(R.id.days, if (shown > 0) View.VISIBLE else View.GONE)
-                for ((i, dot) in LETTERS.withIndex()) dot(context, v, dot, h.state(today.minusDays((DAYS - 1 - i).toLong()).toString(), day), color)
+                for ((i, dot) in DOTS.withIndex()) dot(context, v, dot, h.state(today.minusDays((DAYS - 1 - i).toLong()).toString(), day), color)
             }
             return v
         }
