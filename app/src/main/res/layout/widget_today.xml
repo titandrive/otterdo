@@ -27,7 +27,8 @@
         <FrameLayout
             android:id="@+id/no_header"
             android:layout_width="match_parent"
-            android:layout_height="12dp"
+            android:layout_height="wrap_content"
+            android:paddingTop="12dp"
             android:visibility="gone" />
         <FrameLayout
             android:id="@+id/header"

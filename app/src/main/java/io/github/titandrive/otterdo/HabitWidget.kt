@@ -126,7 +126,7 @@ class HabitWidget : AppWidgetProvider() {
             val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_habits_drawn else R.layout.widget_habits)
             back(context, v, prefs.opacity)
             // A small one has no room for it.
-            v.header(prefs.headerHidden(id) || shape != Shape.WIDE)
+            v.header(prefs.headerHidden(id) || shape != Shape.WIDE, pen, bare = prefs.opacity == 0, row = !rings && lines(habits.orEmpty(), prefs.habitParts(id)).firstOrNull() is HabitLine.One)
             if (row) {
                 v.setViewVisibility(R.id.no_header, View.GONE)
                 v.setInt(R.id.rings_small, "setNumColumns", columns(habits.orEmpty().size, (width / context.resources.displayMetrics.density).toInt()))

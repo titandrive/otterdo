@@ -131,7 +131,7 @@ class TodayWidget : AppWidgetProvider() {
                 val pen = Pen(context)
                 val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_today_drawn else R.layout.widget_today)
                 back(context, v, prefs.opacity)
-                v.header(prefs.headerHidden(id))
+                v.header(prefs.headerHidden(id), pen, bare = prefs.opacity == 0, row = Lists.lines(context, id, LocalDate.now()).firstOrNull() is Line.Task)
                 // The colours the layout names, said again: the launcher draws this and knows no theme.
                 v.tint(context, R.id.chevron, R.color.mauve)
                 v.paint(context, R.id.refresh_busy, "setIndeterminateTintList", R.color.mauve)
@@ -412,8 +412,14 @@ object RowViews {
     }
 }
 
-/** Shows the header of any of the widgets, or leaves it out. */
-fun RemoteViews.header(hidden: Boolean) {
+/**
+ * Shows the header of any of the widgets, or leaves it out. What stands above the list then keeps it
+ * off the edge of the background; with none to be seen ([bare]) the list starts at the very top, and
+ * one that starts with a [row], which has room of its own over its words, a little above that. The
+ * layouts draw the list up by 6dp, which comes off this.
+ */
+fun RemoteViews.header(hidden: Boolean, pen: Pen, bare: Boolean, row: Boolean) {
+    setViewPadding(R.id.no_header, 0, pen.px(if (!bare) 12f else if (row) 2f else 6f), 0, 0)
     setViewVisibility(R.id.header, if (hidden) View.GONE else View.VISIBLE)
     setViewVisibility(R.id.no_header, if (hidden) View.VISIBLE else View.GONE)
 }
