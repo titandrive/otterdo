@@ -47,6 +47,8 @@ object RowAction {
     const val REFRESH = "refresh"
     /** The ring of a habit, in the habits widget. */
     const val HABIT = "habit"
+    /** The pane of a habit's last days. */
+    const val WEEK = "week"
     /** An issue where it is tracked, at the address in [ID], and a look for new ones. */
     const val WEB = "web"
     const val ISSUES = "issues"
@@ -73,6 +75,7 @@ object RowAction {
 
     fun fillOpen(id: String): Intent = Intent().putExtra(KIND, OPEN).putExtra(ID, id)
     fun fillHabit(id: String): Intent = Intent().putExtra(KIND, HABIT).putExtra(ID, id)
+    fun fillWeek(id: String): Intent = Intent().putExtra(KIND, WEEK).putExtra(ID, id)
     fun fillApp(path: String): Intent = Intent().putExtra(KIND, APP).putExtra(ID, path)
     fun fillWeb(url: String): Intent = Intent().putExtra(KIND, WEB).putExtra(ID, url)
     fun fillComplete(id: String): Intent = Intent().putExtra(KIND, COMPLETE).putExtra(ID, id)
@@ -99,6 +102,7 @@ class RowActionActivity : Activity() {
             // The ring of a task crossed out a moment ago takes that back.
             RowAction.COMPLETE -> if (id != null && !Tick.undo(this, id)) Tick.task(this, id)
             RowAction.HABIT -> if (id != null) Habits.tap(this, id)
+            RowAction.WEEK -> if (id != null) startActivity(Haptics.inside(Intent(this, HabitActivity::class.java).putExtra(TaskActivity.ID, id)))
             RowAction.APP -> if (id != null) OpenTodo.open(this, id)
             RowAction.WEB -> if (id != null) web(id)
             RowAction.ISSUES -> IssueCheck.start(this)

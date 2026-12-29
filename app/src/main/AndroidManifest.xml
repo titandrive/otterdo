@@ -119,6 +119,13 @@
             android:exported="false"
             android:taskAffinity=""
             android:theme="@style/Theme.Otterdo.Sheet" />
+        <!-- A habit's last seven days: opened from the habits widget. -->
+        <activity
+            android:name=".HabitActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Otterdo.Sheet" />
 
         <!-- Row taps: no window; reached only through the widget's own pending intent. -->
         <activity

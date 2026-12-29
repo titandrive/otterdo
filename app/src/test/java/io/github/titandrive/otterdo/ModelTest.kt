@@ -310,10 +310,23 @@ class ModelTest {
         assertEquals("pending", moved.with(back).state(day, day))
         assertEquals(day, moved.with(back).current)
 
-        // Counted: each tap adds its step, one more at the goal starts over.
+        // Counted: each tap adds its step, past the goal too; the pane takes one back.
         var water = habit("water", day to "pending") { put("amount", 2).put("step", 1) }
         val seen = (1..3).map { water = water.with(water.tap(day, 0, 0)!!); Triple(water.state(day, day), water.amount(day), water.streak) }
-        assertEquals(listOf(Triple("partial", 1.0, 5), Triple("done", 2.0, 5), Triple("pending", 0.0, 4)), seen)
+        assertEquals(listOf(Triple("partial", 1.0, 5), Triple("done", 2.0, 5), Triple("done", 3.0, 5)), seen)
+        assertEquals(listOf(2.0, 0.0), listOf(-1.0, -9.0).map { water.add(day, it).amount })
+
+        val bare = water.copy(days = mapOf("2026-12-19" to ("done" to 0.0)))
+        assertFalse(bare.already(bare.toggle("2026-12-19", day)!!))
+        assertEquals("missed", bare.with(bare.toggle("2026-12-19", day)!!, day).state("2026-12-19", day))
+
+        // A day that was forgotten is done, or that is taken back; the streak is for the server to say.
+        val gap = habit("read", "2026-12-18" to "missed", "2026-12-19" to "missed", day to "pending")
+        val filled = gap.with(gap.toggle("2026-12-19", day)!!, day)
+        assertEquals(listOf("done", "pending", 4, day), listOf(filled.state("2026-12-19", day), filled.state(day, day), filled.streak, filled.current))
+        assertEquals("missed", filled.with(filled.toggle("2026-12-19", day)!!, day).state("2026-12-19", day))
+        assertEquals(2.0, water.copy(days = water.days + ("2026-12-19" to ("missed" to 0.0))).toggle("2026-12-19", day)!!.amount)
+        assertEquals(listOf(null, null), listOf("2026-12-17", "2026-12-21").map { gap.toggle(it, day) })
 
         // To keep from: a tap logs a slip, another clears it.
         val sugar = habit("sugar", day to "done") { put("mode", "avoid") }

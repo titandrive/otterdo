@@ -69,11 +69,11 @@ data class Habit(
         }
     }
 
-    /** Today can be logged: it is one of the habit's days. */
-    fun open(today: String): Boolean = state(today, today).let { it != null && it != DayState.UPCOMING }
+    /** [day] can be logged: it is one of the habit's days, and not ahead. */
+    fun open(day: String, today: String = day): Boolean = day <= today && state(day, today).let { it != null && it != DayState.UPCOMING }
 
-    /** This habit with [tap] made: as the server will have it, near enough until it answers. */
-    fun with(tap: HabitTap): Habit {
+    /** This habit with [tap] made: as the server will have it, near enough until it answers. What a day gone by does to the streak is left to it. */
+    fun with(tap: HabitTap, today: String = tap.day): Habit {
         val before = days[tap.day]?.first
         val amount = tap.amount ?: amount(tap.day)
         val now = when {
@@ -81,12 +81,13 @@ data class Habit(
             tap.state == DayState.CLEAR -> if (avoid) DayState.DONE else DayState.PENDING
             else -> tap.state ?: return this
         }
+        val past = tap.day < today
         val change = (if (DayState.kept(now)) 1 else 0) - (if (DayState.kept(before)) 1 else 0)
         return copy(
             days = days + (tap.day to (now to amount)),
             // Taken back: it stands on that day again.
-            current = if (avoid || DayState.full(now) || current == null || current <= tap.day) current else tap.day,
-            streak = if (avoid) { if (now == DayState.SLIPPED) 0 else streak } else if (target > 0) streak else maxOf(0, streak + change),
+            current = if (past || avoid || DayState.full(now) || current == null || current <= tap.day) current else tap.day,
+            streak = if (past) streak else if (avoid) { if (now == DayState.SLIPPED) 0 else streak } else if (target > 0) streak else maxOf(0, streak + change),
             kept = if (target > 0) maxOf(0, kept + change) else kept,
         )
     }
@@ -94,17 +95,29 @@ data class Habit(
     /** What a tap on its ring does [today], as it stands now; null when there is nothing to log. */
     fun tap(today: String, at: Long, until: Long): HabitTap? {
         if (!open(today)) return null
-        val state = state(today, today)
+        // Counted: always one more, as in OpenTodo. More than the goal counts too.
+        return if (goal > 0) add(today, step, at, until) else toggle(today, today, at, until)
+    }
+
+    /** [day] with [by] more, or less. */
+    fun add(day: String, by: Double, at: Long = 0, until: Long = 0): HabitTap =
+        HabitTap(id, day, null, maxOf(0.0, Math.round((amount(day) + by) * 1000) / 1000.0), at, until)
+
+    /** What a tap on [day] itself does: it is done, or that is taken back. Null for a day that cannot be logged. */
+    fun toggle(day: String, today: String, at: Long = 0, until: Long = 0): HabitTap? {
+        if (!open(day, today)) return null
+        val state = state(day, today)
         return when {
-            goal > 0 -> HabitTap(id, today, null, if (DayState.full(state)) 0.0 else amount(today) + step, at, until)
-            avoid -> HabitTap(id, today, if (state == DayState.SLIPPED) DayState.CLEAR else DayState.SLIPPED, null, at, until)
-            else -> HabitTap(id, today, if (DayState.full(state)) DayState.CLEAR else DayState.DONE, null, at, until)
+            goal > 0 -> HabitTap(id, day, null, if (DayState.full(state)) 0.0 else goal, at, until)
+            avoid -> HabitTap(id, day, if (state == DayState.SLIPPED) DayState.CLEAR else DayState.SLIPPED, null, at, until)
+            else -> HabitTap(id, day, if (DayState.full(state)) DayState.CLEAR else DayState.DONE, null, at, until)
         }
     }
 
     /** [tap] asks for what is so already: tapped there and back. */
     fun already(tap: HabitTap): Boolean = days[tap.day].let { was ->
-        if (tap.amount != null) tap.amount == (was?.second ?: 0.0)
+        // A day can be done without an amount, checked off as a task.
+        if (tap.amount != null) tap.amount == (was?.second ?: 0.0) && (tap.amount >= goal) == DayState.full(was?.first)
         else if (tap.state == DayState.CLEAR) if (avoid) was?.first != DayState.SLIPPED else !DayState.kept(was?.first) && was?.first != DayState.SKIPPED
         else tap.state == was?.first
     }
@@ -198,7 +211,7 @@ object Habits {
         // One ticked in a list of tasks is done too.
         val ticked = Store.pending(context).mapTo(HashSet()) { it.id }
         kept(context)?.map { h ->
-            val seen = taps[h.id].orEmpty().sortedBy { it.at }.fold(h) { a, t -> a.with(t) }
+            val seen = taps[h.id].orEmpty().sortedBy { it.at }.fold(h) { a, t -> a.with(t, today) }
             if (h.id in ticked && seen.state(today, today) == DayState.PENDING) seen.with(HabitTap(h.id, today, DayState.DONE, null, 0, 0)) else seen
         }
     }
@@ -218,16 +231,18 @@ object Habits {
      * A tap on the ring of [id]: shown at once, sent [Tick.HOLD_MS] after the last one, so taps for
      * more add up and one taken back is never sent. False when today is none of the habit's days.
      */
-    fun tap(context: Context, id: String): Boolean {
+    fun tap(context: Context, id: String): Boolean = LocalDate.now().toString().let { today -> log(context, id) { it.tap(today, 0, 0) } }
+
+    /** The same for what [what] makes of the habit as it stands: a day gone by, or an amount. */
+    fun log(context: Context, id: String, what: (Habit) -> HabitTap?): Boolean {
         val app = context.applicationContext
         val now = System.currentTimeMillis()
-        val today = LocalDate.now().toString()
         synchronized(lock) {
-            val tap = list(app)?.firstOrNull { it.id == id }?.tap(today, now, now + Tick.HOLD_MS) ?: return false
-            val others = taps(app).filterNot { it.id == id && it.day == today }
+            val tap = list(app)?.firstOrNull { it.id == id }?.let(what)?.copy(at = now, until = now + Tick.HOLD_MS) ?: return false
+            val others = taps(app).filterNot { it.id == id && it.day == tap.day }
             val base = kept(app)?.firstOrNull { it.id == id }
             // One not held any more may be on its way: what undoes it has to be sent as well.
-            val sent = taps(app).any { it.id == id && it.day == today && !it.held(now) }
+            val sent = taps(app).any { it.id == id && it.day == tap.day && !it.held(now) }
             writeTaps(app, if (!sent && base?.already(tap) == true) others else others + tap)
         }
         HabitWidget.redrawAll(app)
@@ -249,7 +264,7 @@ object Habits {
                 if (t.state == DayState.CLEAR && was?.avoid == false) back(api, t, answer)
                 synchronized(lock) {
                     // Kept as answered until the read that follows, so nothing flickers.
-                    val now = was?.with(t)
+                    val now = was?.with(t, LocalDate.now().toString())
                     if (now != null) keep(context, kept(context).orEmpty().map { if (it.id == t.id) now else it })
                     writeTaps(context, taps(context).filterNot { it.id == t.id && it.day == t.day && it.at == t.at })
                 }

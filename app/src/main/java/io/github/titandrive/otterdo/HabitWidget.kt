@@ -136,7 +136,9 @@ class HabitWidget : AppWidgetProvider() {
             // How much is asked for in OpenTodo, whose page for the habit has the field.
             val page = RowAction.fillApp("/habits/" + Uri.encode(h.id))
             v.setOnClickFillInIntent(R.id.check, if (h.ask || !open) page else RowAction.fillHabit(h.id))
-            v.setOnClickFillInIntent(R.id.open, page)
+            // The large rings have no days to tap, so there the name leads to them.
+            v.setOnClickFillInIntent(R.id.open, if (rings) RowAction.fillWeek(h.id) else page)
+            if (!rings) v.setOnClickFillInIntent(R.id.days, RowAction.fillWeek(h.id))
 
             val shown = if (rings) 0 else days(width, pen)
             val room = if (rings) pen.px(76f) else width - pen.px(48f + 14f + shown * DAY + 6f)
@@ -144,7 +146,7 @@ class HabitWidget : AppWidgetProvider() {
             val facts = facts(context, h, day, rings)
             val streak = if (h.streak > 0) h.streak.toString() else context.getString(R.string.habit_no_streak)
             // The large rings have room for one thing: how far today is, for a habit that is counted.
-            val said = if (rings) facts ?: streak else listOfNotNull(streak, facts).joinToString(" · ")
+            val said = if (rings) facts ?: streak else said(context, h, day)
             val flame = !rings || facts == null
             v.setViewVisibility(R.id.flame, if (flame) View.VISIBLE else View.GONE)
             v.tint(context, R.id.flame, if (h.streak > 0) R.color.peach else R.color.muted)
@@ -156,6 +158,9 @@ class HabitWidget : AppWidgetProvider() {
             }
             return v
         }
+
+        /** The streak, and how far today or the week is. */
+        fun said(context: Context, h: Habit, day: String): String = listOfNotNull(if (h.streak > 0) h.streak.toString() else context.getString(R.string.habit_no_streak), facts(context, h, day, false)).joinToString(" · ")
 
         /** "5 of 8 glasses", or "2 of 3 this week"; [short] is the numbers alone. */
         private fun facts(context: Context, h: Habit, day: String, short: Boolean): String? = when {
