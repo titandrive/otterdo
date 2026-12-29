@@ -228,6 +228,7 @@ class IssueWidget : AppWidgetProvider() {
             val left = rows != null && rows.isEmpty() && !all(context).isNullOrEmpty()
             val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_issues_drawn else R.layout.widget_issues)
             back(context, v, prefs.opacity)
+            v.header(prefs.headerHidden(id))
             for (icon in listOf(R.id.chevron, R.id.open)) v.tint(context, icon, R.color.mauve)
             v.tint(context, R.id.refresh, if (IssueCheck.running()) R.color.muted else R.color.mauve)
             pen.write(v, R.id.title, context.getString(R.string.issues), R.color.mauve, 17f, pen.px(150f))

@@ -102,7 +102,7 @@ class TodayWidget : AppWidgetProvider() {
             val upright = context.resources.configuration.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE
             val height = AppWidgetManager.getInstance(context).getAppWidgetOptions(id)
                 .getInt(if (upright) AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
-            return height in 1 until 230
+            return height in 1 until if (Prefs(context).headerHidden(id)) 194 else 230
         }
 
         /** Whether the widget [id], with nothing on its list, has the otter over its lines, which wants more room than a line that says so. */
@@ -127,6 +127,7 @@ class TodayWidget : AppWidgetProvider() {
                 val pen = Pen(context)
                 val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_today_drawn else R.layout.widget_today)
                 back(context, v, prefs.opacity)
+                v.header(prefs.headerHidden(id))
                 // The colours the layout names, said again: the launcher draws this and knows no theme.
                 v.tint(context, R.id.chevron, R.color.mauve)
                 v.paint(context, R.id.refresh_busy, "setIndeterminateTintList", R.color.mauve)
@@ -405,6 +406,12 @@ object RowViews {
         v.setOnClickFillInIntent(R.id.open, RowAction.fillOpen(r.id))
         return v
     }
+}
+
+/** Shows the header of any of the widgets, or leaves it out. */
+fun RemoteViews.header(hidden: Boolean) {
+    setViewVisibility(R.id.header, if (hidden) View.GONE else View.VISIBLE)
+    setViewVisibility(R.id.no_header, if (hidden) View.VISIBLE else View.GONE)
 }
 
 /** The lists a widget shows, from the cache and this phone's clock. */

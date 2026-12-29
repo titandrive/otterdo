@@ -73,6 +73,7 @@ class HabitWidget : AppWidgetProvider() {
             val rings = prefs.habitRings(id)
             val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_habits_drawn else R.layout.widget_habits)
             back(context, v, prefs.opacity)
+            v.header(prefs.headerHidden(id))
             v.tint(context, R.id.chevron, R.color.mauve)
             v.tint(context, R.id.open, R.color.mauve)
             pen.write(v, R.id.title, context.getString(R.string.habits), R.color.mauve, 17f, pen.px(150f))

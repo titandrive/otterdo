@@ -328,7 +328,12 @@ class Prefs(context: Context) {
 
     fun setView(id: Int, spec: ViewSpec) = p.edit().putString("view.$id", spec.toJson().toString()).apply()
 
-    fun forgetView(id: Int) = p.edit().remove("view.$id").remove("habits.$id").remove("weekly.$id").remove("habitParts.$id").remove("weekFrom.$id").remove("hidden.$id").remove("look@$id").apply { Look.KEYS.forEach { remove("$it@$id") } }.apply()
+    fun forgetView(id: Int) = p.edit().remove("view.$id").remove("habits.$id").remove("weekly.$id").remove("noHeader.$id").remove("habitParts.$id").remove("weekFrom.$id").remove("hidden.$id").remove("look@$id").apply { Look.KEYS.forEach { remove("$it@$id") } }.apply()
+
+    /** The widget [id] is its list alone, without the title and the buttons over it. */
+    fun headerHidden(id: Int): Boolean = p.getBoolean("noHeader.$id", false)
+
+    fun setHeaderHidden(id: Int, on: Boolean) = p.edit().putBoolean("noHeader.$id", on).apply()
 
     /** The habits widget [id] shows today alone, as large rings, not seven days. */
     fun habitRings(id: Int): Boolean = p.getBoolean("habits.$id", false)

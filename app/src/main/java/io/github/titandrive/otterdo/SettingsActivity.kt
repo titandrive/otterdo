@@ -468,6 +468,18 @@ class SettingsActivity : ComponentActivity() {
                         }
                         SettingLabel("Background opacity", value = "$opacity%")
                         StepSlider(opacity, 0..100, step = 5) { opacity = it }
+                        // Of the one widget this page was opened for; there is none yet when the app was opened first.
+                        if (shown != AppWidgetManager.INVALID_APPWIDGET_ID) Row(verticalAlignment = Alignment.CenterVertically) {
+                            var bare by remember { mutableStateOf(prefs.headerHidden(shown)) }
+                            Box(Modifier.weight(1f)) { SettingLabel("Hide header", "Long-press the widget to get back here") }
+                            Switch(checked = bare, onCheckedChange = {
+                                bare = it
+                                prefs.setHeaderHidden(shown, it)
+                                Haptics.click(this@SettingsActivity)
+                                TodayWidget.redrawAll(this@SettingsActivity)
+                                version++
+                            })
+                        }
                         if (alone) return@SectionCard
                         var haptics by remember { mutableStateOf(prefs.haptics) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -881,7 +893,7 @@ class SettingsActivity : ComponentActivity() {
             AndroidView(
                 factory = { WidgetPreview(it, shown, kind) },
                 update = { it.show(opacity, listOf(version, Fonts.version, fontSize, painted.intValue)) },
-                modifier = Modifier.fillMaxWidth().height(if (tall == null) 120.dp else 48.dp + tall.dp * maxOf(1f, fontSize / 100f)),
+                modifier = Modifier.fillMaxWidth().height(if (tall == null) 120.dp else (if (prefs.headerHidden(shown)) 14.dp else 48.dp) + tall.dp * maxOf(1f, fontSize / 100f)),
             )
         }
     }

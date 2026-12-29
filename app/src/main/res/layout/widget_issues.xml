@@ -17,7 +17,14 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
+        <!-- What stands above the list when the header is hidden: the list is drawn up by 6dp. -->
         <FrameLayout
+            android:id="@+id/no_header"
+            android:layout_width="match_parent"
+            android:layout_height="12dp"
+            android:visibility="gone" />
+        <FrameLayout
+            android:id="@+id/header"
             android:layout_width="match_parent"
             android:layout_height="48dp">
 
