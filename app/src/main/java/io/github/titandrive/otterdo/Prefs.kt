@@ -335,6 +335,14 @@ class Prefs(context: Context) {
 
     fun setHabitRings(id: Int, on: Boolean) = p.edit().putBoolean("habits.$id", on).apply()
 
+    /** The repositories connected in OpenTodo ([IssueRepos]), as JSON, and when they were read, unix ms. */
+    var issueRepos: String
+        get() = p.getString("issueRepos", null) ?: "[]"
+        set(v) = p.edit().putString("issueRepos", v).apply()
+    var issueReposAt: Long
+        get() = p.getLong("issueReposAt", 0)
+        set(v) = p.edit().putLong("issueReposAt", v).apply()
+
     /** What the widget [id] leaves out: habits by id, or repositories. Those and not the picked ones, so a new one shows. */
     fun hidden(id: Int): Set<String> = p.getStringSet("hidden.$id", null)?.toSet().orEmpty()
 
@@ -350,7 +358,7 @@ class Prefs(context: Context) {
     }
 
     fun signOut() {
-        p.edit().remove("token").remove("userId").remove("userName").remove("priorityNames").remove("namesCursor").remove("lastSync").remove("lastFinished").remove("lastError").apply()
+        p.edit().remove("issueRepos").remove("issueReposAt").remove("token").remove("userId").remove("userName").remove("priorityNames").remove("namesCursor").remove("lastSync").remove("lastFinished").remove("lastError").apply()
     }
 }
 

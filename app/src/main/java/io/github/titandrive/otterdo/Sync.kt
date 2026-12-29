@@ -65,6 +65,13 @@ object Sync {
                     // A server without habits; the tasks are there all the same.
                     android.util.Log.i("Otterdo", "habits: HTTP ${e.status}")
                 }
+                if (IssueWidget.placed(app)) try {
+                    IssueRepos.refresh(prefs, api)
+                } catch (e: ApiException) {
+                    // Switched off on the server; the issues there are stay.
+                    android.util.Log.i("Otterdo", "issues: repositories not read (${e.status} ${e.code})")
+                    prefs.issueReposAt = System.currentTimeMillis()
+                }
                 Store.save(app, snapshot)
                 prefs.lastSync = snapshot.fetchedAt
                 null

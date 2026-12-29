@@ -258,9 +258,8 @@ class MenuActivity : SheetActivity() {
         val at = scroll.scrollY
         items.removeAllViews()
         val rows = IssueWidget.all(this).orEmpty()
-        val names = Issue.names(rows.map { it.issue.repo })
-        val repos = rows.distinctBy { it.issue.repo }.sortedBy { names[it.issue.repo]?.lowercase() }
-        pick(R.string.menu_repos, R.drawable.ic_repo, repos.map { Choice(it.issue.repo, names.getValue(it.issue.repo), if (it.issue.provider == "github") R.drawable.ic_github else R.drawable.ic_repo, R.color.muted) }, IssueWidget::redrawAll) { issues() }
+        val repos = IssueRepos.all(this)
+        pick(R.string.menu_repos, R.drawable.ic_repo, repos.map { (r, name) -> Choice(r.id, name, if (r.provider == "github") R.drawable.ic_github else R.drawable.ic_repo, R.color.muted) }, IssueWidget::redrawAll) { issues() }
         if (repos.isNotEmpty()) rule()
         row(0, 0, getString(R.string.menu_open, getString(R.string.issues))) { OpenTodo.open(this, IssueWidget.path(rows)); finish() }
         foot()

@@ -780,7 +780,7 @@ class SettingsActivity : ComponentActivity() {
         val habits = kind == Widgets.Kind.HABITS
         val all = remember(version) {
             if (habits) Habits.list(this).orEmpty().map { it.id to it.title.ifBlank { getString(R.string.habit) } }
-            else IssueWidget.all(this).orEmpty().map { it.issue.repo }.let { Issue.names(it) }.toList().sortedBy { it.second.lowercase() }
+            else IssueRepos.all(this).map { (r, name) -> r.id to name }
         }
         SectionCard("This widget", if (habits) R.drawable.ic_habit else R.drawable.ic_issue) {
             if (habits) {

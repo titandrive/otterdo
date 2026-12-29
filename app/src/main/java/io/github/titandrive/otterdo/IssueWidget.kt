@@ -50,6 +50,55 @@ object Widgets {
     }
 }
 
+/** The repositories connected in OpenTodo, those without an open issue too: what there is to pick from. */
+object IssueRepos {
+    private const val EVERY_MS = 3_600_000L
+    /** The trackers whose issues are named after what the connection lists; a board's id says nothing. */
+    private val NAMED = setOf("github", "gitlab", "gitea", "jira", "linear")
+
+    /** One to pick: [id] is its name in lower case, as trackers do not tell those apart. */
+    data class Repo(val id: String, val repo: String, val provider: String?)
+
+    fun id(repo: String): String = repo.lowercase()
+
+    /** Those the answer of `GET /issues/connections` names, of the connections that are on. */
+    fun parse(connections: org.json.JSONArray): List<Repo> = (0 until connections.length()).mapNotNull { connections.optJSONObject(it) }
+        .filter { it.optBoolean("enabled") && it.str("provider") in NAMED }
+        .flatMap { c ->
+            val names = c.optJSONObject("filter")?.optJSONArray("repositories")
+            (0 until (names?.length() ?: 0)).mapNotNull { names!!.optString(it).trim().ifEmpty { null } }.map { Repo(id(it), it, c.str("provider")) }
+        }.distinctBy { it.id }
+
+    fun keep(prefs: Prefs, connections: org.json.JSONArray) {
+        val found = parse(connections)
+        prefs.issueRepos = org.json.JSONArray(found.map { org.json.JSONObject().put("repo", it.repo).put("provider", it.provider) }).toString()
+        prefs.issueReposAt = System.currentTimeMillis()
+        val scopes = (0 until connections.length()).mapNotNull { connections.optJSONObject(it)?.optJSONObject("filter") }.map { f -> "${f.str("scope")} with ${f.optJSONArray("labels")?.length() ?: 0} labels" }
+        android.util.Log.i("Otterdo", "issues: ${connections.length()} connections, ${found.size} repositories, scope $scopes")
+    }
+
+    /** With a refresh, once an hour. */
+    fun refresh(prefs: Prefs, api: Api) {
+        if (System.currentTimeMillis() - prefs.issueReposAt !in 0 until EVERY_MS) keep(prefs, api.list("issues/connections", "connections"))
+    }
+
+    /** All there is to pick from: those with open issues and the connected ones, by name. */
+    fun all(context: Context): List<Pair<Repo, String>> {
+        val kept = try {
+            org.json.JSONArray(Prefs(context).issueRepos).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { o -> o.str("repo")?.let { Repo(id(it), it, o.str("provider")) } } }
+        } catch (e: Exception) {
+            emptyList()
+        }
+        return named(IssueWidget.all(context).orEmpty().map { Repo(id(it.issue.repo), it.issue.repo, it.issue.provider) } + kept)
+    }
+
+    fun named(repos: List<Repo>): List<Pair<Repo, String>> {
+        val all = repos.distinctBy { it.id }
+        val names = Issue.names(all.map { it.repo })
+        return all.map { it to names.getValue(it.repo) }.sortedBy { it.second.lowercase() }
+    }
+}
+
 /** Has the server ask GitHub (and what else is connected) for issues now, not at its next round. */
 object IssueCheck {
     /** Longer than any check takes: one that a killed process left behind is over. */
@@ -74,7 +123,7 @@ object IssueCheck {
         IssueWidget.redrawAll(app)
         Thread {
             val problem = try {
-                ask(Api(prefs.server, token))
+                ask(prefs, Api(prefs.server, token))
             } catch (e: Exception) {
                 android.util.Log.i("Otterdo", "issues: not checked (${(e as? ApiException)?.let { "${it.status} ${it.code}" } ?: e.javaClass.simpleName})")
                 problem(e)
@@ -99,8 +148,9 @@ object IssueCheck {
     }
 
     /** Every connection that is on; the first thing that went wrong, or null. One that fails does not keep the others from being asked. */
-    private fun ask(api: Api): Int? {
+    private fun ask(prefs: Prefs, api: Api): Int? {
         val all = api.list("issues/connections", "connections")
+        IssueRepos.keep(prefs, all)
         val on = (0 until all.length()).mapNotNull { all.optJSONObject(it) }.filter { it.optBoolean("enabled") }
         if (on.isEmpty()) return R.string.issues_none_connected
         return on.mapNotNull { c ->
@@ -167,7 +217,7 @@ class IssueWidget : AppWidgetProvider() {
         }
 
         /** Those of the repositories the widget [id] is set to show. */
-        fun shown(context: Context, id: Int): List<Row>? = Prefs(context).hidden(id).let { hidden -> all(context)?.filter { it.issue.repo !in hidden } }
+        fun shown(context: Context, id: Int): List<Row>? = Prefs(context).hidden(id).mapTo(HashSet()) { IssueRepos.id(it) }.let { hidden -> all(context)?.filter { IssueRepos.id(it.issue.repo) !in hidden } }
 
         /** The widget; for the [preview] in Settings without its list, which that fills itself. */
         fun frame(base: Context, id: Int, width: Int = TodayWidget.width(base, id), preview: Boolean = false): RemoteViews {

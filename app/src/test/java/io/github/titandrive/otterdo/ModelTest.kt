@@ -359,6 +359,15 @@ class ModelTest {
     }
 
     @Test
+    fun connectedRepositoriesCanBePickedWithoutIssues() {
+        fun connection(provider: String, enabled: Boolean, vararg names: String) = JSONObject().put("provider", provider).put("enabled", enabled).put("filter", JSONObject().put("scope", "all").put("repositories", JSONArray(names.toList())))
+        val found = IssueRepos.parse(JSONArray(listOf(connection("github", true, "Me/Zoo", "me/app", "me/zoo"), connection("trello", true, "5f1c"), connection("gitlab", false, "me/off"), JSONObject().put("provider", "github").put("enabled", true))))
+        assertEquals(listOf("me/zoo", "me/app"), found.map { it.id })
+        // One with issues is the same however it was typed.
+        assertEquals(listOf("app", "other", "zoo"), IssueRepos.named(listOf("me/zoo", "you/other").map { IssueRepos.Repo(IssueRepos.id(it), it, "github") } + found).map { it.second })
+    }
+
+    @Test
     fun onlyNewIssuesAreToldOf() {
         fun rows(vararg refs: String) = refs.map { IssueWidget.Row(it, it, Issue(it, null, "github"), "p") }
         fun told(seen: List<String>?, vararg refs: String) = IssueNews.plan(seen, rows(*refs)).let { (news, after) -> news.map { it.id } to after }
