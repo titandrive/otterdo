@@ -353,6 +353,19 @@ fun CompactButton(label: String, onClick: () -> Unit) {
     TextButton(onClick = { tick(); onClick() }, contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.height(32.dp)) { Text(label) }
 }
 
+/** The foot of the home page: which version this is, and the way to its page on GitHub. */
+@Composable
+fun VersionFoot(version: String, onOpen: () -> Unit) {
+    val tick = rememberHaptic()
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+        TextButton(onClick = { tick(); onOpen() }) {
+            Icon(painterResource(R.drawable.ic_github), "GitHub", Modifier.size(18.dp), tint = noteColor())
+            Spacer(Modifier.width(8.dp))
+            Text("Version $version", style = MaterialTheme.typography.bodySmall, color = noteColor())
+        }
+    }
+}
+
 /** A one-line text field; a [secret] one shows dots. */
 @Composable
 fun Field(value: String, onChange: (String) -> Unit, label: String, type: KeyboardType, secret: Boolean = false, onDone: (() -> Unit)? = null) {

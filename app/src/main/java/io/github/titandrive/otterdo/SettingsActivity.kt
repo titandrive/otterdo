@@ -563,6 +563,13 @@ class SettingsActivity : ComponentActivity() {
                             if (!connected) ServerCard()
                             WidgetRows(version)
                             AppRows(version, connected)
+                            VersionFoot(BuildInfo.VERSION) {
+                                try {
+                                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(BuildInfo.PAGE)))
+                                } catch (e: android.content.ActivityNotFoundException) {
+                                    android.widget.Toast.makeText(this@SettingsActivity, R.string.no_browser, android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         }
                         Page.WIDGET -> {
                             Preview(opacity, version, fontSize) { previewBounds = it }
