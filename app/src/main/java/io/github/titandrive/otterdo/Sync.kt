@@ -24,7 +24,16 @@ object Sync {
 
     /** Nothing waits to be sent and the last refresh is seconds old: a queued job has nothing left to do. */
     fun fresh(context: Context): Boolean =
-        Store.pending(context).isEmpty() && Habits.taps(context).isEmpty() && !Habits.wanted(context) && Store.adds(context).isEmpty() && Store.edits(context).isEmpty() && System.currentTimeMillis() - Prefs(context).lastSync in 0 until 30_000
+        Store.pending(context).isEmpty() && Habits.taps(context).isEmpty() && !Habits.wanted(context) && Store.adds(context).none { it.refused == null } && Store.edits(context).isEmpty() && System.currentTimeMillis() - Prefs(context).lastSync in 0 until 30_000
+
+    /** How the word on a task the server would not take begins. */
+    const val REFUSED = "The server refused a task"
+
+    /** What became of a task sent from the phone: its [id] on the server, and what could not be saved with it. */
+    class Sent(val id: String?, val warning: String?)
+
+    /** Is told, on the refresh's thread, of each waiting task by its key as soon as the server has it: quick add's pane, while it is open. */
+    @Volatile var onSent: ((String, Sent) -> Unit)? = null
 
     /** When the newest refresh began, unix ms: one that began after a change was announced already has it. */
     @Volatile var lastStarted = 0L
@@ -180,7 +189,7 @@ object Sync {
      * Sends the tasks that were typed while the server was out of reach, oldest first. Each goes
      * under the key it was first tried with, so one the server did get that time is not added twice.
      * A task the server refuses as it was read is sent as its line alone, so it is not lost to a
-     * project or label that has gone since; refused even so, it is dropped and named in the answer.
+     * project or label that has gone since; refused even so, it stays, marked, and is named in the answer.
      * A network failure, a refused token or a server error leaves the rest waiting and ends the refresh.
      */
     private fun sendAdds(context: Context, api: Api): String? {
@@ -188,12 +197,14 @@ object Sync {
         var refused: String? = null
         while (true) {
             // Read again each time: sending a task gives its waiting sub-tasks their parent.
-            val next = Store.adds(context).firstOrNull() ?: break
+            val next = Store.adds(context).firstOrNull { it.refused == null } ?: break
             // A parent that was refused is not coming: its sub-tasks are kept as tasks.
             val add = if (next.parent?.startsWith(Add.ID) == true) next.under(null) else next
-            val adopt = { id: String -> Store.adopt(context, add.key, id); YapLog.sent(context, add.key, id) }
+            var made: String? = null
+            var warning: String? = null
+            val adopt = { id: String -> made = id; Store.adopt(context, add.key, id); YapLog.sent(context, add.key, id) }
             try {
-                add.send(api, adopt)
+                warning = add.send(api, adopt)
             } catch (e: ApiException) {
                 if (stops(e)) throw e
                 try {
@@ -208,10 +219,16 @@ object Sync {
                     } catch (last: ApiException) {
                         if (stops(last)) throw last
                     }
-                    refused = "The server refused a task saved offline (${again.message ?: "HTTP ${again.status}"}): ${add.line.take(60)}"
+                    val why = again.message ?: "HTTP ${again.status}"
+                    refused = "$REFUSED ($why): ${add.line.take(60)}"
+                    Store.refuse(context, add.key, why)
+                    continue
                 }
             }
+            // On the lists under its own id until the fetch that follows brings it, so it does not blink out in between.
+            made?.let { Store.replaceTask(context, add.task().copy(id = it)) }
             Store.removeAdd(context, add.key)
+            if (made != null) onSent?.invoke(add.key, Sent(made, warning))
         }
         return refused
     }

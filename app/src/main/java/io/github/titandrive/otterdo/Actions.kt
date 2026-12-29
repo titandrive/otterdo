@@ -101,7 +101,9 @@ class RowActionActivity : Activity() {
         val id = RowAction.id(intent)
         // A task still waiting to be sent has nothing on the server to open or tick.
         if (id != null && id.startsWith(Add.ID)) {
-            Toast.makeText(this, R.string.row_waiting_tap, Toast.LENGTH_SHORT).show()
+            val key = id.removePrefix(Add.ID)
+            if (Store.adds(this).any { it.key == key && it.refused != null }) startActivity(Haptics.inside(Intent(this, AddActivity::class.java).putExtra(AddActivity.FIX, key)))
+            else Toast.makeText(this, R.string.row_waiting_tap, Toast.LENGTH_SHORT).show()
             finish()
             return
         }

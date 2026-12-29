@@ -500,7 +500,7 @@ object Status {
             val d = Date(at)
             "Last refreshed " + DateFormat.getMediumDateFormat(context).format(d) + " " + DateFormat.getTimeFormat(context).format(d) + "."
         }
-        val waiting = Store.adds(context).size.let { if (it == 0) "" else context.resources.getQuantityString(R.plurals.status_waiting, it, it) + " " }
+        val waiting = Store.adds(context).count { it.refused == null }.let { if (it == 0) "" else context.resources.getQuantityString(R.plurals.status_waiting, it, it) + " " }
         return waiting + (prefs.lastError?.let { "$fetched $it" } ?: fetched)
     }
 }

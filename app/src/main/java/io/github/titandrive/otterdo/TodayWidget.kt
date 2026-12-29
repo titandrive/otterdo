@@ -404,7 +404,7 @@ object RowViews {
 
         pen.write(v, R.id.title, r.title, if (r.done) R.color.muted else R.color.text, 13.75f, room - beside, lines = 2, struck = r.done)
         // A task that is not on the server yet says so where its labels would be.
-        pen.write(v, R.id.labels, if (r.waiting) context.getString(R.string.row_waiting) else r.labels.joinToString(" ") { "@" + it.name }, R.color.muted, 12.45f, under)
+        pen.write(v, R.id.labels, if (r.refused) context.getString(R.string.row_refused) else if (r.waiting) context.getString(R.string.row_waiting) else r.labels.joinToString(" ") { "@" + it.name }, if (r.refused) R.color.red else R.color.muted, 12.45f, under)
 
         v.setOnClickFillInIntent(R.id.check, RowAction.fillComplete(r.id))
         v.setOnClickFillInIntent(R.id.open, RowAction.fillOpen(r.id))
@@ -440,8 +440,10 @@ object Lists {
         val (held, gone) = Store.pending(context).partition { it.held() }
         val hidden = gone.mapTo(HashSet()) { it.id }
         val crossed = held.mapTo(HashSet()) { it.id }
-        return snapshot.with(Store.adds(context).map { it.task() })
-            .rows(spec, LocalDate.now(), LocalTime.now(), ZoneId.systemDefault(), Prefs(context).userId, hidden, Prefs(context).daysAhead).take(MOST).map { if (it.id in crossed) it.copy(done = true) else it }
+        val adds = Store.adds(context)
+        val refused = adds.filter { it.refused != null }.mapTo(HashSet()) { Add.ID + it.key }
+        return snapshot.with(adds.map { if (it.refused != null) it.stuck(LocalDate.now().toString()) else it.task() })
+            .rows(spec, LocalDate.now(), LocalTime.now(), ZoneId.systemDefault(), Prefs(context).userId, hidden, Prefs(context).daysAhead, refused).take(MOST).map { if (it.id in crossed) it.copy(done = true) else if (it.id in refused) it.copy(refused = true) else it }
     }
 
     fun name(context: Context, kind: String): String = context.getString(

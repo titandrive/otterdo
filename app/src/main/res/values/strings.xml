@@ -145,6 +145,12 @@
     <string name="added_open">Open</string>
     <string name="task_kept">Saved on the phone. It will be added when the server can be reached.</string>
     <string name="row_waiting">not sent yet</string>
+    <string name="row_refused">couldn\'t be added</string>
+    <string name="fix_why">The server didn\'t accept this task: %1$s</string>
+    <string name="fix_delete">Delete task</string>
+    <string name="fix_delete_title">Delete this task?</string>
+    <string name="fix_delete_body">It was never added to OpenTodo.</string>
+    <string name="fix_delete_confirm">Delete</string>
     <string name="row_waiting_tap">This task is waiting to be sent to the server.</string>
     <plurals name="tasks_count">
         <item quantity="one">%d task</item>

@@ -28,14 +28,21 @@ class Add(
     /** The task this is a sub-task of ([ID] and a key while that one waits here too); and the project it goes to when its line names none: its parent's, or quick add's default. */
     val parent: String? = null,
     val parentProject: String? = null,
+    /** Why the server would not take it, in words; null while it is still to be sent. It then stays here until it is changed or deleted. */
+    val refused: String? = null,
 ) {
+    fun refused(why: String): Add = Add(key, line, notes, today, now, title, fields, at, parent, parentProject, why)
+
+    /** As [task], but in every list, under today and by itself: a task the server refused has to be seen wherever it was to go. */
+    fun stuck(day: String): Task = task().copy(parentId = null, due = Due(day, null, null), start = null, inbox = true)
+
     fun toJson(): JSONObject = JSONObject()
         .put("key", key).put("line", line).put("notes", notes).put("today", today).put("now", now)
         .put("title", title ?: JSONObject.NULL).put("fields", fields ?: JSONObject.NULL).put("at", at)
-        .put("parent", parent ?: JSONObject.NULL).put("parent_project", parentProject ?: JSONObject.NULL)
+        .put("parent", parent ?: JSONObject.NULL).put("parent_project", parentProject ?: JSONObject.NULL).put("refused", refused ?: JSONObject.NULL)
 
     /** The same task under [id], or under none: for one whose parent was itself waiting. */
-    fun under(id: String?): Add = Add(key, line, notes, today, now, title, fields, at, id, parentProject)
+    fun under(id: String?): Add = Add(key, line, notes, today, now, title, fields, at, id, parentProject, refused)
 
     /** The line alone as the title: what is sent when the server refuses the task as it was read. */
     fun plain(): Add = Add("$key-plain", line, notes, today, now, line.trim(), JSONObject(), at, parent, parentProject.takeIf { parent != null })
@@ -151,7 +158,7 @@ class Add(
             val line = o.str("line") ?: return null
             return Add(
                 key, line, o.optString("notes"), o.str("today") ?: return null, o.str("now") ?: "09:00",
-                o.str("title"), o.optJSONObject("fields"), o.optLong("at", 0), o.str("parent"), o.str("parent_project"),
+                o.str("title"), o.optJSONObject("fields"), o.optLong("at", 0), o.str("parent"), o.str("parent_project"), o.str("refused"),
             )
         }
     }

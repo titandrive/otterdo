@@ -343,6 +343,8 @@ data class Row(
     val reminders: Int,
     /** Typed into quick add and not on the server yet ([Add]): shown, marked, and not to be ticked or opened. */
     val waiting: Boolean = false,
+    /** The server would not take it: marked, and a tap opens it to be put right. */
+    val refused: Boolean = false,
     /** The heading it stands under: a day, or [OVERDUE]. In Upcoming, and in Today when something is overdue. */
     val group: String? = null,
     /** Ticked a moment ago: crossed out, and its ring takes that back. */
@@ -430,13 +432,13 @@ class Snapshot(
     fun today(today: LocalDate, now: LocalTime, zone: ZoneId, me: String?, hidden: Set<String> = emptySet()): List<Row> =
         rows(ViewSpec(), today, now, zone, me, hidden)
 
-    /** The list [spec] names, narrowed to its projects and labels. Upcoming ends [ahead] days after today; 0 is no end. */
-    fun rows(spec: ViewSpec, today: LocalDate, now: LocalTime, zone: ZoneId, me: String?, hidden: Set<String> = emptySet(), ahead: Int = 0): List<Row> {
+    /** The list [spec] names, narrowed to its projects and labels. Upcoming ends [ahead] days after today; 0 is no end. The tasks [always] are not narrowed away. */
+    fun rows(spec: ViewSpec, today: LocalDate, now: LocalTime, zone: ZoneId, me: String?, hidden: Set<String> = emptySet(), ahead: Int = 0, always: Set<String> = emptySet()): List<Row> {
         val open = tasks.asSequence()
             .filter { it.id !in hidden }
             .filter { me == null || it.assigneeId == null || it.assigneeId == me }
-            .filter { it.projectId == null || projects[it.projectId]?.archived != true }
-        val mine = open.filter { spec.keeps(it) }
+            .filter { it.projectId == null || projects[it.projectId]?.archived != true || it.id in always }
+        val mine = open.filter { it.id in always || spec.keeps(it) }
         // Steps without a day of their own go where their parent goes.
         val steps = if (spec.kind == ViewSpec.INBOX) emptyList() else open
             .filter { it.parentId != null && it.due == null && it.deadline == null && it.start == null && spec.shows(it) }

@@ -162,6 +162,11 @@ object Store {
         writeAdds(context, adds(context).map { if (it.parent == Add.ID + key) it.under(id) else it })
     }
 
+    /** The server will not take the waiting task [key]: it is kept, with the reason, to be put right or deleted. */
+    fun refuse(context: Context, key: String, why: String) = synchronized(lock) {
+        writeAdds(context, adds(context).map { if (it.key == key) it.refused(why) else it })
+    }
+
     fun removeAdd(context: Context, key: String) = synchronized(lock) {
         writeAdds(context, adds(context).filter { it.key != key })
     }

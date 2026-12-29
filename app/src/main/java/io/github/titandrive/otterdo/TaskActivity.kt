@@ -481,7 +481,7 @@ class TaskActivity : PickerActivity() {
         val hidden = gone.mapTo(HashSet()) { it.id }
         val crossed = held.mapTo(HashSet()) { it.id }
         val subs = snapshot?.children(id, hidden).orEmpty()
-        val waiting = Store.adds(this).filter { it.parent == id }
+        val waiting = Store.adds(this).filter { it.parent == id && it.refused == null }
         if (subs.isNotEmpty() || waiting.isNotEmpty()) content.addView(View(this), LinearLayout.LayoutParams(MATCH_PARENT, px(12f)))
         fun sub(title: String, priority: Int, done: Boolean = false, open: (() -> Unit)? = null, tick: (() -> Unit)?) {
             val s = LinearLayout(this).apply {

@@ -1164,6 +1164,13 @@ class ModelTest {
         assertEquals(list.map { it.line }, change(list, """[{"task":9,"title":"x"},{"task":1,"title":""}]""").map { it.line })
         assertEquals(listOf("Call mom 25 Dec 10:00"), change(list, """[{"task":1,"remove":true}]""").map { it.line })
         // Waiting under a task that waits too, then under the one the server made of it.
+        // One the server refused is in every list, whatever day and place it was for, until it is put right.
+        val stuck = Add.parse(Add("r", "eggs", "", "2026-12-22", "12:00", "eggs", JSONObject("""{"due":{"date":"2027-03-01"},"project_id":"p"}"""), 3, "gone").refused("no such parent").toJson())!!
+        assertEquals("no such parent", stuck.under("x").refused)
+        val none = Snapshot(0, listOf(stuck.stuck("2026-12-22")), emptyMap(), emptyMap(), emptyMap())
+        for (kind in listOf(ViewSpec.TODAY, ViewSpec.UPCOMING, ViewSpec.INBOX)) {
+            assertEquals(kind, listOf("eggs"), none.rows(ViewSpec(kind, setOf("other"), setOf("label")), LocalDate.of(2026, 12, 22), LocalTime.NOON, ZoneId.of("UTC"), null, emptySet(), 7, setOf(Add.ID + "r")).map { it.title })
+        }
         val milk = Add.parse(Add("s", "Milk", "", "2026-12-22", "12:00", "Milk", JSONObject(), 2, Add.ID + "k", "p").toJson())!!
         assertEquals("add:k", milk.task().parentId)
         assertEquals("t1", milk.under("t1").task().parentId)

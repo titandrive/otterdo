@@ -1103,7 +1103,7 @@ class YapperActivity : SheetActivity() {
     }
 
     /** The open tasks as they are now. */
-    private fun targets() = Into.targets(Store.snapshot(this), Store.adds(this).map { it.task() }, Store.pending(this).mapTo(HashSet()) { it.id })
+    private fun targets() = Into.targets(Store.snapshot(this), Store.adds(this).filter { it.refused == null }.map { it.task() }, Store.pending(this).mapTo(HashSet()) { it.id })
 
     /** Whether there is a task that [name] can stand for. */
     private fun there(name: String) = Into.find(name, targets).all.isNotEmpty()
