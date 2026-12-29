@@ -203,6 +203,9 @@ object Habits {
         }
     }
 
+    /** Those the habits widget [widget] is set to show. */
+    fun shown(context: Context, widget: Int): List<Habit>? = Prefs(context).hiddenHabits(widget).let { hidden -> list(context)?.filter { it.id !in hidden } }
+
     /** Whether a habits widget is there that has nothing to show yet. */
     fun wanted(context: Context): Boolean = HabitWidget.placed(context) && !file(context).exists()
 

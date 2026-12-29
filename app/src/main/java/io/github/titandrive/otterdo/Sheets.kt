@@ -206,6 +206,7 @@ class MenuActivity : SheetActivity() {
     private var spec = ViewSpec()
     private var projectsOpen = false
     private var labelsOpen = false
+    private var habitsOpen = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -232,6 +233,8 @@ class MenuActivity : SheetActivity() {
 
     /** The menu of a habits widget: how it shows them, then what every menu ends with. */
     private fun habits() {
+        val at = scroll.scrollY
+        items.removeAllViews()
         items.addView(words(getString(R.string.menu_layout), R.color.muted, 12f).apply { setPadding(dp(16f), dp(8f), dp(16f), dp(6f)) })
         for ((rings, icon, name) in listOf(Triple(false, R.drawable.ic_lines, R.string.menu_week), Triple(true, R.drawable.ic_ring, R.string.menu_rings))) {
             row(icon, R.color.subtext1, getString(name), inset = 2f, ticked = prefs.habitRings(widget) == rings) {
@@ -240,9 +243,29 @@ class MenuActivity : SheetActivity() {
                 finish()
             }
         }
+        val all = Habits.list(this).orEmpty()
+        if (all.isNotEmpty()) {
+            val hidden = prefs.hiddenHabits(widget)
+            fun hide(ids: Set<String>) {
+                prefs.setHiddenHabits(widget, ids)
+                HabitWidget.redrawAll(this)
+                habits()
+            }
+            val shown = all.count { it.id !in hidden }
+            rule()
+            row(R.drawable.ic_habit, R.color.subtext1, getString(R.string.menu_habits), arrow = habitsOpen, note = if (shown == all.size) getString(R.string.menu_all) else getString(R.string.menu_some, shown, all.size)) {
+                habitsOpen = !habitsOpen
+                habits()
+            }
+            if (habitsOpen) {
+                row(0, 0, getString(R.string.menu_all), indent = true, ticked = shown == all.size) { hide(emptySet()) }
+                for (h in all) row(R.drawable.ic_ring, Palette.nearest(h.color), h.title.ifBlank { getString(R.string.habit) }, inset = 3f, indent = true, ticked = h.id !in hidden) { hide(toggle(hidden, h.id)) }
+            }
+        }
         rule()
         row(0, 0, getString(R.string.menu_open, getString(R.string.habits))) { OpenTodo.open(this, "/habits"); finish() }
         foot(null)
+        scroll.post { scroll.scrollTo(0, at) }
     }
 
     /** Refresh, the settings and when the data is from. [of] is the widget the settings show. */

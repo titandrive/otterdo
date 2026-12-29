@@ -303,12 +303,17 @@ class Prefs(context: Context) {
 
     fun setView(id: Int, spec: ViewSpec) = p.edit().putString("view.$id", spec.toJson().toString()).apply()
 
-    fun forgetView(id: Int) = p.edit().remove("view.$id").remove("habits.$id").apply()
+    fun forgetView(id: Int) = p.edit().remove("view.$id").remove("habits.$id").remove("hidden.$id").apply()
 
     /** The habits widget [id] shows today alone, as large rings, not the last seven days. */
     fun habitRings(id: Int): Boolean = p.getBoolean("habits.$id", false)
 
     fun setHabitRings(id: Int, on: Boolean) = p.edit().putBoolean("habits.$id", on).apply()
+
+    /** The habits the habits widget [id] leaves out, by id: those and not the picked ones, so a new habit shows. */
+    fun hiddenHabits(id: Int): Set<String> = p.getStringSet("hidden.$id", null)?.toSet().orEmpty()
+
+    fun setHiddenHabits(id: Int, hidden: Set<String>) = p.edit().putStringSet("hidden.$id", hidden).apply()
 
     /** This install's name on the server's event stream: random, made once. */
     val device: String

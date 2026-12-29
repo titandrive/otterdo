@@ -71,7 +71,7 @@ class HabitWidget : AppWidgetProvider() {
             val pen = Pen(context)
             val width = TodayWidget.width(context, id)
             val today = LocalDate.now()
-            val habits = Habits.list(context)
+            val habits = Habits.shown(context, id)
             val rings = prefs.habitRings(id)
             val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_habits_drawn else R.layout.widget_habits)
             back(context, v, prefs.opacity)
@@ -85,6 +85,8 @@ class HabitWidget : AppWidgetProvider() {
             pen.write(v, R.id.count, if (due.isEmpty()) "" else context.getString(R.string.habits_count, done, due.size), R.color.subtext1, 12.45f, (width - pen.px(180f)).coerceIn(pen.px(40f), pen.px(170f)))
 
             val some = !habits.isNullOrEmpty()
+            // There are habits, and this widget was set to show none of them.
+            val left = !some && !Habits.list(context).isNullOrEmpty()
             v.setViewVisibility(R.id.list, if (some && !rings) View.VISIBLE else View.GONE)
             v.setViewVisibility(R.id.rings, if (some && rings) View.VISIBLE else View.GONE)
             v.setViewVisibility(R.id.letters, if (some && !rings && days(width, pen) > 0) View.VISIBLE else View.GONE)
@@ -104,16 +106,18 @@ class HabitWidget : AppWidgetProvider() {
                 when {
                     !prefs.configured -> context.getString(R.string.not_set_up)
                     habits == null -> prefs.lastError ?: context.getString(R.string.habits_loading)
+                    left -> context.getString(R.string.habits_hidden)
                     else -> context.getString(R.string.empty_habits)
                 },
                 R.color.subtext1, 12.5f, width - pen.px(48f), lines = 6, center = true,
             )
             val immutable = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             val page = RowAction.app(context, "/habits")
-            v.setOnClickPendingIntent(R.id.open, page)
-            v.setOnClickPendingIntent(R.id.empty_text, if (prefs.configured) page else PendingIntent.getActivity(context, 1, Intent(context, SettingsActivity::class.java), immutable))
             val menu = Intent(context, MenuActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(MenuActivity.HABITS, true).setData(Uri.parse("widget:$id"))
-            v.setOnClickPendingIntent(R.id.heading, PendingIntent.getActivity(context, 2, menu, immutable))
+            val choose = PendingIntent.getActivity(context, 2, menu, immutable)
+            v.setOnClickPendingIntent(R.id.open, page)
+            v.setOnClickPendingIntent(R.id.empty_text, if (prefs.configured) (if (left) choose else page) else PendingIntent.getActivity(context, 1, Intent(context, SettingsActivity::class.java), immutable))
+            v.setOnClickPendingIntent(R.id.heading, choose)
             return v
         }
 
@@ -223,7 +227,7 @@ class HabitsFactory(private val context: Context, private val widget: Int, priva
     override fun onDataSetChanged() {
         today = LocalDate.now()
         width = TodayWidget.width(context, widget)
-        habits = Habits.list(context).orEmpty()
+        habits = Habits.shown(context, widget).orEmpty()
     }
 
     override fun getCount(): Int = habits.size

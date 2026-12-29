@@ -47,6 +47,9 @@
     <string name="habit_amount">%1$s of %2$s %3$s</string>
     <string name="habit_week">%1$d of %2$d this week</string>
     <string name="habit_month">%1$d of %2$d this month</string>
+    <string name="menu_habits">Habits shown</string>
+    <string name="menu_some">%1$d of %2$d</string>
+    <string name="habits_hidden">All habits are hidden here. Tap to pick some.</string>
     <string name="menu_layout">Layout</string>
     <string name="menu_week">Last 7 days</string>
     <string name="menu_rings">Just today</string>
