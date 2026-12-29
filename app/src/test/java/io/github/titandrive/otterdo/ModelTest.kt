@@ -377,6 +377,17 @@ class ModelTest {
     }
 
     @Test
+    fun habitDotsAreTheLastDaysOrThisWeek() {
+        val wednesday = java.time.LocalDate.of(2026, 7, 29)
+        fun ends(today: java.time.LocalDate, start: java.time.DayOfWeek?) = HabitWidget.dates(today, start).let { Triple(it.first().toString(), it.last().toString(), it.size) }
+        assertEquals(Triple("2026-07-23", "2026-07-29", 7), ends(wednesday, null))
+        assertEquals(Triple("2026-07-27", "2026-08-02", 7), ends(wednesday, java.time.DayOfWeek.MONDAY))
+        assertEquals(Triple("2026-07-26", "2026-08-01", 7), ends(wednesday, java.time.DayOfWeek.SUNDAY))
+        // On its first day the week is that day and six to come.
+        assertEquals(Triple("2026-07-29", "2026-08-04", 7), ends(wednesday, java.time.DayOfWeek.WEDNESDAY))
+    }
+
+    @Test
     fun onlyNewIssuesAreToldOf() {
         fun rows(vararg refs: String) = refs.map { IssueWidget.Row(it, it, Issue(it, null, "github"), "p") }
         fun told(seen: List<String>?, vararg refs: String) = IssueNews.plan(seen, rows(*refs)).let { (news, after) -> news.map { it.id } to after }

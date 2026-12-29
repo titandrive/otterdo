@@ -237,7 +237,7 @@ class MenuActivity : SheetActivity() {
         val at = scroll.scrollY
         items.removeAllViews()
         items.addView(words(getString(R.string.menu_layout), R.color.muted, 12f).apply { setPadding(dp(16f), dp(8f), dp(16f), dp(6f)) })
-        for ((rings, icon, name) in listOf(Triple(false, R.drawable.ic_lines, R.string.menu_week), Triple(true, R.drawable.ic_ring, R.string.menu_rings))) {
+        for ((rings, icon, name) in listOf(Triple(false, R.drawable.ic_lines, R.string.menu_days), Triple(true, R.drawable.ic_ring, R.string.menu_rings))) {
             row(icon, R.color.subtext1, getString(name), inset = 2f, ticked = prefs.habitRings(widget) == rings) {
                 prefs.setHabitRings(widget, rings)
                 HabitWidget.redrawAll(this)

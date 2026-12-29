@@ -73,7 +73,9 @@
     <string name="menu_repos">Repos shown</string>
     <string name="habits_hidden">All habits are hidden here. Tap to pick some.</string>
     <string name="menu_layout">Layout</string>
+    <string name="menu_days">7 days</string>
     <string name="menu_week">Last 7 days</string>
+    <string name="menu_this_week">This week</string>
     <string name="menu_rings">Just today</string>
 
     <string name="settings_title">Otterdo</string>

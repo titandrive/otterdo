@@ -328,12 +328,25 @@ class Prefs(context: Context) {
 
     fun setView(id: Int, spec: ViewSpec) = p.edit().putString("view.$id", spec.toJson().toString()).apply()
 
-    fun forgetView(id: Int) = p.edit().remove("view.$id").remove("habits.$id").remove("hidden.$id").remove("look@$id").apply { Look.KEYS.forEach { remove("$it@$id") } }.apply()
+    fun forgetView(id: Int) = p.edit().remove("view.$id").remove("habits.$id").remove("weekly.$id").remove("weekFrom.$id").remove("hidden.$id").remove("look@$id").apply { Look.KEYS.forEach { remove("$it@$id") } }.apply()
 
-    /** The habits widget [id] shows today alone, as large rings, not the last seven days. */
+    /** The habits widget [id] shows today alone, as large rings, not seven days. */
     fun habitRings(id: Int): Boolean = p.getBoolean("habits.$id", false)
 
     fun setHabitRings(id: Int, on: Boolean) = p.edit().putBoolean("habits.$id", on).apply()
+
+    /** Its seven days are those of this week, not the last seven. */
+    fun habitWeekly(id: Int): Boolean = p.getBoolean("weekly.$id", false)
+
+    fun setHabitWeekly(id: Int, on: Boolean) = p.edit().putBoolean("weekly.$id", on).apply()
+
+    /** The day its week starts on, 1 for Monday: OpenTodo's until one is chosen. */
+    fun habitWeekStart(id: Int): Int = p.getInt("weekFrom.$id", weekStart).coerceIn(1, 7)
+
+    fun setHabitWeekStart(id: Int, day: Int) = p.edit().putInt("weekFrom.$id", day).apply()
+
+    /** The day the dots of the widget [id] start on, or null when they are the last seven days. */
+    fun habitWeek(id: Int): java.time.DayOfWeek? = if (habitWeekly(id)) java.time.DayOfWeek.of(habitWeekStart(id)) else null
 
     /** The repositories connected in OpenTodo ([IssueRepos]), as JSON, and when they were read, unix ms. */
     var issueRepos: String

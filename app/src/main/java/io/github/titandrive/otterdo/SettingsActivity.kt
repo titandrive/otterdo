@@ -786,10 +786,31 @@ class SettingsActivity : ComponentActivity() {
         SectionCard("This widget", if (habits) R.drawable.ic_habit else R.drawable.ic_issue) {
             if (habits) {
                 var rings by remember { mutableStateOf(prefs.habitRings(shown)) }
+                var weekly by remember { mutableStateOf(prefs.habitWeekly(shown)) }
+                var start by remember { mutableIntStateOf(prefs.habitWeekStart(shown)) }
+                var starting by remember { mutableStateOf(false) }
                 SettingLabel("Layout")
-                PillSegmented(listOf(false, true), rings, { getString(if (it) R.string.menu_rings else R.string.menu_week) }) {
+                PillSegmented(listOf(false, true), rings, { getString(if (it) R.string.menu_rings else R.string.menu_days) }) {
                     rings = it
                     prefs.setHabitRings(shown, it)
+                    HabitWidget.redrawAll(this@SettingsActivity)
+                    changed()
+                }
+                if (!rings) {
+                    SettingLabel("Days shown")
+                    PillSegmented(listOf(false, true), weekly, { getString(if (it) R.string.menu_this_week else R.string.menu_week) }) {
+                        weekly = it
+                        prefs.setHabitWeekly(shown, it)
+                        HabitWidget.redrawAll(this@SettingsActivity)
+                        changed()
+                    }
+                }
+                val name = { day: Int -> java.time.DayOfWeek.of(day).getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH) }
+                if (!rings && weekly) NavRow(title = "Week starts on", subtitle = null, value = name(start)) { starting = true }
+                if (starting) PickerSheet(title = "Week starts on", options = (1..7).toList(), selected = start, name = name, onDismiss = { starting = false }) {
+                    starting = false
+                    start = it
+                    prefs.setHabitWeekStart(shown, it)
                     HabitWidget.redrawAll(this@SettingsActivity)
                     changed()
                 }
@@ -939,7 +960,7 @@ private class WidgetPreview(context: Context, private val shown: Int, private va
                 Widgets.Kind.HABITS -> {
                     val rings = Prefs(context).habitRings(shown)
                     widget = HabitWidget.frame(context, shown, wide, preview = true).apply(context, this)
-                    fill(widget.findViewById(if (rings) R.id.rings else R.id.list), Habits.shown(context, shown).orEmpty().take(4).map { HabitWidget.habit(Look.of(context, shown), it, today, wide, rings) })
+                    fill(widget.findViewById(if (rings) R.id.rings else R.id.list), Habits.shown(context, shown).orEmpty().take(4).map { HabitWidget.habit(Look.of(context, shown), it, today, wide, rings, Prefs(context).habitWeek(shown)) })
                 }
                 Widgets.Kind.ISSUES -> {
                     widget = IssueWidget.frame(context, shown, wide, preview = true).apply(context, this)

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Spaced as a task's row (widget_row). One habit: its ring (tap: log today), its name over its streak (tap: open), and its last seven days. -->
+<!-- Spaced as a task's row (widget_row). One habit: its ring (tap: log today), its name over its streak (tap: open), and its last seven days or this week's. -->
 <LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"

@@ -122,7 +122,7 @@ class HabitWidget : AppWidgetProvider() {
         }
 
         /** One habit, in the look [context] has ([Look]): a row with its last days, or with [rings] a large ring over its name. */
-        fun habit(context: Context, h: Habit, today: LocalDate, width: Int, rings: Boolean): RemoteViews {
+        fun habit(context: Context, h: Habit, today: LocalDate, width: Int, rings: Boolean, week: java.time.DayOfWeek? = null): RemoteViews {
             val pen = Pen(context)
             val day = today.toString()
             val layout = if (rings) (if (pen.draws) R.layout.widget_ring_drawn else R.layout.widget_ring) else if (pen.draws) R.layout.widget_habit_drawn else R.layout.widget_habit
@@ -154,7 +154,8 @@ class HabitWidget : AppWidgetProvider() {
 
             if (!rings) {
                 v.setViewVisibility(R.id.days, if (shown > 0) View.VISIBLE else View.GONE)
-                for ((i, dot) in DOTS.withIndex()) dot(context, v, dot, h.state(today.minusDays((DAYS - 1 - i).toLong()).toString(), day), color)
+                // A day ahead is not there yet, whatever it will be.
+                for ((dot, d) in DOTS.zip(dates(today, week))) dot(context, v, dot, if (d > today) null else h.state(d.toString(), day), color)
             }
             return v
         }
@@ -196,6 +197,12 @@ class HabitWidget : AppWidgetProvider() {
         }
 
         /** A day of the week behind: full when kept, faint for a part of it, an outline for today still to do, a speck for a day off. */
+        /** The days the dots stand for: the seven up to [today], or the week it is in from its [start] on. */
+        fun dates(today: LocalDate, start: java.time.DayOfWeek?): List<LocalDate> {
+            val first = if (start == null) today.minusDays(DAYS - 1L) else today.with(java.time.temporal.TemporalAdjusters.previousOrSame(start))
+            return List(DAYS) { first.plusDays(it.toLong()) }
+        }
+
         private fun dot(context: Context, v: RemoteViews, id: Int, state: String?, color: Int) {
             val (picture, tint) = when (state) {
                 DayState.DONE, DayState.TINY, DayState.PARTIAL -> R.drawable.ic_dot to color
@@ -241,5 +248,5 @@ class HabitsFactory(private val context: Context, private val widget: Int, priva
     // With the phone's font and with words drawn as pictures.
     override fun getViewTypeCount(): Int = 3
     override fun getLoadingView(): RemoteViews = RemoteViews(context.packageName, R.layout.widget_loading)
-    override fun getViewAt(position: Int): RemoteViews = habits.getOrNull(position)?.let { HabitWidget.habit(Look.of(context, widget), it, today, width, rings) } ?: loadingView
+    override fun getViewAt(position: Int): RemoteViews = habits.getOrNull(position)?.let { HabitWidget.habit(Look.of(context, widget), it, today, width, rings, Prefs(context).habitWeek(widget)) } ?: loadingView
 }
