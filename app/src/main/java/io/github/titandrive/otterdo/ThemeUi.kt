@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -26,11 +27,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -41,7 +41,10 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
@@ -99,6 +102,68 @@ fun ThemeSwatch(s: Swatch?, modifier: Modifier = Modifier.size(width = 46.dp, he
         Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(Color(s.text).copy(alpha = 0.7f)))
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             s.dots.forEach { Box(Modifier.size(8.dp).clip(CircleShape).background(Color(it))) }
+        }
+    }
+}
+
+/** A bottom sheet to tick any of [options] ([id] to name). [onChange] gets the ones not ticked after each tap; the sheet stays. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChecksSheet(title: String, options: List<Pair<String, String>>, hidden: Set<String>, icon: (String) -> Int?, onDismiss: () -> Unit, onChange: (Set<String>) -> Unit) {
+    val tick = rememberHaptic()
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        // As in PickerSheet: what is left of a scroll at its ends stays here, or the sheet bounces.
+        val keepScroll = remember {
+            object : NestedScrollConnection {
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = available
+                override suspend fun onPostFling(consumed: Velocity, available: Velocity) = available
+            }
+        }
+        val accent = MaterialTheme.colorScheme.primary
+        val every = options.none { it.first in hidden }
+        Column(Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.75f).dp).padding(horizontal = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(
+                    stringResource(if (every) R.string.menu_none else R.string.menu_every),
+                    style = MaterialTheme.typography.labelLarge, color = accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { tick(); onChange(if (every) options.mapTo(HashSet()) { it.first } else emptySet()) }
+                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                )
+            }
+            Column(
+                Modifier
+                    .weight(1f, fill = false)
+                    .nestedScroll(keepScroll)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 24.dp),
+            ) {
+                for ((id, name) in options) {
+                    val on = id !in hidden
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .toggleable(on, role = Role.Checkbox) { tick(); onChange(if (on) hidden + id else hidden - id) }
+                            .padding(horizontal = 12.dp),
+                    ) {
+                        icon(id)?.let {
+                            Icon(painterResource(it), null, tint = noteColor(), modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(14.dp))
+                        }
+                        Text(name, style = MaterialTheme.typography.bodyLarge, color = if (on) MaterialTheme.colorScheme.onSurface else noteColor(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        if (on) Icon(painterResource(R.drawable.ic_check), null, tint = accent, modifier = Modifier.padding(start = 12.dp).size(22.dp))
+                    }
+                }
+            }
         }
     }
 }

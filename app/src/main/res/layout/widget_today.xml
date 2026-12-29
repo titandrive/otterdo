@@ -23,100 +23,131 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <LinearLayout
+        <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:layout_height="48dp">
 
             <LinearLayout
-                android:id="@+id/heading"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
                 android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="14.2dp">
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/heading"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="14.2dp">
+
+                    <TextView
+                        android:id="@+id/title"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif"
+                        android:includeFontPadding="false"
+                        android:ellipsize="end"
+                        android:maxWidth="190dp"
+                        android:singleLine="true"
+                        android:text="@string/today"
+                        android:textColor="@color/mauve"
+                        android:textSize="17sp" />
+
+                    <ImageView
+                        android:id="@+id/chevron"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_chevron_down"
+                        android:tint="@color/mauve" />
+                </LinearLayout>
+
+                <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1" />
 
                 <TextView
-                    android:id="@+id/title"
+                    android:id="@+id/count_side"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:ellipsize="end"
                     android:fontFamily="sans-serif"
                     android:includeFontPadding="false"
-                    android:ellipsize="end"
-                    android:maxWidth="190dp"
                     android:singleLine="true"
-                    android:text="@string/today"
-                    android:textColor="@color/mauve"
-                    android:textSize="17sp" />
+                    android:textColor="@color/subtext1"
+                    android:textSize="12.45sp"
+                    android:visibility="gone" />
 
                 <ImageView
-                    android:id="@+id/chevron"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_chevron_down"
+                    android:id="@+id/open"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/open_opentodo"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_external"
+                    android:tint="@color/mauve" />
+
+                <FrameLayout
+                    android:id="@+id/refresh"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/refresh">
+
+                    <ImageView
+                        android:id="@+id/refresh_icon"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_refresh"
+                        android:tint="@color/mauve" />
+
+                    <ProgressBar
+                        android:id="@+id/refresh_busy"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_gravity="center"
+                        android:indeterminate="true"
+                        android:indeterminateTint="@color/mauve"
+                        android:visibility="gone" />
+                </FrameLayout>
+
+                <ImageView
+                    android:id="@+id/yapper"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/yapper"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_yapper"
+                    android:tint="@color/mauve" />
+
+                <ImageView
+                    android:id="@+id/add"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="2dp"
+                    android:contentDescription="@string/add_task"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_add_circle"
                     android:tint="@color/mauve" />
             </LinearLayout>
 
-            <FrameLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1" />
-
-            <ImageView
-                android:id="@+id/open"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:contentDescription="@string/open_opentodo"
-                android:padding="12dp"
-                android:src="@drawable/ic_external"
-                android:tint="@color/mauve" />
-
-            <FrameLayout
-                android:id="@+id/refresh"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:contentDescription="@string/refresh">
-
-                <ImageView
-                    android:id="@+id/refresh_icon"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:layout_gravity="center"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_refresh"
-                    android:tint="@color/mauve" />
-
-                <ProgressBar
-                    android:id="@+id/refresh_busy"
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:layout_gravity="center"
-                    android:indeterminate="true"
-                    android:indeterminateTint="@color/mauve"
-                    android:visibility="gone" />
-            </FrameLayout>
-
-            <ImageView
-                android:id="@+id/yapper"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:contentDescription="@string/yapper"
-                android:padding="12dp"
-                android:src="@drawable/ic_yapper"
-                android:tint="@color/mauve" />
-
-            <ImageView
-                android:id="@+id/add"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:layout_marginEnd="2dp"
-                android:contentDescription="@string/add_task"
-                android:padding="12dp"
-                android:src="@drawable/ic_add_circle"
-                android:tint="@color/mauve" />
-        </LinearLayout>
+            <!-- In the middle of the widget where the title and the buttons leave room, else beside the buttons. -->
+            <TextView
+                android:id="@+id/count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:textColor="@color/subtext1"
+                android:textSize="12.45sp"
+                android:visibility="gone" />
+        </FrameLayout>
 
         <!-- Drawn up into the empty foot of the header, whose boxes are taller than what is in them. -->
         <ListView

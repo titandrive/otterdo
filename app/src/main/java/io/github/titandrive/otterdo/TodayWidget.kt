@@ -138,7 +138,10 @@ class TodayWidget : AppWidgetProvider() {
                 val rows = Intent(context, RowsService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                 rows.data = Uri.parse(rows.toUri(Intent.URI_INTENT_SCHEME))
                 v.setRemoteAdapter(R.id.list, rows)
-                pen.write(v, R.id.title, Lists.title(context, spec), R.color.mauve, 17f, pen.px(190f))
+                val title = Lists.title(context, spec)
+                pen.write(v, R.id.title, title, R.color.mauve, 17f, pen.px(190f))
+                val open = Lists.rows(context, spec).count { !it.done }
+                pen.count(v, width, title, pen.px(190f), pen.px(if (prefs.live) 146f else 194f), if (open == 0) "" else context.resources.getQuantityString(R.plurals.tasks_count, open, open))
                 v.setEmptyView(R.id.list, R.id.empty)
                 v.setPendingIntentTemplate(R.id.list, RowAction.template(context))
 

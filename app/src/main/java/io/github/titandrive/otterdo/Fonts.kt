@@ -168,6 +168,29 @@ class Pen(private val context: Context) {
 
     fun px(dp: Float): Int = (dp * metrics.density).toInt()
 
+    /** How wide [text] comes out, roughly when the launcher writes it in a font of its own. */
+    fun wide(text: String, sp: Float): Int = ceil(TextPaint().apply {
+        typeface = face ?: Typeface.SANS_SERIF
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp * size, metrics)
+    }.measureText(text)).toInt() + 1
+
+    /**
+     * A header's count: in the middle of the widget, or beside the buttons when the title or the buttons
+     * reach there, or left out when there is no room at all. [title] is as it was written at 17 sp and
+     * no wider than [most]; [buttons] is how wide those are.
+     */
+    fun count(v: RemoteViews, width: Int, title: String, most: Int, buttons: Int, said: String) {
+        val left = px(38.2f) + minOf(wide(title, 17f), most)
+        val room = wide(said, 12.45f)
+        val place = place(width, left, buttons, room, px(8f))
+        for ((id, at) in listOf(R.id.count to Place.MIDDLE, R.id.count_side to Place.SIDE)) {
+            v.setViewVisibility(id, if (place == at && said.isNotEmpty()) View.VISIBLE else View.GONE)
+            if (place == at) write(v, id, said, R.color.subtext1, 12.45f, room + px(4f), center = at == Place.MIDDLE)
+        }
+    }
+
+    enum class Place { MIDDLE, SIDE, NONE }
+
     /** [text] in the view [id], in the colour [color]; as a picture no wider than [width]. Returns how wide that is, or 0 when it is text. */
     fun write(v: RemoteViews, id: Int, text: String, color: Int, sp: Float, width: Int, lines: Int = 1, bold: Boolean = false, center: Boolean = false, struck: Boolean = false): Int {
         val words: CharSequence = if (struck) SpannableString(text).apply { setSpan(StrikethroughSpan(), 0, length, 0) } else text
@@ -221,4 +244,11 @@ class Pen(private val context: Context) {
         /** Whether [text] has emoji or other signs that come in colours. */
         fun coloured(text: String): Boolean = text.codePoints().anyMatch { it >= 0x1F000 || it in 0x2600..0x27BF || it in 0x2B00..0x2BFF || it in 0x231A..0x23FF || it == 0xFE0F }
     }
+}
+
+/** Where something [room] wide goes in a header [width] wide, whose title ends at [left] and whose buttons take [right], with [gap] around it. */
+fun place(width: Int, left: Int, right: Int, room: Int, gap: Int): Pen.Place = when {
+    (width - room) / 2 >= maxOf(left, right) + gap -> Pen.Place.MIDDLE
+    width - left - right >= room + 2 * gap -> Pen.Place.SIDE
+    else -> Pen.Place.NONE
 }

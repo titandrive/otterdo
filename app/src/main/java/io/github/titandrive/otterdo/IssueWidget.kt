@@ -239,7 +239,7 @@ class IssueWidget : AppWidgetProvider() {
                 count == 0 -> ""
                 else -> context.getString(R.string.issues_count, count)
             }
-            pen.write(v, R.id.count, said, R.color.subtext1, 12.45f, (width - pen.px(228f)).coerceIn(pen.px(30f), pen.px(170f)))
+            pen.count(v, width, context.getString(R.string.issues), pen.px(150f), pen.px(98f), said)
 
             val some = !rows.isNullOrEmpty()
             v.setViewVisibility(R.id.list, if (some) View.VISIBLE else View.GONE)

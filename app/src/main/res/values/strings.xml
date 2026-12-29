@@ -31,6 +31,8 @@
     <string name="afternoon">Afternoon</string>
     <string name="evening">Evening</string>
     <string name="any_time">Any time</string>
+    <string name="menu_every">Select all</string>
+    <string name="menu_none">Deselect all</string>
     <string name="menu_all">All</string>
     <string name="not_set_up">Tap to connect to your OpenTodo server</string>
     <string name="inbox">Inbox</string>
@@ -122,6 +124,10 @@
     <string name="task_kept">Saved on the phone. It will be added when the server can be reached.</string>
     <string name="row_waiting">not sent yet</string>
     <string name="row_waiting_tap">This task is waiting to be sent to the server.</string>
+    <plurals name="tasks_count">
+        <item quantity="one">%d task</item>
+        <item quantity="other">%d tasks</item>
+    </plurals>
     <plurals name="status_waiting">
         <item quantity="one">%d task waiting to be sent.</item>
         <item quantity="other">%d tasks waiting to be sent.</item>

@@ -368,6 +368,15 @@ class ModelTest {
     }
 
     @Test
+    fun aCountGoesWhereTheHeaderHasRoom() {
+        // A short title and three buttons, then four, then a long title, then no room.
+        assertEquals(Pen.Place.MIDDLE, place(410, 90, 146, 60, 8))
+        assertEquals(Pen.Place.SIDE, place(410, 90, 194, 60, 8))
+        assertEquals(Pen.Place.SIDE, place(410, 180, 146, 60, 8))
+        assertEquals(Pen.Place.NONE, place(250, 90, 146, 60, 8))
+    }
+
+    @Test
     fun onlyNewIssuesAreToldOf() {
         fun rows(vararg refs: String) = refs.map { IssueWidget.Row(it, it, Issue(it, null, "github"), "p") }
         fun told(seen: List<String>?, vararg refs: String) = IssueNews.plan(seen, rows(*refs)).let { (news, after) -> news.map { it.id } to after }

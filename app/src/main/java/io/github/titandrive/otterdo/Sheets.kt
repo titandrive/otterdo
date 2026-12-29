@@ -271,7 +271,8 @@ class MenuActivity : SheetActivity() {
     /** A row that opens to tick which of [all] this widget shows. [again] draws the menu anew. */
     private fun pick(title: Int, icon: Int, all: List<Choice>, redraw: (android.content.Context) -> Unit, again: () -> Unit) {
         if (all.isEmpty()) return
-        val hidden = prefs.hidden(widget)
+        // Repositories are kept in lower case ([IssueRepos.id]); a habit's id is as it is.
+        val hidden = prefs.hidden(widget).let { h -> if (intent.getBooleanExtra(ISSUES, false)) h.mapTo(HashSet()) { IssueRepos.id(it) } else h }
         fun hide(ids: Set<String>) {
             prefs.setHidden(widget, ids)
             redraw(this)
@@ -283,7 +284,8 @@ class MenuActivity : SheetActivity() {
             again()
         }
         if (!pickOpen) return
-        row(0, 0, getString(R.string.menu_all), indent = true, ticked = shown == all.size) { hide(emptySet()) }
+        val every = shown == all.size
+        row(0, 0, getString(if (every) R.string.menu_none else R.string.menu_every), indent = true, act = true) { hide(if (every) all.mapTo(HashSet()) { it.id } else emptySet()) }
         for (c in all) row(c.icon, c.tint, c.name, inset = 3f, indent = true, ticked = c.id !in hidden) { hide(toggle(hidden, c.id)) }
     }
 
@@ -332,7 +334,7 @@ class MenuActivity : SheetActivity() {
     }
 
     /** One row: an icon, words, then on the right a note, a tick or an arrow. */
-    private fun row(icon: Int, tint: Int, text: String, inset: Float = 0f, indent: Boolean = false, note: String? = null, ticked: Boolean = false, arrow: Boolean? = null, tap: () -> Unit) {
+    private fun row(icon: Int, tint: Int, text: String, inset: Float = 0f, indent: Boolean = false, note: String? = null, ticked: Boolean = false, arrow: Boolean? = null, act: Boolean = false, tap: () -> Unit) {
         val ripple = TypedValue().also { theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true) }.resourceId
         val r = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -342,7 +344,7 @@ class MenuActivity : SheetActivity() {
             setOnClickListener { tap() }
         }
         if (icon != 0) r.addView(image(icon, tint, inset), LinearLayout.LayoutParams(dp(24f), dp(24f)))
-        r.addView(words(text, if (ticked && arrow == null) R.color.mauve else R.color.text, 15f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(if (icon != 0) 14f else 0f) })
+        r.addView(words(text, if (act || (ticked && arrow == null)) R.color.mauve else R.color.text, 15f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(if (icon != 0) 14f else 0f) })
         if (note != null) r.addView(words(note, R.color.muted, 13f).apply { maxWidth = dp(150f) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(8f) })
         when {
             arrow != null -> r.addView(image(R.drawable.ic_chevron_down, R.color.muted).apply { rotation = if (arrow) 180f else 0f }, LinearLayout.LayoutParams(dp(24f), dp(24f)).apply { marginStart = dp(4f) })

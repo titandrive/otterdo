@@ -782,6 +782,7 @@ class SettingsActivity : ComponentActivity() {
             if (habits) Habits.list(this).orEmpty().map { it.id to it.title.ifBlank { getString(R.string.habit) } }
             else IssueRepos.all(this).map { (r, name) -> r.id to name }
         }
+        val onGithub = remember(version) { if (habits) emptySet() else IssueRepos.all(this).filter { it.first.provider == "github" }.mapTo(HashSet()) { it.first.id } }
         SectionCard("This widget", if (habits) R.drawable.ic_habit else R.drawable.ic_issue) {
             if (habits) {
                 var rings by remember { mutableStateOf(prefs.habitRings(shown)) }
@@ -805,22 +806,21 @@ class SettingsActivity : ComponentActivity() {
                     })
                 }
             }
-            var hidden by remember { mutableStateOf(prefs.hidden(shown)) }
+            var hidden by remember { mutableStateOf(prefs.hidden(shown).let { if (habits) it else it.mapTo(HashSet()) { r -> IssueRepos.id(r) } }) }
             var open by remember { mutableStateOf(false) }
             val count = all.count { it.first !in hidden }
             if (all.isNotEmpty()) NavRow(
                 title = getString(if (habits) R.string.menu_habits else R.string.menu_repos), subtitle = null,
                 value = if (count == all.size) getString(R.string.menu_all) else getString(R.string.menu_some, count, all.size),
-            ) { open = !open }
-            if (open) for ((id, name) in all) Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { SettingLabel(name) }
-                Switch(checked = id !in hidden, onCheckedChange = {
-                    hidden = if (it) hidden - id else hidden + id
-                    prefs.setHidden(shown, hidden)
-                    Haptics.click(this@SettingsActivity)
-                    if (habits) HabitWidget.redrawAll(this@SettingsActivity) else IssueWidget.redrawAll(this@SettingsActivity)
-                    changed()
-                })
+            ) { open = true }
+            if (open) ChecksSheet(
+                getString(if (habits) R.string.menu_habits else R.string.menu_repos), all, hidden,
+                icon = { id -> if (habits) null else if (id in onGithub) R.drawable.ic_github else R.drawable.ic_repo }, onDismiss = { open = false },
+            ) {
+                hidden = it
+                prefs.setHidden(shown, it)
+                if (habits) HabitWidget.redrawAll(this@SettingsActivity) else IssueWidget.redrawAll(this@SettingsActivity)
+                changed()
             }
         }
     }
