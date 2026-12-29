@@ -4,7 +4,7 @@ An Android home-screen widget for [OpenTodo](https://github.com/OpenTodoApp/Open
 
 Not affiliated with OpenTodo.
 
-<img src="docs/pictures/home.png" alt="The tasks, habits and issues widgets on a home screen, dark and light" width="640">
+<img src="docs/pictures/post.png" alt="Quick add, Yapper, and the habits and issues widgets" width="800">
 
 ## What you need
 
@@ -66,6 +66,8 @@ So `Dentist tom 930a` is tomorrow at 9:30 am. Without `a` or `p`, a time without
 
 It reads the line with OpenTodo's own parser, on the phone. Long-press the date button to set the date to today.
 
+After you add a task, a card with **Undo** and **Open** shows for 2 seconds. The pin beside the task name sets whether quick add stays open for the next task or closes.
+
 ### Yapper
 
 Tap the microphone and talk. Tasks appear while you're still speaking, with their dates, sub-tasks and projects, and nothing is added until you tap **Add**.
@@ -93,6 +95,10 @@ Otterdo: Anything about the house, repairs and the garden.
 Only that paragraph is read. The rest of the note, and any note without `Otterdo:`, is ignored. When no project clearly fits, Yapper picks the closest one. Turn off **Always pick a project** to have those tasks go to the Inbox instead.
 
 A project without an `Otterdo:` note only gets the tasks you name it for. If no project has one, everything else goes to the Inbox.
+
+### Reminders
+
+The widget can show your OpenTodo reminders as notifications, with up to three buttons that you choose and order in the settings: **Complete**, **Schedule**, **Snooze**, **Tomorrow**, **This weekend** and **Snooze for…**. The phone sets the alarms itself, so there is no push service involved. If the OpenTodo app also sends you notifications, turn those off so each reminder shows once.
 
 ## The habits widget
 
@@ -122,10 +128,6 @@ A project without an `Otterdo:` note only gets the tasks you name it for. If no 
 New issues also come as notifications, with or without the widget; a switch in the settings turns them off. They are as quick as OpenTodo's own checks, every 15 minutes at best.
 
 OpenTodo imports only issues assigned to you unless you tell it otherwise. For every new issue in a repository, edit the connection there and choose **all issues in these repositories**.
-
-## Reminders
-
-The widget can show your OpenTodo reminders as notifications, with up to three buttons that you choose and order in the settings: **Complete**, **Schedule**, **Snooze**, **Tomorrow**, **This weekend** and **Snooze for…**. The phone sets the alarms itself, so there is no push service involved. If the OpenTodo app also sends you notifications, turn those off so each reminder shows once.
 
 ## Settings
 

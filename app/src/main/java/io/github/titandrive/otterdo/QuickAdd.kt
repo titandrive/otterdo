@@ -1,13 +1,12 @@
 package io.github.titandrive.otterdo
 
-import java.time.temporal.TemporalAdjusters
-import java.time.DayOfWeek
+import android.annotation.SuppressLint
 import android.content.Context
-import android.net.ConnectivityManager
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -25,14 +24,16 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.view.inputmethod.InputMethodManager
-import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -41,15 +42,18 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
@@ -544,6 +548,76 @@ class QuickLine(context: Context, attrs: AttributeSet? = null) : EditText(contex
 
     private companion object {
         val DATES = setOf("due", "deadline", "start", "recurrence", "reminder", "evening", "daypart", "someday", "sector")
+    }
+}
+
+/** A card that is swiped away, down or to either side: it follows the finger, and [away] runs once it is off. Its own taps, and those of what is in it, stay taps. */
+@SuppressLint("ViewConstructor")
+private class SwipeCard(context: Context, private val away: () -> Unit) : LinearLayout(context) {
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val flick = 600 * resources.displayMetrics.density
+    private var fromX = 0f
+    private var fromY = 0f
+    private var sideways = false
+    private var dragging = false
+    private var gone = false
+    private var speed: VelocityTracker? = null
+
+    /** Screen coordinates: the card moves under the finger. */
+    private fun track(e: MotionEvent) {
+        val at = MotionEvent.obtain(e).apply { setLocation(e.rawX, e.rawY) }
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            speed?.recycle()
+            speed = VelocityTracker.obtain()
+            fromX = e.rawX
+            fromY = e.rawY
+            dragging = false
+        }
+        speed?.addMovement(at)
+        at.recycle()
+        if (e.actionMasked != MotionEvent.ACTION_MOVE || dragging || gone) return
+        val x = abs(e.rawX - fromX)
+        val y = e.rawY - fromY
+        if (x > slop || y > slop) {
+            dragging = true
+            sideways = x > y
+            isPressed = false
+            cancelLongPress()
+        }
+    }
+
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+        track(e)
+        return dragging
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        // A touch on the card itself comes only here after its first moment.
+        if (e.actionMasked != MotionEvent.ACTION_DOWN) track(e)
+        if (!dragging) return super.onTouchEvent(e)
+        if (gone) return true
+        val moved = if (sideways) e.rawX - fromX else maxOf(0f, e.rawY - fromY)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE -> if (sideways) translationX = moved else translationY = moved
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val v = speed?.run { computeCurrentVelocity(1000); if (sideways) xVelocity else yVelocity } ?: 0f
+                val far = abs(moved) > if (sideways) width * 0.25f else height * 0.5f
+                if (e.actionMasked == MotionEvent.ACTION_UP && (far || (abs(v) > flick && v * moved > 0))) {
+                    gone = true
+                    val off = if (sideways) (if (moved > 0) width else -width) * 1.1f else height * 1.5f
+                    animate().run { if (sideways) translationX(off) else translationY(off) }.alpha(0f).setDuration(140).withEndAction { away() }.start()
+                } else {
+                    animate().translationX(0f).translationY(0f).setDuration(160).start()
+                }
+                // Let go of the press the drag began with.
+                val end = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
+                super.onTouchEvent(end)
+                end.recycle()
+                dragging = false
+            }
+        }
+        return true
     }
 }
 
@@ -1344,6 +1418,13 @@ class AddActivity : PickerActivity() {
         card.animate().alpha(0f).setDuration(160).withEndAction { if (leaving) finish() }.start()
     }
 
+    /** The card was swiped away, and Undo with it: what it held goes now. */
+    private fun swiped() {
+        if (leaving) return finish()
+        sendHeld()
+        hideAdded(now = true)
+    }
+
     /** The pane is closing, and Undo with it: the task that was held for it goes now. */
     private fun sendHeld() {
         val task = shown?.takeIf { it.id.startsWith(Add.ID) && opening != it.id } ?: return
@@ -1409,7 +1490,7 @@ class AddActivity : PickerActivity() {
         val today = LocalDate.now()
         val due = task.due?.let { d -> runCatching { LocalDate.parse(d.date) }.getOrNull()?.let { QuickText.dueLabel(it, d.time?.let { t -> runCatching { LocalTime.parse(t) }.getOrNull() }, today, DateFormat.is24HourFormat(this)) } }
         val place = task.projectId?.let { projects[it]?.name }
-        val card = LinearLayout(this).apply {
+        val card = SwipeCard(this) { swiped() }.apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundResource(R.drawable.quick_bg)
