@@ -206,7 +206,7 @@ class MenuActivity : SheetActivity() {
     private var spec = ViewSpec()
     private var projectsOpen = false
     private var labelsOpen = false
-    private var habitsOpen = false
+    private var pickOpen = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -219,6 +219,7 @@ class MenuActivity : SheetActivity() {
         widget = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         if (widget == AppWidgetManager.INVALID_APPWIDGET_ID) widget = Lists.firstWidget(this)
         if (intent.getBooleanExtra(HABITS, false)) return habits()
+        if (intent.getBooleanExtra(ISSUES, false)) return issues()
         spec = prefs.view(widget)
         // A project or label that is gone would narrow the list to nothing, unseen: it is unticked.
         Store.snapshot(this)?.let { s ->
@@ -244,28 +245,47 @@ class MenuActivity : SheetActivity() {
             }
         }
         val all = Habits.list(this).orEmpty()
-        if (all.isNotEmpty()) {
-            val hidden = prefs.hiddenHabits(widget)
-            fun hide(ids: Set<String>) {
-                prefs.setHiddenHabits(widget, ids)
-                HabitWidget.redrawAll(this)
-                habits()
-            }
-            val shown = all.count { it.id !in hidden }
-            rule()
-            row(R.drawable.ic_habit, R.color.subtext1, getString(R.string.menu_habits), arrow = habitsOpen, note = if (shown == all.size) getString(R.string.menu_all) else getString(R.string.menu_some, shown, all.size)) {
-                habitsOpen = !habitsOpen
-                habits()
-            }
-            if (habitsOpen) {
-                row(0, 0, getString(R.string.menu_all), indent = true, ticked = shown == all.size) { hide(emptySet()) }
-                for (h in all) row(R.drawable.ic_ring, Palette.nearest(h.color), h.title.ifBlank { getString(R.string.habit) }, inset = 3f, indent = true, ticked = h.id !in hidden) { hide(toggle(hidden, h.id)) }
-            }
-        }
+        if (all.isNotEmpty()) rule()
+        pick(R.string.menu_habits, R.drawable.ic_habit, all.map { Choice(it.id, it.title.ifBlank { getString(R.string.habit) }, R.drawable.ic_ring, Palette.nearest(it.color)) }, HabitWidget::redrawAll) { habits() }
         rule()
         row(0, 0, getString(R.string.menu_open, getString(R.string.habits))) { OpenTodo.open(this, "/habits"); finish() }
         foot(null)
         scroll.post { scroll.scrollTo(0, at) }
+    }
+
+    /** The menu of an issues widget: which repositories it shows. */
+    private fun issues() {
+        val at = scroll.scrollY
+        items.removeAllViews()
+        val rows = IssueWidget.all(this).orEmpty()
+        val names = Issue.names(rows.map { it.issue.repo })
+        val repos = rows.distinctBy { it.issue.repo }.sortedBy { names[it.issue.repo]?.lowercase() }
+        pick(R.string.menu_repos, R.drawable.ic_repo, repos.map { Choice(it.issue.repo, names.getValue(it.issue.repo), if (it.issue.provider == "github") R.drawable.ic_github else R.drawable.ic_repo, R.color.muted) }, IssueWidget::redrawAll) { issues() }
+        if (repos.isNotEmpty()) rule()
+        row(0, 0, getString(R.string.menu_open, getString(R.string.issues))) { OpenTodo.open(this, IssueWidget.path(rows)); finish() }
+        foot(null)
+        scroll.post { scroll.scrollTo(0, at) }
+    }
+
+    private class Choice(val id: String, val name: String, val icon: Int, val tint: Int)
+
+    /** A row that opens to tick which of [all] this widget shows. [again] draws the menu anew. */
+    private fun pick(title: Int, icon: Int, all: List<Choice>, redraw: (android.content.Context) -> Unit, again: () -> Unit) {
+        if (all.isEmpty()) return
+        val hidden = prefs.hidden(widget)
+        fun hide(ids: Set<String>) {
+            prefs.setHidden(widget, ids)
+            redraw(this)
+            again()
+        }
+        val shown = all.count { it.id !in hidden }
+        row(icon, R.color.subtext1, getString(title), arrow = pickOpen, note = if (shown == all.size) getString(R.string.menu_all) else getString(R.string.menu_some, shown, all.size)) {
+            pickOpen = !pickOpen
+            again()
+        }
+        if (!pickOpen) return
+        row(0, 0, getString(R.string.menu_all), indent = true, ticked = shown == all.size) { hide(emptySet()) }
+        for (c in all) row(c.icon, c.tint, c.name, inset = 3f, indent = true, ticked = c.id !in hidden) { hide(toggle(hidden, c.id)) }
     }
 
     /** Refresh, the settings and when the data is from. [of] is the widget the settings show. */
@@ -284,6 +304,8 @@ class MenuActivity : SheetActivity() {
     companion object {
         /** The menu is for a habits widget. */
         const val HABITS = "habits"
+        /** The menu is for an issues widget. */
+        const val ISSUES = "issues"
     }
 
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).roundToInt()

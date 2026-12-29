@@ -328,6 +328,24 @@ class ModelTest {
     }
 
     @Test
+    fun issuesAreKeptAndListedUnderTheirRepositories() {
+        fun origin(id: String, url: String? = "https://example.org/$id", kind: String = "issue") = JSONObject().put("kind", kind).put("provider", "github").put("id", id).put("url", url ?: JSONObject.NULL)
+        val fresh = snapshot(
+            task("a", "project_id" to "p", "origin" to origin("me/zoo#9")), task("b", "project_id" to "p", "origin" to origin("me/zoo#12")),
+            task("c", "project_id" to "p", "origin" to origin("me/app#3", "javascript:alert(1)")), task("d", "project_id" to "p", "origin" to origin("ENG-7", null)),
+            task("page", "project_id" to "p", "origin" to origin("x", kind = "url")), task("closed", "project_id" to "p", "origin" to origin("me/zoo#1"), "completed_at" to 5),
+        )
+        for (s in listOf(fresh, Snapshot.parse(fresh.toJson().toString())!!)) {
+            // Without a date they are in no list of tasks.
+            assertEquals(emptyList<String>(), rows(s, ViewSpec()) + rows(s, ViewSpec(ViewSpec.UPCOMING)) + rows(s, ViewSpec(ViewSpec.INBOX)))
+            val lines = IssueWidget.Line.of(s.tasks.map { IssueWidget.Row(it.id, it.title, it.issue!!, it.projectId) })
+            assertEquals(listOf("app", "#3", "ENG", "ENG-7", "zoo", "#12", "#9"), lines.map { if (it is IssueWidget.Line.Repo) it.name else (it as IssueWidget.Line.One).row.issue.number })
+            assertEquals(listOf("https://example.org/me/zoo#9", null), listOf("a", "c").map { s.task(it)!!.issue!!.url })
+        }
+        assertEquals(listOf("me/app", "you/app", "zoo"), Issue.names(listOf("me/app", "you/app", "me/zoo")).values.toList())
+    }
+
+    @Test
     fun aHabitsDaysTurnOverWithoutTheServer() {
         val h = habit("read", "2026-12-20" to "pending", "2026-12-21" to "upcoming", "2026-12-22" to "upcoming")
         assertEquals(listOf("missed", "pending", "upcoming"), listOf("2026-12-20", "2026-12-21", "2026-12-22").map { h.state(it, "2026-12-21") })

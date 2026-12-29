@@ -32,7 +32,7 @@ class HabitWidget : AppWidgetProvider() {
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) = draw(context, manager, intArrayOf(id))
 
     override fun onDisabled(context: Context) {
-        if (!TodayWidget.placed(context)) SyncJob.cancel(context)
+        if (!Widgets.placed(context)) SyncJob.cancel(context)
     }
 
     override fun onDeleted(context: Context, ids: IntArray) {

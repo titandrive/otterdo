@@ -44,7 +44,7 @@ class TodayWidget : AppWidgetProvider() {
     }
 
     override fun onDisabled(context: Context) {
-        if (!HabitWidget.placed(context)) SyncJob.cancel(context)
+        if (!Widgets.placed(context)) SyncJob.cancel(context)
     }
 
     override fun onDeleted(context: Context, ids: IntArray) {
@@ -67,6 +67,7 @@ class TodayWidget : AppWidgetProvider() {
         /** Redraws every widget's header and reloads its rows from the cache. */
         fun redrawAll(context: Context) {
             HabitWidget.redrawAll(context)
+            IssueWidget.redrawAll(context)
             val manager = AppWidgetManager.getInstance(context)
             val ids = ids(context, manager)
             if (ids.isEmpty()) return

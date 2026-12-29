@@ -75,6 +75,6 @@ abstract class DrawnLayouts : DefaultTask() {
 }
 
 val drawnLayouts = tasks.register<DrawnLayouts>("drawnLayouts") {
-    layouts.from(listOf("widget_today", "widget_row", "widget_heading", "widget_part", "widget_clear", "widget_habits", "widget_habit", "widget_ring").map { "src/main/res/layout/$it.xml" })
+    layouts.from(listOf("widget_today", "widget_row", "widget_heading", "widget_part", "widget_clear", "widget_habits", "widget_habit", "widget_ring", "widget_issues", "widget_issue").map { "src/main/res/layout/$it.xml" })
 }
 androidComponents { onVariants { it.sources.res?.addGeneratedSourceDirectory(drawnLayouts, DrawnLayouts::out) } }

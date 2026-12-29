@@ -47,6 +47,9 @@ object RowAction {
     const val REFRESH = "refresh"
     /** The ring of a habit, in the habits widget. */
     const val HABIT = "habit"
+    /** An issue where it is tracked, at the address in [ID], and a look for new ones. */
+    const val WEB = "web"
+    const val ISSUES = "issues"
 
     /**
      * The list's template is an activity, since only an activity started by the tap may open another
@@ -60,6 +63,8 @@ object RowAction {
 
     fun refresh(context: Context): PendingIntent = header(context, 4, REFRESH, "")
 
+    fun checkIssues(context: Context): PendingIntent = header(context, 6, ISSUES, "")
+
     private fun header(context: Context, code: Int, kind: String, path: String): PendingIntent = PendingIntent.getActivity(
         // The data Uri keeps one list's path from replacing another's.
         context, code, Intent(context, RowActionActivity::class.java).setData(Uri.parse("header:" + Uri.encode(kind + path))).putExtra(KIND, kind).putExtra(ID, path),
@@ -69,6 +74,7 @@ object RowAction {
     fun fillOpen(id: String): Intent = Intent().putExtra(KIND, OPEN).putExtra(ID, id)
     fun fillHabit(id: String): Intent = Intent().putExtra(KIND, HABIT).putExtra(ID, id)
     fun fillApp(path: String): Intent = Intent().putExtra(KIND, APP).putExtra(ID, path)
+    fun fillWeb(url: String): Intent = Intent().putExtra(KIND, WEB).putExtra(ID, url)
     fun fillComplete(id: String): Intent = Intent().putExtra(KIND, COMPLETE).putExtra(ID, id)
 
     fun kind(intent: Intent?): String? = intent?.getStringExtra(KIND)
@@ -94,9 +100,20 @@ class RowActionActivity : Activity() {
             RowAction.COMPLETE -> if (id != null && !Tick.undo(this, id)) Tick.task(this, id)
             RowAction.HABIT -> if (id != null) Habits.tap(this, id)
             RowAction.APP -> if (id != null) OpenTodo.open(this, id)
+            RowAction.WEB -> if (id != null) web(id)
+            RowAction.ISSUES -> IssueCheck.start(this)
             RowAction.REFRESH -> TodayWidget.refresh(this)
         }
         finish()
+    }
+
+    private fun web(url: String) {
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            Toast.makeText(this, R.string.no_browser, Toast.LENGTH_SHORT).show()
+        }
     }
 }
 

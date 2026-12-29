@@ -21,6 +21,37 @@ data class Due(val date: String, val time: String?, val tz: String?) {
     }
 }
 
+/** The issue a task follows, as OpenTodo names it: [ref] is `owner/repo#7`, `group/project#7` or `ENG-123`. */
+data class Issue(val ref: String, val url: String?, val provider: String?) {
+    /** What it is listed under: the repository with its owner, or the tracker's project. */
+    val repo: String get() = when {
+        '#' in ref -> ref.substringBeforeLast('#')
+        KEY.matches(ref) -> ref.substringBeforeLast('-')
+        else -> provider.orEmpty()
+    }.ifEmpty { provider ?: ref }
+    /** `#7`, or `ENG-123`. */
+    val number: String get() = if ('#' in ref) "#" + ref.substringAfterLast('#') else ref
+    val order: Long get() = ref.takeLastWhile { it.isDigit() }.toLongOrNull() ?: 0
+
+    fun toJson(): JSONObject = JSONObject().put("kind", "issue").put("id", ref).put("url", url ?: JSONObject.NULL).put("provider", provider ?: JSONObject.NULL)
+
+    companion object {
+        private val KEY = Regex("""[A-Za-z][A-Za-z0-9_]*-\d+""")
+
+        /** The origin of a task when that is an issue; only an address of the web is kept. */
+        fun of(o: JSONObject?): Issue? {
+            if (o == null || o.str("kind") != "issue") return null
+            return Issue(o.str("id") ?: return null, o.str("url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }, o.str("provider"))
+        }
+
+        /** What to call each of [repos]: without the owner, unless two would read the same. */
+        fun names(repos: Collection<String>): Map<String, String> = repos.distinct().let { all ->
+            val short = all.groupingBy { it.substringAfterLast('/').lowercase() }.eachCount()
+            all.associateWith { r -> r.substringAfterLast('/').let { if (short[it.lowercase()] == 1 && it.isNotEmpty()) it else r } }
+        }
+    }
+}
+
 /** The fields of an OpenTodo task this widget reads (docs/api.md "Task fields"). */
 data class Task(
     val id: String,
@@ -47,6 +78,8 @@ data class Task(
     val rule: String? = null,
     /** The part of the day it was given, one of [DayPart], or null. */
     val part: String? = null,
+    /** The issue it was made of, on GitHub or another tracker. */
+    val issue: Issue? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("title", title).put("project_id", projectId ?: JSONObject.NULL).put("parent_id", parentId ?: JSONObject.NULL)
@@ -56,6 +89,7 @@ data class Task(
         .put("labels", JSONArray(labels)).put("recurrence", if (recurring) rule ?: UNKNOWN else JSONObject.NULL)
         .put("assignee_id", assigneeId ?: JSONObject.NULL).put("position", position).put("inbox", inbox).put("habit", habit).put("habit_mode", if (avoid) AVOID else "")
         .put("evening", part == DayPart.EVENING).put("day_part", part?.takeIf { it != DayPart.EVENING } ?: JSONObject.NULL)
+        .put("origin", issue?.toJson() ?: JSONObject.NULL)
 
     companion object {
         /** Stands in the cache for a rule that was not kept. */
@@ -96,6 +130,7 @@ data class Task(
                 avoid = o.optBoolean("habit", false) && o.str("habit_mode") == AVOID,
                 rule = o.str("recurrence")?.takeIf { it != UNKNOWN },
                 part = DayPart.of(o),
+                issue = Issue.of(o.optJSONObject("origin")),
             )
         }
     }
@@ -365,7 +400,7 @@ sealed interface Line {
 
 /**
  * What the last refresh fetched: every open task that carries a date of some kind, is in the
- * Inbox or is a sub-task, with the projects and labels to name them. The lists are computed from it when drawn, so a widget turns
+ * Inbox, is a sub-task or was made of an issue, with the projects and labels to name them. The lists are computed from it when drawn, so a widget turns
  * over at midnight without the network.
  */
 class Snapshot(
@@ -629,7 +664,7 @@ class Snapshot(
 
         /**
          * From the server's answers: keeps the open tasks that have a due date, a deadline or a start
-         * date, those in the Inbox, sub-tasks and their parents, and counts their reminders that are neither deleted nor dismissed.
+         * date, those in the Inbox, sub-tasks and their parents and those made of issues, and counts their reminders that are neither deleted nor dismissed.
          *
          * The Inbox is decided here, while every task is at hand (web/src/lib/inbox.ts): open, without
          * a project or a schedule (a due date, a start, Someday, a time sector), and no parent that has
@@ -656,7 +691,7 @@ class Snapshot(
             // The parents of open sub-tasks too, whatever they lack: a sub-task's pane names them and goes back to them.
             val parents = all.mapNotNullTo(HashSet()) { o -> Task.parseOpen(o)?.parentId }
             val dated = all.mapNotNull { o -> Task.parseOpen(o)?.let { it.copy(inbox = inInbox(o), habit = it.habit || ofHabit(o), avoid = it.avoid || ofAvoid(o)) } }
-                .filter { it.inbox || it.due != null || it.deadline != null || (it.start != null && it.start != "someday") || it.parentId != null || it.id in parents }
+                .filter { it.inbox || it.due != null || it.deadline != null || (it.start != null && it.start != "someday") || it.parentId != null || it.id in parents || it.issue != null }
             val ids = dated.mapTo(HashSet()) { it.id }
             val counts = HashMap<String, Int>()
             val open = all.mapNotNull { o -> Task.parseOpen(o) }.associateBy { it.id }

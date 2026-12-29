@@ -37,6 +37,15 @@ Without a connection the widget keeps showing the last list. What you add, chang
 - **Tap a ring** to log today, and again to take it back. A habit with an amount, like 8 glasses, goes up a step per tap.
 - **Tap a name** to open the habit in OpenTodo.
 
+## The issues widget
+
+**Otterdo issues** lists the open issues OpenTodo brings in from GitHub and other trackers (in OpenTodo, **Settings → Integrations**), under their repositories.
+
+- **Tap an issue** to open it where it is tracked.
+- **Tap a circle** to check it off in OpenTodo. The issue itself stays open.
+- **Tap refresh** to have OpenTodo look for new issues now. It allows 12 checks an hour.
+- **Tap the title** to pick which repositories it shows.
+
 ## Quick add
 
 Type a task the way you'd say it. The dates, projects and labels it recognizes are highlighted as you type.

@@ -310,10 +310,10 @@ class Prefs(context: Context) {
 
     fun setHabitRings(id: Int, on: Boolean) = p.edit().putBoolean("habits.$id", on).apply()
 
-    /** The habits the habits widget [id] leaves out, by id: those and not the picked ones, so a new habit shows. */
-    fun hiddenHabits(id: Int): Set<String> = p.getStringSet("hidden.$id", null)?.toSet().orEmpty()
+    /** What the widget [id] leaves out: habits by id, or repositories. Those and not the picked ones, so a new one shows. */
+    fun hidden(id: Int): Set<String> = p.getStringSet("hidden.$id", null)?.toSet().orEmpty()
 
-    fun setHiddenHabits(id: Int, hidden: Set<String>) = p.edit().putStringSet("hidden.$id", hidden).apply()
+    fun setHidden(id: Int, hidden: Set<String>) = p.edit().putStringSet("hidden.$id", hidden).apply()
 
     /** This install's name on the server's event stream: random, made once. */
     val device: String
