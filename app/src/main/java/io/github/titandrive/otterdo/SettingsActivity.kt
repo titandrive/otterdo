@@ -545,6 +545,11 @@ class SettingsActivity : ComponentActivity() {
                             Page.WIDGET -> "${kind.title} widget"
                             else -> page.title
                         },
+                        // Opened from the app's settings, back leads there.
+                        onSettings = if (page != Page.WIDGET || intent.getBooleanExtra(FROM_HOME, false)) null else ({
+                            startActivity(Intent(this@SettingsActivity, SettingsActivity::class.java))
+                            finish()
+                        }),
                         onBack = { finish() },
                     )
                 },
@@ -580,10 +585,8 @@ class SettingsActivity : ComponentActivity() {
                                 TasksCard()
                             }
                             AppearanceCard()
-                            if (!intent.getBooleanExtra(FROM_HOME, false)) QuietButton("App settings") {
-                                startActivity(Intent(this@SettingsActivity, SettingsActivity::class.java))
-                                finish()
-                            }
+                            // All is kept as it is changed: this only leaves.
+                            PrimaryButton("Done") { finish() }
                         }
                         Page.SERVER -> ServerCard()
                         Page.YAPPER -> YapperCard(remember(version) { projects() })
@@ -1057,7 +1060,7 @@ class SettingsActivity : ComponentActivity() {
                     val lines = Lists.lines(this, shown, LocalDate.now()).take(3)
                     if (lines.isNotEmpty()) lines.sumOf { if (it is Line.Task) 54.0 else 32.0 } else if (TodayWidget.otterOver(this, shown)) 190.0 else null
                 }
-                Widgets.Kind.HABITS -> Habits.shown(this, shown)?.takeIf { it.isNotEmpty() }?.let { all -> if (prefs.habitRings(shown)) 112.0 else HabitWidget.lines(all, prefs.habitParts(shown)).take(4).let { l -> if (l[0] is HabitLine.One) l.take(3) else l }.sumOf { if (it is HabitLine.One) 46.0 else 28.0 } }
+                Widgets.Kind.HABITS -> Habits.shown(this, shown)?.takeIf { it.isNotEmpty() }?.let { all -> if (prefs.habitRings(shown)) 112.0 else HabitWidget.lines(all, prefs.habitParts(shown)).take(4).sumOf { if (it is HabitLine.One) 34.0 else 28.0 } }
                 Widgets.Kind.ISSUES -> IssueWidget.lines(this, shown).take(4).takeIf { it.isNotEmpty() }?.sumOf { if (it is IssueWidget.Line.One) 46.0 else 28.0 }
             }
         }
@@ -1152,8 +1155,8 @@ private class WidgetPreview(context: Context, private val shown: Int, private va
             drawn = version
             removeAllViews()
             val today = LocalDate.now()
-            // As wide as the page, less the space around it.
-            val wide = resources.displayMetrics.let { it.widthPixels - (24 * it.density).toInt() }
+            // As wide as the page, less its own space at the sides and the preview's.
+            val wide = resources.displayMetrics.let { it.widthPixels - (2 * (16 + 12) * it.density).toInt() }
             val widget: View
             when (kind) {
                 Widgets.Kind.TASKS -> {

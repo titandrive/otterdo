@@ -973,7 +973,7 @@ class AddActivity : PickerActivity() {
         chip(R.drawable.ic_repeat, set(rule != null), rule?.let { Repeat.words(it) } ?: "Repeat", inset = 1.5f) { repeatMenu(rule, date ?: today) }
         chip(R.drawable.ic_tag, set(names.isNotEmpty()), if (names.isEmpty()) "Labels" else names.joinToString(), inset = 1.5f) { start("@") }
         chip(R.drawable.ic_alarm, set(reminder != null), reminder ?: "Reminders", inset = 2.5f) { reminderMenu() }
-        if (priority in 1..3) chip(R.drawable.ic_flag, Palette.priority(priority), Priorities.name(this, priority, "P$priority")) { priorityMenu() }
+        if (priority in 1..3) chip(R.drawable.ic_flag, Palette.priority(priority), Priorities.name(this, priority)) { priorityMenu() }
         else chip(R.drawable.ic_flag_outline, R.color.subtext1, "Priority") { priorityMenu() }
     }
 
@@ -1208,7 +1208,7 @@ class AddActivity : PickerActivity() {
         open(
             list(
                 (1..4).map { p ->
-                    Item(if (p == 4) R.drawable.ic_flag_outline else R.drawable.ic_flag, Palette.priority(p), Priorities.name(this, p, if (p == 4) "No priority" else "Priority $p")) { write("priority", if (p == 4) null else "p$p") }
+                    Item(if (p == 4) R.drawable.ic_flag_outline else R.drawable.ic_flag, Palette.priority(p), Priorities.name(this, p)) { write("priority", if (p == 4) null else "p$p") }
                 },
                 null, false,
             ),

@@ -147,9 +147,9 @@ fun rememberHaptic(): () -> Unit {
 @Composable
 fun noteColor() = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
 
-/** The page's header: the title on the page's own background, with a back arrow before it. */
+/** The page's header: the title on the page's own background, with a back arrow before it, and with [onSettings] a cog at its end that opens the app's settings. */
 @Composable
-fun PageHeader(title: String, onBack: () -> Unit) {
+fun PageHeader(title: String, onSettings: (() -> Unit)? = null, onBack: () -> Unit) {
     val tick = rememberHaptic()
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -158,7 +158,7 @@ fun PageHeader(title: String, onBack: () -> Unit) {
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .heightIn(min = 56.dp)
-            .padding(start = 4.dp, end = 12.dp, top = 4.dp),
+            .padding(start = 4.dp, end = if (onSettings == null) 12.dp else 4.dp, top = 4.dp),
     ) {
         // Colours set outright: on a see-through page, the inherited text colour is black.
         IconButton(onClick = { tick(); onBack() }) {
@@ -173,6 +173,9 @@ fun PageHeader(title: String, onBack: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        if (onSettings != null) IconButton(onClick = { tick(); onSettings() }) {
+            Icon(painterResource(R.drawable.ic_settings), "App settings", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onBackground)
+        }
     }
 }
 

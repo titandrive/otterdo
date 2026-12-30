@@ -13,8 +13,23 @@ object Priorities {
     private const val LONGEST = 24
     private const val FIELD = "priority_name_"
 
-    /** The name of [p], or [otherwise] while it has none. */
-    fun name(context: Context, p: Int, otherwise: String): String = Prefs(context).priorityNames.getOrNull(p - 1)?.ifEmpty { null } ?: otherwise
+    /** The name of [p]: the account's own, or the default while it has none, or one that shows nothing. */
+    fun name(context: Context, p: Int): String =
+        Prefs(context).priorityNames.getOrNull(p - 1)?.takeIf { shows(it) } ?: if (p == 4) "No priority" else "Priority $p"
+
+    /** What stands for no letter or picture. */
+    private val BLANK = setOf(
+        Character.CONTROL, Character.FORMAT, Character.SURROGATE, Character.PRIVATE_USE, Character.UNASSIGNED,
+        Character.SPACE_SEPARATOR, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR,
+    ).mapTo(HashSet()) { it.toInt() }
+
+    /** Whether there is anything to see in [name]. Some characters are letters by kind and drawn as nothing, so it is measured too. */
+    private fun shows(name: String): Boolean {
+        if (name.codePoints().toArray().all { Character.getType(it) in BLANK }) return false
+        val bounds = android.graphics.Rect()
+        android.graphics.Paint().apply { textSize = 40f }.getTextBounds(name, 0, name.length, bounds)
+        return !bounds.isEmpty
+    }
 
     /** The four names in a row of the account's preferences, each on one line; empty for a level without one. */
     fun of(prefs: JSONObject): List<String> = (1..4).map { n ->

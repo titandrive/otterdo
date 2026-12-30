@@ -437,8 +437,8 @@ class TaskActivity : PickerActivity() {
         fun button(name: String): View = when (name) {
             TaskButtons.DESCRIPTION -> chip(R.drawable.ic_lines, "Details") { edit(true) }
             TaskButtons.PRIORITY ->
-                if (t.priority == 4) chip(R.drawable.ic_flag_outline, Priorities.name(this, 4, "Priority")) { prioritySheet() }
-                else chip(R.drawable.ic_flag, Priorities.name(this, t.priority, "P${t.priority}"), Palette.priority(t.priority)) { prioritySheet() }
+                if (t.priority == 4) chip(R.drawable.ic_flag_outline, "Priority") { prioritySheet() }
+                else chip(R.drawable.ic_flag, Priorities.name(this, t.priority), Palette.priority(t.priority)) { prioritySheet() }
             TaskButtons.REMINDERS -> {
                 val alarms = snapshot?.reminders(id) ?: 0
                 chip(R.drawable.ic_alarm, if (alarms == 0) "Remind" else "$alarms set", if (alarms == 0) null else R.color.mauve, inset = 1.5f) { reminderSheet() }
@@ -765,8 +765,7 @@ class TaskActivity : PickerActivity() {
                 }
             }
             tile.addView(glyph(if (p == 4) R.drawable.ic_flag_outline else R.drawable.ic_flag, Palette.priority(p)), LinearLayout.LayoutParams(px(24f), px(24f)))
-            val name = Priorities.name(this, p, "")
-            val label = text(name.ifEmpty { if (p == 4) "None" else "P$p" }, R.color.text, if (name.isEmpty()) 16f else 13f, lines = 2).apply {
+            val label = text(Priorities.name(this, p), R.color.text, 13f, lines = 2).apply {
                 gravity = Gravity.CENTER
                 setPadding(px(4f), 0, px(4f), 0)
             }

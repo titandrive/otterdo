@@ -106,6 +106,6 @@ class Api(server: String, private val token: String) {
 }
 
 object BuildInfo {
-    const val VERSION = "0.1.1"
+    const val VERSION = "0.1.2"
     const val PAGE = "https://github.com/titandrive/otterdo"
 }
