@@ -241,7 +241,8 @@ class HabitWidget : AppWidgetProvider() {
             v.setViewPadding(R.id.streak, 0, 0, column - streak + pen.px(8f), 0)
             val room = width - pen.px(48f + 13.2f + shown * DAY + 6f + 14f + 8f) - column
             // The numbers alone where the whole name would not stand beside it, and nothing where it still would not.
-            val amount = listOf(false, true).mapNotNull { facts(context, h, day, it)?.let { said -> "($said)" } }.firstOrNull { pen.wide(name, 13.75f) + pen.px(6f) + pen.wide(it, 12.45f) <= room }
+            val says = if (state == DayState.SLIPPED) listOf(context.getString(R.string.habit_slipped)) else listOf(false, true).mapNotNull { facts(context, h, day, it) }
+            val amount = says.map { "($it)" }.firstOrNull { pen.wide(name, 13.75f) + pen.px(6f) + pen.wide(it, 12.45f) <= room }
             v.setViewVisibility(R.id.habit_amount, if (amount == null) View.GONE else View.VISIBLE)
             val said = if (amount == null) 0 else pen.wide(amount, 12.45f)
             if (amount != null) pen.write(v, R.id.habit_amount, amount, R.color.subtext1, 12.45f, said)

@@ -48,6 +48,7 @@
     <string name="habit_day_undo">Undo %1$s</string>
     <string name="habit_less">One less</string>
     <string name="habit_more">One more</string>
+    <string name="habit_slipped">slipped</string>
     <string name="habit_no_streak">No streak</string>
     <string name="habit_log">Log %1$s</string>
     <string name="habit_undo">Undo %1$s</string>
