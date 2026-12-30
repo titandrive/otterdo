@@ -2,7 +2,7 @@
 
 An Android home-screen widget for [OpenTodo](https://github.com/OpenTodoApp/OpenTodo), the self-hosted to-do app. See your tasks, tick them off, add new ones by typing or by talking, and get your reminders, without opening the app.
 
-<img src="docs/pictures/post.png" alt="Quick add, Yapper, and the habits and issues widgets" width="800">
+<img src="docs/pictures/header.png" alt="Quick add, Yapper, and the habits and issues widgets" width="800">
 
 ## What you need
 
