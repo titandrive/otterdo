@@ -337,7 +337,7 @@ class Prefs(context: Context) {
 
     fun setView(id: Int, spec: ViewSpec) = p.edit().putString("view.$id", spec.toJson().toString()).apply()
 
-    fun forgetView(id: Int) = p.edit().remove("view.$id").remove("habits.$id").remove("weekly.$id").remove("issueMax.$id").remove("issueSort.$id").remove("issueDays.$id").remove("issueOnly.$id").remove("issueNot.$id").remove("issueFolded.$id").remove("issueOpened.$id").remove("noHeader.$id").remove("habitParts.$id").remove("weekFrom.$id").remove("hidden.$id").remove("look@$id").apply { Look.KEYS.forEach { remove("$it@$id") } }.apply()
+    fun forgetView(id: Int) = p.edit().remove("view.$id").remove("habits.$id").remove("weekly.$id").remove("issueMax.$id").remove("issueSort.$id").remove("issueDays.$id").remove("issueOnly.$id").remove("issueNot.$id").remove("issueFolded.$id").remove("issueOpened.$id").remove("noHeader.$id").remove("habitParts.$id").remove("habitRound.$id").remove("weekFrom.$id").remove("hidden.$id").remove("look@$id").apply { Look.KEYS.forEach { remove("$it@$id") } }.apply()
 
     /** The widget [id] is its list alone, without the title and the buttons over it. */
     fun headerHidden(id: Int): Boolean = p.getBoolean("noHeader.$id", false)
@@ -353,6 +353,11 @@ class Prefs(context: Context) {
     fun habitParts(id: Int): Boolean = p.getBoolean("habitParts.$id", false)
 
     fun setHabitParts(id: Int, on: Boolean) = p.edit().putBoolean("habitParts.$id", on).apply()
+
+    /** A tap on a habit with an amount that is at its goal clears the day, where it counts on otherwise. */
+    fun habitRound(id: Int): Boolean = p.getBoolean("habitRound.$id", false)
+
+    fun setHabitRound(id: Int, on: Boolean) = p.edit().putBoolean("habitRound.$id", on).apply()
 
     /** Its seven days are those of this week, not the last seven. */
     fun habitWeekly(id: Int): Boolean = p.getBoolean("weekly.$id", false)

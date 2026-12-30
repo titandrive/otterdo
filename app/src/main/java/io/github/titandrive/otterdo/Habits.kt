@@ -99,11 +99,11 @@ data class Habit(
         )
     }
 
-    /** What a tap on its ring does [today], as it stands now; null when there is nothing to log. */
-    fun tap(today: String, at: Long, until: Long): HabitTap? {
+    /** What a tap on its ring does [today], as it stands now; null when there is nothing to log. With [round], one more at the goal starts over. */
+    fun tap(today: String, at: Long, until: Long, round: Boolean = false): HabitTap? {
         if (!open(today)) return null
         // Counted: always one more, as in OpenTodo. More than the goal counts too.
-        return if (goal > 0) add(today, step, at, until) else toggle(today, today, at, until)
+        return if (goal > 0 && !(round && DayState.full(state(today, today)))) add(today, step, at, until) else toggle(today, today, at, until)
     }
 
     /** [day] with [by] more, or less. */
@@ -241,7 +241,7 @@ object Habits {
      * A tap on the ring of [id]: shown at once, sent [Tick.HOLD_MS] after the last one, so taps for
      * more add up and one taken back is never sent. False when today is none of the habit's days.
      */
-    fun tap(context: Context, id: String): Boolean = LocalDate.now().toString().let { today -> log(context, id) { it.tap(today, 0, 0) } }
+    fun tap(context: Context, id: String, round: Boolean = false): Boolean = LocalDate.now().toString().let { today -> log(context, id) { it.tap(today, 0, 0, round) } }
 
     /** The same for what [what] makes of the habit as it stands: a day gone by, or an amount. */
     fun log(context: Context, id: String, what: (Habit) -> HabitTap?): Boolean {

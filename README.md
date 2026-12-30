@@ -106,7 +106,7 @@ The widget can show your OpenTodo reminders as notifications, with up to three b
 
 - **Tap the title** to choose the layout: 7 days with a dot for each, or a large ring for each habit with just today. In its settings the 7 days are the last ones or this week, from the day you pick. They can stand under the time of day they are for. Pick which habits it shows there too; each widget keeps its own choice.
 - **Make it smaller** and it adapts: a line for each habit when narrow, a row of rings when low, and at the size of an icon the next habit to do, checked with a tap. The name then opens the last days.
-- **Tap a ring** to log today, and again to take it back. A habit with an amount, like 8 glasses, goes up a step per tap, past its goal too.
+- **Tap a ring** to log today, and again to take it back. A habit with an amount, like 8 glasses, goes up a step per tap, past its goal too. With *Tap past the goal to clear* in the widget's settings, the tap after the goal clears the day instead.
 - **Tap the dots** to log a day you forgot, or to take back an amount. A red cross is a day you slipped on a habit to avoid.
 - **Tap a name** to open the habit in OpenTodo. With the large rings it opens the last days, as there are no dots.
 

@@ -47,6 +47,8 @@ object RowAction {
     const val REFRESH = "refresh"
     /** The ring of a habit, in the habits widget. */
     const val HABIT = "habit"
+    /** The same in a widget where a tap at the goal clears the day ([Prefs.habitRound]). */
+    const val ROUND = "round"
     /** The pane of a habit's last days. */
     const val WEEK = "week"
     /** An issue where it is tracked, at the address in [ID], and a look for new ones. */
@@ -67,7 +69,7 @@ object RowAction {
     fun app(context: Context, path: String): PendingIntent = header(context, 5, APP, path)
 
     /** The ring of the habit [id], outside a list. */
-    fun habit(context: Context, id: String): PendingIntent = header(context, 7, HABIT, id)
+    fun habit(context: Context, id: String, round: Boolean): PendingIntent = header(context, 7, if (round) ROUND else HABIT, id)
 
     fun refresh(context: Context): PendingIntent = header(context, 4, REFRESH, "")
 
@@ -80,7 +82,7 @@ object RowAction {
     )
 
     fun fillOpen(id: String): Intent = Intent().putExtra(KIND, OPEN).putExtra(ID, id)
-    fun fillHabit(id: String): Intent = Intent().putExtra(KIND, HABIT).putExtra(ID, id)
+    fun fillHabit(id: String, round: Boolean): Intent = Intent().putExtra(KIND, if (round) ROUND else HABIT).putExtra(ID, id)
     fun fillWeek(id: String): Intent = Intent().putExtra(KIND, WEEK).putExtra(ID, id)
     fun fillApp(path: String): Intent = Intent().putExtra(KIND, APP).putExtra(ID, path)
     fun fillWeb(url: String): Intent = Intent().putExtra(KIND, WEB).putExtra(ID, url)
@@ -111,7 +113,7 @@ class RowActionActivity : Activity() {
             RowAction.OPEN -> if (id != null) startActivity(Haptics.inside(Intent(this, TaskActivity::class.java).putExtra(TaskActivity.ID, id)))
             // The ring of a task crossed out a moment ago takes that back.
             RowAction.COMPLETE -> if (id != null && !Tick.undo(this, id)) Tick.task(this, id)
-            RowAction.HABIT -> if (id != null) Habits.tap(this, id)
+            RowAction.HABIT, RowAction.ROUND -> if (id != null) Habits.tap(this, id, RowAction.kind(intent) == RowAction.ROUND)
             RowAction.WEEK -> if (id != null) startActivity(Haptics.inside(Intent(this, HabitActivity::class.java).putExtra(TaskActivity.ID, id)))
             RowAction.APP -> if (id != null) OpenTodo.open(this, id)
             RowAction.WEB -> if (id != null) web(id)

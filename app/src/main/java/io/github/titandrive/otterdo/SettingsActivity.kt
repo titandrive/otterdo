@@ -1059,6 +1059,13 @@ class SettingsActivity : ComponentActivity() {
                         changed()
                     })
                 }
+                var round by remember { mutableStateOf(prefs.habitRound(shown)) }
+                SwitchRow("Tap past the goal to clear", round) {
+                    round = it
+                    prefs.setHabitRound(shown, it)
+                    HabitWidget.redrawAll(this@SettingsActivity)
+                    changed()
+                }
                 if (starting) PickerSheet(title = "Week starts on", options = (1..7).toList(), selected = start, name = name, onDismiss = { starting = false }) {
                     starting = false
                     start = it

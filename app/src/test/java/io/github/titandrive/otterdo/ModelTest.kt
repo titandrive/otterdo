@@ -316,6 +316,16 @@ class ModelTest {
         assertEquals(listOf(Triple("partial", 1.0, 5), Triple("done", 2.0, 5), Triple("done", 3.0, 5)), seen)
         assertEquals(listOf(2.0, 0.0), listOf(-1.0, -9.0).map { water.add(day, it).amount })
 
+        // Or, where the widget is set so, one more at the goal clears the day, and the next starts over.
+        water = habit("water", day to "pending") { put("amount", 2).put("step", 1) }
+        val round = (1..4).map { water = water.with(water.tap(day, 0, 0, true)!!); Triple(water.state(day, day), water.amount(day), water.streak) }
+        assertEquals(listOf(Triple("partial", 1.0, 5), Triple("done", 2.0, 5), Triple("pending", 0.0, 4), Triple("partial", 1.0, 5)), round)
+        val over = water.with(water.add(day, 4.0))
+        assertEquals(0.0, over.tap(day, 0, 0, true)!!.amount)
+        // Checked off as a task, without an amount: cleared as well, and that is something to send.
+        val task = water.copy(days = mapOf(day to ("done" to 0.0)))
+        assertTrue(task.tap(day, 0, 0, true)!!.let { it.amount == 0.0 && !task.already(it) })
+
         val bare = water.copy(days = mapOf("2026-12-19" to ("done" to 0.0)))
         assertFalse(bare.already(bare.toggle("2026-12-19", day)!!))
         assertEquals("missed", bare.with(bare.toggle("2026-12-19", day)!!, day).state("2026-12-19", day))
