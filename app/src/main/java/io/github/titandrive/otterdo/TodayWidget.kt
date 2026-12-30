@@ -144,9 +144,13 @@ class TodayWidget : AppWidgetProvider() {
                 rows.data = Uri.parse(rows.toUri(Intent.URI_INTENT_SCHEME))
                 v.setRemoteAdapter(R.id.list, rows)
                 val title = Lists.title(context, spec)
-                pen.write(v, R.id.title, title, R.color.mauve, 17f, pen.px(190f))
+                // A long one ends early in a narrow widget, or it would push the last button off the edge.
+                val buttons = pen.px(if (prefs.live) 146f else 194f)
+                val most = minOf(pen.px(190f), width - buttons - pen.px(38.2f)).coerceAtLeast(pen.px(40f))
+                pen.write(v, R.id.title, title, R.color.mauve, 17f, most)
+                if (!pen.draws && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) v.setInt(R.id.title, "setMaxWidth", most)
                 val open = Lists.rows(context, spec).open()
-                pen.count(v, width, title, pen.px(190f), pen.px(if (prefs.live) 146f else 194f), if (open == 0) "" else context.resources.getQuantityString(R.plurals.tasks_count, open, open))
+                pen.count(v, width, title, most, buttons, if (open == 0) "" else context.resources.getQuantityString(R.plurals.tasks_count, open, open))
                 v.setEmptyView(R.id.list, R.id.empty)
                 v.setPendingIntentTemplate(R.id.list, RowAction.template(context))
 

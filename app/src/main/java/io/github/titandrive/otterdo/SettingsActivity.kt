@@ -460,6 +460,29 @@ class SettingsActivity : ComponentActivity() {
                         version++
                     })
                 }
+                // Only the tasks widget has one.
+                if (!alone) {
+                    var otter by remember { mutableStateOf(prefs.otter) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { SettingLabel("Otter", "Shows once everything for today is finished") }
+                        // The very view the widget gets, so the choice can be seen with tasks still open.
+                        androidx.compose.runtime.key(otter, version) {
+                            Box(Modifier.size(64.dp)) {
+                                if (otter != AllDone.NONE) AndroidView(
+                                    factory = { c -> FrameLayout(c).apply { addView(AllDone.otter(c, otter).apply(c, this)) } },
+                                    modifier = Modifier.size(64.dp),
+                                )
+                            }
+                        }
+                    }
+                    PillSegmented(AllDone.OTTERS, otter, { it.replaceFirstChar(Char::uppercase) }) {
+                        otter = it
+                        prefs.otter = it
+                        // The preview above shows it too while the list is empty.
+                        version++
+                        TodayWidget.redrawAll(this@SettingsActivity)
+                    }
+                }
             }
         }
 
@@ -467,6 +490,7 @@ class SettingsActivity : ComponentActivity() {
         @Composable
         fun TasksCard() {
             SectionCard("This widget", R.drawable.ic_lines) {
+                if (shown != AppWidgetManager.INVALID_APPWIDGET_ID) ListOptions(version) { version++ }
                 var ahead by remember { mutableIntStateOf(prefs.daysAhead) }
                 var picking by remember { mutableStateOf(false) }
                 val name = { d: Int -> if (d == 0) "No limit" else if (d == 1) "1 day" else "$d days" }
@@ -477,37 +501,6 @@ class SettingsActivity : ComponentActivity() {
                     prefs.daysAhead = it
                     TodayWidget.redrawAll(this@SettingsActivity)
                     version++
-                }
-                // Of the one widget this page was opened for, as its menu has it.
-                if (shown != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                    var untimed by remember(version) { mutableStateOf(prefs.view(shown).untimedFirst) }
-                    SettingLabel("Show first each day")
-                    PillSegmented(listOf(false, true), untimed, { if (it) "Without a time" else "With a time" }) {
-                        untimed = it
-                        prefs.setView(shown, prefs.view(shown).copy(untimedFirst = it))
-                        TodayWidget.redrawAll(this@SettingsActivity)
-                        version++
-                    }
-                }
-                var otter by remember { mutableStateOf(prefs.otter) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { SettingLabel("Otter", "Shows once everything for today is finished") }
-                    // The very view the widget gets, so the choice can be seen with tasks still open.
-                    androidx.compose.runtime.key(otter, version) {
-                        Box(Modifier.size(64.dp)) {
-                            if (otter != AllDone.NONE) AndroidView(
-                                factory = { c -> FrameLayout(c).apply { addView(AllDone.otter(c, otter).apply(c, this)) } },
-                                modifier = Modifier.size(64.dp),
-                            )
-                        }
-                    }
-                }
-                PillSegmented(AllDone.OTTERS, otter, { it.replaceFirstChar(Char::uppercase) }) {
-                    otter = it
-                    prefs.otter = it
-                    // The preview above shows it too while the list is empty.
-                    version++
-                    TodayWidget.redrawAll(this@SettingsActivity)
                 }
                 var emptyTap by remember { mutableStateOf(prefs.emptyTap) }
                 SettingLabel("Tap on empty widget", "What opens when there are no tasks to show")
@@ -930,6 +923,62 @@ class SettingsActivity : ComponentActivity() {
                 // Nothing to choose for until it is set up.
                 LocationRow(to, projects, smart = true, enabled = false, label = "Default task location") {}
             }
+        }
+    }
+
+    /** What the one tasks widget this page was opened for lists, as its menu has it. */
+    @Composable
+    private fun ListOptions(version: Int, changed: () -> Unit) {
+        var spec by remember(version) { mutableStateOf(prefs.view(shown)) }
+        var open by remember { mutableStateOf("") }
+        val snapshot = remember(version) { Store.snapshot(this) }
+        val projects = remember(snapshot) {
+            if (snapshot == null) emptyList()
+            else listOf(ViewSpec.NO_PROJECT to getString(R.string.no_project)) + ProjectOrder.sorted(this, snapshot.projects.values.filter { !it.archived }).map { it.id to it.name }
+        }
+        val labels = remember(snapshot) { snapshot?.labels?.values.orEmpty().sortedBy { it.name.lowercase() }.map { it.id to it.name } }
+        fun set(new: ViewSpec) {
+            spec = new
+            prefs.setView(shown, new)
+            TodayWidget.redrawAll(this)
+            changed()
+        }
+        /** All, the one name, or how many; one that is gone does not count. */
+        fun picked(all: List<Pair<String, String>>, some: Set<String>): String = all.filter { it.first in some }.let { if (it.isEmpty()) getString(R.string.menu_all) else it.singleOrNull()?.second ?: "${it.size}" }
+
+        SettingLabel("List shown")
+        PillSegmented(listOf(ViewSpec.TODAY, ViewSpec.UPCOMING, ViewSpec.INBOX), spec.kind, { Lists.name(this, it) }) { set(spec.copy(kind = it)) }
+        // Every Inbox task is without a project.
+        if (projects.size > 1 && spec.kind != ViewSpec.INBOX) NavRow(title = getString(R.string.menu_projects), subtitle = null, value = picked(projects, spec.projects)) { open = "projects" }
+        if (labels.isNotEmpty()) NavRow(title = getString(R.string.menu_labels), subtitle = null, value = picked(labels, spec.labels)) { open = "labels" }
+        SwitchRow(getString(R.string.menu_hide_habits), spec.hideHabits) { set(spec.copy(hideHabits = it)) }
+        if (spec.kind == ViewSpec.TODAY) SwitchRow(getString(R.string.menu_parts), spec.parts) { set(spec.copy(parts = it)) }
+        // Nothing in the Inbox has a time.
+        if (spec.kind != ViewSpec.INBOX) {
+            SettingLabel("Show first each day")
+            PillSegmented(listOf(false, true), spec.untimedFirst, { if (it) "Without a time" else "With a time" }) { set(spec.copy(untimedFirst = it)) }
+        }
+        // The sheet ticks what is not hidden: here, what was picked.
+        val ids = projects.mapTo(HashSet()) { it.first }
+        val tags = labels.mapTo(HashSet()) { it.first }
+        when (open) {
+            "projects" -> ChecksSheet(
+                getString(R.string.menu_projects), projects, ids - spec.projects, icon = { if (it == ViewSpec.NO_PROJECT) R.drawable.ic_inbox else R.drawable.ic_hash },
+                // With every one ticked there is no narrowing, and a project made later is shown too.
+                onDismiss = { open = ""; if (spec.projects.containsAll(ids)) set(spec.copy(projects = emptySet())) },
+            ) { set(spec.copy(projects = ids - it)) }
+            "labels" -> ChecksSheet(getString(R.string.menu_labels), labels, tags - spec.labels, icon = { null }, onDismiss = { open = "" }) { set(spec.copy(labels = tags - it)) }
+        }
+    }
+
+    @Composable
+    private fun SwitchRow(label: String, on: Boolean, set: (Boolean) -> Unit) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { SettingLabel(label) }
+            Switch(checked = on, onCheckedChange = {
+                Haptics.click(this@SettingsActivity)
+                set(it)
+            })
         }
     }
 
