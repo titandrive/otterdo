@@ -10,7 +10,7 @@
     <FrameLayout
         android:id="@+id/check"
         android:layout_width="48dp"
-        android:layout_height="37dp">
+        android:layout_height="32dp">
         <ImageView
             android:id="@+id/ring"
             android:layout_width="18dp"
@@ -23,7 +23,7 @@
     <LinearLayout
         android:id="@+id/open"
         android:layout_width="0dp"
-        android:layout_height="37dp"
+        android:layout_height="32dp"
         android:layout_weight="1"
         android:gravity="center_vertical"
         android:orientation="horizontal">

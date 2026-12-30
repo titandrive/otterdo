@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Spaced as a task's row (widget_row). One habit: its ring (tap: log today), its name over its streak (tap: open), and its last seven days or this week's. -->
+<!-- One habit on one line, or two for a long name: its ring (tap: log today), its streak, its name and how much is done (tap: open), and its last seven days or this week's. -->
 <LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -24,39 +24,56 @@
         android:id="@+id/open"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:minHeight="32dp"
         android:layout_weight="1"
-        android:orientation="vertical"
-        android:paddingTop="3dp"
-        android:paddingBottom="2dp">
-        <TextView
-            android:id="@+id/habit_title"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <ImageView
+            android:id="@+id/flame"
+            android:layout_width="11dp"
+            android:layout_height="11dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_habit"
+            android:tint="@color/peach"
+            android:layout_marginEnd="3dp" />
+        <!-- Padded at its end to the widest streak of the list, so that the names stand under each other. -->
+        <FrameLayout
+            android:id="@+id/streak"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:fontFamily="sans-serif"
-            android:includeFontPadding="false"
-            android:maxLines="2"
-            android:textColor="@color/text"
-            android:textSize="13.75sp" />
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="-2dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-            <ImageView
-                android:id="@+id/flame"
-                android:layout_width="11dp"
-                android:layout_height="11dp"
-                android:layout_marginStart="1.4dp"
-                android:importantForAccessibility="no"
-                android:src="@drawable/ic_habit"
-                android:tint="@color/peach"
-                android:layout_marginEnd="3dp" />
+            android:layout_height="wrap_content">
             <TextView
                 android:id="@+id/habit_facts"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:textColor="@color/subtext1"
+                android:textSize="12.45sp" />
+        </FrameLayout>
+        <!-- As wide as the two are; when that is too much, the name gives way. -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <TextView
+                android:id="@+id/habit_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
+                android:maxLines="2"
+                android:textColor="@color/text"
+                android:textSize="13.75sp" />
+            <TextView
+                android:id="@+id/habit_amount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
                 android:ellipsize="end"
                 android:fontFamily="sans-serif"
                 android:includeFontPadding="false"

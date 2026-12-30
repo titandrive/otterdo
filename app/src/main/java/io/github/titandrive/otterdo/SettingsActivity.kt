@@ -1166,7 +1166,7 @@ private class WidgetPreview(context: Context, private val shown: Int, private va
                 Widgets.Kind.HABITS -> {
                     val rings = Prefs(context).habitRings(shown)
                     widget = HabitWidget.frame(context, shown, wide, preview = true).apply(context, this)
-                    fill(widget.findViewById(if (rings) R.id.rings else R.id.list), HabitWidget.lines(Habits.shown(context, shown).orEmpty(), !rings && Prefs(context).habitParts(shown)).take(4).mapIndexed { i, l -> HabitWidget.line(Look.of(context, shown), l, today, wide, rings, Prefs(context).habitWeek(shown), i == 0) })
+                    fill(widget.findViewById(if (rings) R.id.rings else R.id.list), HabitWidget.lines(Habits.shown(context, shown).orEmpty(), !rings && Prefs(context).habitParts(shown)).take(4).let { all -> all.mapIndexed { i, l -> HabitWidget.line(Look.of(context, shown), l, today, wide, rings, Prefs(context).habitWeek(shown), i == 0, streaks = HabitWidget.streaks(Look.of(context, shown), all)) } })
                 }
                 Widgets.Kind.ISSUES -> {
                     widget = IssueWidget.frame(context, shown, wide, preview = true).apply(context, this)

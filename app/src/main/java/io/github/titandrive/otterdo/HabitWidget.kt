@@ -183,8 +183,8 @@ class HabitWidget : AppWidgetProvider() {
             return v
         }
 
-        /** One habit, in the look [context] has ([Look]): a row with its last days, or with [rings] a large ring over its name. [small] is for a widget with little room: a line, or a smaller ring in one of [columns]. */
-        fun habit(context: Context, h: Habit, today: LocalDate, width: Int, rings: Boolean, week: java.time.DayOfWeek? = null, small: Boolean = false, columns: Int = 1): RemoteViews {
+        /** One habit, in the look [context] has ([Look]): a row with its last days, or with [rings] a large ring over its name. [small] is for a widget with little room: a line, or a smaller ring in one of [columns]. [streaks] is the room each row of the list leaves for its streak, px. */
+        fun habit(context: Context, h: Habit, today: LocalDate, width: Int, rings: Boolean, week: java.time.DayOfWeek? = null, small: Boolean = false, columns: Int = 1, streaks: Int = 0): RemoteViews {
             val pen = Pen(context)
             val day = today.toString()
             val layout = if (small && rings) (if (pen.draws) R.layout.widget_ring_small_drawn else R.layout.widget_ring_small)
@@ -221,26 +221,40 @@ class HabitWidget : AppWidgetProvider() {
             }
             if (!rings) v.setOnClickFillInIntent(R.id.days, RowAction.fillWeek(h.id))
 
-            val shown = if (rings) 0 else days(width, pen)
-            val room = if (rings) pen.px(76f) else width - pen.px(48f + 13.2f + shown * DAY + 6f)
             val checked = checked(h, state, open)
-            pen.write(v, R.id.habit_title, h.title.ifBlank { context.getString(R.string.habit) }, if (checked) R.color.muted else if (open) R.color.text else R.color.subtext0, if (rings) 12.45f else 13.75f, room, lines = if (rings) 1 else 2, center = rings, struck = checked)
-            val facts = facts(context, h, day, rings)
-            val streak = if (h.streak > 0) h.streak.toString() else context.getString(R.string.habit_no_streak)
-            // The large rings have room for one thing: how far today is, for a habit that is counted.
-            val said = if (rings) facts ?: streak else said(context, h, day)
-            val flame = !rings || facts == null
-            v.setViewVisibility(R.id.flame, if (flame) View.VISIBLE else View.GONE)
+            val name = h.title.ifBlank { context.getString(R.string.habit) }
+            val ink = if (checked) R.color.muted else if (open) R.color.text else R.color.subtext0
             v.tint(context, R.id.flame, if (h.streak > 0) R.color.peach else R.color.muted)
-            pen.write(v, R.id.habit_facts, said, R.color.subtext1, if (rings) 11.5f else 12.45f, room - if (flame) pen.px(15.4f) else 0)
-
-            if (!rings) {
-                v.setViewVisibility(R.id.days, if (shown > 0) View.VISIBLE else View.GONE)
-                // A day ahead is not there yet, whatever it will be.
-                for ((dot, d) in DOTS.zip(dates(today, week))) dot(context, v, dot, if (d > today) null else h.state(d.toString(), day), color)
+            if (rings) {
+                val room = pen.px(76f)
+                pen.write(v, R.id.habit_title, name, ink, 12.45f, room, center = true, struck = checked)
+                // There is room for one thing: how far today is, for a habit that is counted.
+                val facts = facts(context, h, day, true)
+                v.setViewVisibility(R.id.flame, if (facts == null) View.VISIBLE else View.GONE)
+                pen.write(v, R.id.habit_facts, facts ?: if (h.streak > 0) h.streak.toString() else context.getString(R.string.habit_no_streak), R.color.subtext1, 11.5f, room - if (facts == null) pen.px(15.4f) else 0)
+                return v
             }
+            val shown = days(width, pen)
+            val streak = pen.wide(h.streak.toString(), 12.45f)
+            val column = maxOf(streak, streaks)
+            pen.write(v, R.id.habit_facts, h.streak.toString(), if (h.streak > 0) R.color.subtext1 else R.color.muted, 12.45f, column)
+            v.setViewPadding(R.id.streak, 0, 0, column - streak + pen.px(8f), 0)
+            val room = width - pen.px(48f + 13.2f + shown * DAY + 6f + 14f + 8f) - column
+            // The numbers alone where the whole name would not stand beside it, and nothing where it still would not.
+            val amount = listOf(false, true).mapNotNull { facts(context, h, day, it)?.let { said -> "($said)" } }.firstOrNull { pen.wide(name, 13.75f) + pen.px(6f) + pen.wide(it, 12.45f) <= room }
+            v.setViewVisibility(R.id.habit_amount, if (amount == null) View.GONE else View.VISIBLE)
+            val said = if (amount == null) 0 else pen.wide(amount, 12.45f)
+            if (amount != null) pen.write(v, R.id.habit_amount, amount, R.color.subtext1, 12.45f, said)
+            pen.write(v, R.id.habit_title, name, ink, 13.75f, room - if (amount == null) 0 else said + pen.px(6f), lines = 2, struck = checked)
+
+            v.setViewVisibility(R.id.days, if (shown > 0) View.VISIBLE else View.GONE)
+            // A day ahead is not there yet, whatever it will be.
+            for ((dot, d) in DOTS.zip(dates(today, week))) dot(context, v, dot, if (d > today) null else h.state(d.toString(), day), color)
             return v
         }
+
+        /** How wide the widest streak of [lines] is, px: what each leaves for its own, for the names to line up. */
+        fun streaks(context: Context, lines: List<HabitLine>): Int = Pen(context).let { pen -> lines.maxOfOrNull { if (it is HabitLine.One) pen.wide(it.habit.streak.toString(), 12.45f) else 0 } ?: 0 }
 
         /** Checked today: done, or for one to avoid, slipped. */
         private fun checked(h: Habit, state: String?, open: Boolean): Boolean = open && if (h.avoid) state == DayState.SLIPPED else DayState.full(state)
@@ -298,9 +312,9 @@ class HabitWidget : AppWidgetProvider() {
         }
 
         /** One of [lines]. */
-        fun line(context: Context, line: HabitLine, today: LocalDate, width: Int, rings: Boolean, week: java.time.DayOfWeek?, first: Boolean, small: Boolean = false, columns: Int = 1): RemoteViews = when (line) {
+        fun line(context: Context, line: HabitLine, today: LocalDate, width: Int, rings: Boolean, week: java.time.DayOfWeek?, first: Boolean, small: Boolean = false, columns: Int = 1, streaks: Int = 0): RemoteViews = when (line) {
             is HabitLine.Part -> RowViews.part(context, line.part, width, first)
-            is HabitLine.One -> habit(context, line.habit, today, width, rings, week, small, columns)
+            is HabitLine.One -> habit(context, line.habit, today, width, rings, week, small, columns, streaks)
         }
 
         /** The days the dots stand for: the seven up to [today], or the week it is in from its [start] on. */
@@ -346,6 +360,7 @@ class HabitsFactory(private val context: Context, private val widget: Int, priva
     private val rings = kind != HabitsService.LIST
     private var small = false
     private var columns = 1
+    private var streaks = 0
 
     override fun onCreate() {}
     override fun onDestroy() {}
@@ -363,6 +378,7 @@ class HabitsFactory(private val context: Context, private val widget: Int, priva
             // The headings are left out where they would take the room of the habits.
             else -> HabitWidget.lines(habits, !rings && Prefs(context).habitParts(widget) && !(small && TodayWidget.height(context, widget) in 1 until 200))
         }
+        streaks = HabitWidget.streaks(Look.of(context, widget), lines)
     }
 
     override fun getCount(): Int = lines.size
@@ -371,7 +387,7 @@ class HabitsFactory(private val context: Context, private val widget: Int, priva
     // A habit in each of its ways and a time of day, each with the phone's font and with words drawn as pictures.
     override fun getViewTypeCount(): Int = 11
     override fun getLoadingView(): RemoteViews = RemoteViews(context.packageName, R.layout.widget_loading)
-    override fun getViewAt(position: Int): RemoteViews = lines.getOrNull(position)?.let { HabitWidget.line(Look.of(context, widget), it, today, width, rings, Prefs(context).habitWeek(widget), position == 0, small, columns) } ?: loadingView
+    override fun getViewAt(position: Int): RemoteViews = lines.getOrNull(position)?.let { HabitWidget.line(Look.of(context, widget), it, today, width, rings, Prefs(context).habitWeek(widget), position == 0, small, columns, streaks) } ?: loadingView
 }
 
 /** A line of the habits list: a time of day, or a habit under it. */
