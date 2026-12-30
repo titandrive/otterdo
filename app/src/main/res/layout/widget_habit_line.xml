@@ -61,6 +61,6 @@
             android:includeFontPadding="false"
             android:singleLine="true"
             android:textColor="@color/subtext1"
-            android:textSize="12.45sp" />
+            android:textSize="13.75sp" />
     </LinearLayout>
 </LinearLayout>

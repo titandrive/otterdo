@@ -215,8 +215,8 @@ class HabitWidget : AppWidgetProvider() {
                 v.setViewVisibility(R.id.habit_facts, if (streak) View.VISIBLE else View.GONE)
                 v.tint(context, R.id.flame, R.color.peach)
                 val said = h.streak.toString()
-                if (streak) pen.write(v, R.id.habit_facts, said, R.color.subtext1, 12.45f, pen.px(40f))
-                pen.write(v, R.id.habit_title, name, ink, 13.75f, width - pen.px(Pen.LEAD + 13.2f) - if (streak) pen.px(20f) + pen.wide(said, 12.45f) else 0, struck = checked)
+                if (streak) pen.write(v, R.id.habit_facts, said, R.color.subtext1, 13.75f, pen.px(40f))
+                pen.write(v, R.id.habit_title, name, ink, 13.75f, width - pen.px(Pen.LEAD + 13.2f) - if (streak) pen.px(20f) + pen.wide(said, 13.75f) else 0, struck = checked)
                 return v
             }
             if (!rings) v.setOnClickFillInIntent(R.id.days, RowAction.fillWeek(h.id))
@@ -235,9 +235,9 @@ class HabitWidget : AppWidgetProvider() {
                 return v
             }
             val shown = days(width, pen)
-            val streak = pen.wide(h.streak.toString(), 12.45f)
+            val streak = pen.wide(h.streak.toString(), 13.75f)
             val column = maxOf(streak, streaks)
-            pen.write(v, R.id.habit_facts, h.streak.toString(), if (h.streak > 0) R.color.subtext1 else R.color.muted, 12.45f, column)
+            pen.write(v, R.id.habit_facts, h.streak.toString(), if (h.streak > 0) R.color.subtext1 else R.color.muted, 13.75f, column)
             // Less the space after the streak: with a bullet in it, unless the names need that room.
             val most = width - pen.px(Pen.LEAD + 13.2f + shown * DAY + 6f + 14f) - column
             val bullet = most >= pen.px(105f)
@@ -247,10 +247,10 @@ class HabitWidget : AppWidgetProvider() {
             v.tint(context, R.id.bullet, R.color.muted)
             // The numbers alone where the whole name would not stand beside it, and nothing where it still would not.
             val says = if (state == DayState.SLIPPED) listOf(context.getString(R.string.habit_slipped)) else listOf(false, true).mapNotNull { facts(context, h, day, it) }
-            val amount = says.map { "($it)" }.firstOrNull { pen.wide(name, 13.75f) + pen.px(6f) + pen.wide(it, 12.45f) <= room }
+            val amount = says.map { "($it)" }.firstOrNull { pen.wide(name, 13.75f) + pen.px(6f) + pen.wide(it, 13.75f) <= room }
             v.setViewVisibility(R.id.habit_amount, if (amount == null) View.GONE else View.VISIBLE)
-            val said = if (amount == null) 0 else pen.wide(amount, 12.45f)
-            if (amount != null) pen.write(v, R.id.habit_amount, amount, R.color.subtext1, 12.45f, said)
+            val said = if (amount == null) 0 else pen.wide(amount, 13.75f)
+            if (amount != null) pen.write(v, R.id.habit_amount, amount, R.color.subtext1, 13.75f, said)
             pen.write(v, R.id.habit_title, name, ink, 13.75f, room - if (amount == null) 0 else said + pen.px(6f), lines = 2, struck = checked)
 
             v.setViewVisibility(R.id.days, if (shown > 0) View.VISIBLE else View.GONE)
@@ -260,7 +260,7 @@ class HabitWidget : AppWidgetProvider() {
         }
 
         /** How wide the widest streak of [lines] is, px: what each leaves for its own, for the names to line up. */
-        fun streaks(context: Context, lines: List<HabitLine>): Int = Pen(context).let { pen -> lines.maxOfOrNull { if (it is HabitLine.One) pen.wide(it.habit.streak.toString(), 12.45f) else 0 } ?: 0 }
+        fun streaks(context: Context, lines: List<HabitLine>): Int = Pen(context).let { pen -> lines.maxOfOrNull { if (it is HabitLine.One) pen.wide(it.habit.streak.toString(), 13.75f) else 0 } ?: 0 }
 
         /** Checked today: done, or for one to avoid, slipped. */
         private fun checked(h: Habit, state: String?, open: Boolean): Boolean = open && if (h.avoid) state == DayState.SLIPPED else DayState.full(state)
