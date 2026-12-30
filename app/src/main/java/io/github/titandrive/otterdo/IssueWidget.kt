@@ -369,15 +369,15 @@ class IssueWidget : AppWidgetProvider() {
                     v.tint(context, R.id.fold, R.color.muted)
                     v.setContentDescription(R.id.part, context.getString(if (line.folded) R.string.issues_unfold else R.string.issues_fold, line.name))
                     v.setOnClickFillInIntent(R.id.part, RowAction.fillRepo(RowAction.FOLD, id, line.id))
-                    pen.write(v, R.id.part_text, if (line.folded) "${line.name} \u00b7 ${line.count}" else line.name, R.color.subtext0, 12.45f, width - pen.px(48f + 13.2f + 24f))
+                    pen.write(v, R.id.part_text, if (line.folded) "${line.name} \u00b7 ${line.count}" else line.name, R.color.subtext0, 12.45f, width - pen.px(Pen.LEAD + 13.2f + 24f))
                 }
                 is Line.More -> RemoteViews(context.packageName, if (pen.draws) R.layout.widget_more_drawn else R.layout.widget_more).also { v ->
                     v.setOnClickFillInIntent(R.id.more, RowAction.fillRepo(RowAction.MORE, id, line.id))
-                    pen.write(v, R.id.more_text, if (line.count > 0) context.getString(R.string.issues_more, line.count) else context.getString(R.string.issues_fewer), R.color.mauve, 12.45f, width - pen.px(48f + 13.2f))
+                    pen.write(v, R.id.more_text, if (line.count > 0) context.getString(R.string.issues_more, line.count) else context.getString(R.string.issues_fewer), R.color.mauve, 12.45f, width - pen.px(Pen.LEAD + 13.2f))
                 }
                 is Line.One -> RemoteViews(context.packageName, if (pen.draws) R.layout.widget_issue_drawn else R.layout.widget_issue).also { v ->
                     val r = line.row
-                    val room = width - pen.px(48f + 13.2f)
+                    val room = width - pen.px(Pen.LEAD + 13.2f)
                     v.setImageViewResource(R.id.ring, if (r.done) R.drawable.ic_ring_done else R.drawable.ic_issue)
                     v.tint(context, R.id.ring, if (r.done) R.color.muted else R.color.green)
                     v.setContentDescription(R.id.check, context.getString(if (r.done) R.string.habit_undo else R.string.issue_done, r.title))

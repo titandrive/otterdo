@@ -9,7 +9,8 @@
     android:paddingEnd="13.2dp">
     <FrameLayout
         android:id="@+id/check"
-        android:layout_width="48dp"
+        android:layout_width="@dimen/row_lead"
+        android:paddingStart="@dimen/row_lead_pad"
         android:layout_height="match_parent">
         <ImageView
             android:id="@+id/ring"

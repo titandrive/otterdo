@@ -300,6 +300,9 @@ class RowsFactory(private val context: Context, private val widget: Int) : Remot
 
 /** The lines of the list. */
 object RowViews {
+    /** How far a sub-task stands in from its task, dp: its ring is then under the first letters of that one. */
+    private const val INDENT = 21f
+
     fun line(context: Context, line: Line, today: LocalDate, width: Int, first: Boolean): RemoteViews = when (line) {
         is Line.Task -> build(context, line.row, today, width)
         is Line.Heading -> heading(context, line, today, width, first)
@@ -320,7 +323,7 @@ object RowViews {
         v.setViewPadding(R.id.part, 0, if (first) 0 else pen.px(6f), pen.px(13.2f), pen.px(1f))
         v.setImageViewResource(R.id.part_icon, icon)
         v.tint(context, R.id.part_icon, R.color.muted)
-        pen.write(v, R.id.part_text, context.getString(name), R.color.subtext0, 12.45f, width - pen.px(48f + 13.2f))
+        pen.write(v, R.id.part_text, context.getString(name), R.color.subtext0, 12.45f, width - pen.px(Pen.LEAD + 13.2f))
         return v
     }
 
@@ -328,7 +331,7 @@ object RowViews {
     private fun clear(context: Context, width: Int): RemoteViews {
         val pen = Pen(context)
         val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_clear_drawn else R.layout.widget_clear)
-        pen.write(v, R.id.clear_text, context.getString(R.string.clear_today), R.color.green, 13.75f, width - pen.px(48f + 13.2f))
+        pen.write(v, R.id.clear_text, context.getString(R.string.clear_today), R.color.green, 13.75f, width - pen.px(Pen.LEAD + 13.2f))
         v.tint(context, R.id.clear_icon, R.color.green)
         return v
     }
@@ -353,7 +356,7 @@ object RowViews {
         val pen = Pen(context)
         val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_row_drawn else R.layout.widget_row)
         // What is left of the line, for words that are pictures: they do not give way by themselves.
-        val room = width - pen.px(48f + 13.2f) - pen.px(minOf(r.depth, 3) * 28f)
+        val room = width - pen.px(Pen.LEAD + 13.2f) - pen.px(minOf(r.depth, 3) * INDENT)
         var under = room - pen.px(12f)
         // The colours the layout names, said again: the launcher draws this and knows no theme.
         v.tint(context, R.id.alarm, R.color.subtext1)
@@ -384,7 +387,7 @@ object RowViews {
         // A sub-task is set in under its parent. With nothing to say under the title, a row is one low line.
         val d = context.resources.displayMetrics.density
         val low = label == null && r.reminders == 0 && r.labels.isEmpty() && !r.waiting
-        v.setViewPadding(R.id.line, (minOf(r.depth, 3) * 28 * d).toInt(), 0, 0, 0)
+        v.setViewPadding(R.id.line, (minOf(r.depth, 3) * INDENT * d).toInt(), 0, 0, 0)
         v.setViewPadding(R.id.open, 0, ((if (low) 6f else 3f) * d).toInt(), (13.2f * d).toInt(), ((if (low) 6f else 2f) * d).toInt())
         v.setViewVisibility(R.id.details, if (low) View.GONE else View.VISIBLE)
 

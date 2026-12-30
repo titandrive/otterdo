@@ -216,7 +216,7 @@ class HabitWidget : AppWidgetProvider() {
                 v.tint(context, R.id.flame, R.color.peach)
                 val said = h.streak.toString()
                 if (streak) pen.write(v, R.id.habit_facts, said, R.color.subtext1, 12.45f, pen.px(40f))
-                pen.write(v, R.id.habit_title, name, ink, 13.75f, width - pen.px(48f + 13.2f) - if (streak) pen.px(20f) + pen.wide(said, 12.45f) else 0, struck = checked)
+                pen.write(v, R.id.habit_title, name, ink, 13.75f, width - pen.px(Pen.LEAD + 13.2f) - if (streak) pen.px(20f) + pen.wide(said, 12.45f) else 0, struck = checked)
                 return v
             }
             if (!rings) v.setOnClickFillInIntent(R.id.days, RowAction.fillWeek(h.id))
@@ -239,7 +239,7 @@ class HabitWidget : AppWidgetProvider() {
             val column = maxOf(streak, streaks)
             pen.write(v, R.id.habit_facts, h.streak.toString(), if (h.streak > 0) R.color.subtext1 else R.color.muted, 12.45f, column)
             // Less the space after the streak: with a bullet in it, unless the names need that room.
-            val most = width - pen.px(48f + 13.2f + shown * DAY + 6f + 14f) - column
+            val most = width - pen.px(Pen.LEAD + 13.2f + shown * DAY + 6f + 14f) - column
             val bullet = most >= pen.px(105f)
             val room = most - pen.px(if (bullet) 15f else 8f)
             v.setViewPadding(R.id.streak, 0, 0, column - streak + pen.px(if (bullet) 6f else 8f), 0)

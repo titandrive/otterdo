@@ -241,6 +241,9 @@ class Pen(private val context: Context) {
     }
 
     companion object {
+        /** Where the words of a widget's row start, after the box with its ring, dp: @dimen/row_lead. */
+        const val LEAD = 41f
+
         /** Whether [text] has emoji or other signs that come in colours. */
         fun coloured(text: String): Boolean = text.codePoints().anyMatch { it >= 0x1F000 || it in 0x2600..0x27BF || it in 0x2B00..0x2BFF || it in 0x231A..0x23FF || it == 0xFE0F }
     }

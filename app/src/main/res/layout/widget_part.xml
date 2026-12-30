@@ -11,7 +11,8 @@
     android:paddingBottom="1dp">
     <ImageView
         android:id="@+id/part_icon"
-        android:layout_width="48dp"
+        android:layout_width="@dimen/row_lead"
+        android:paddingStart="@dimen/row_lead_pad"
         android:layout_height="14dp"
         android:importantForAccessibility="no"
         android:scaleType="fitCenter"

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The box a widget's row starts with, for its ring or icon: 15dp, the ring's 18dp, 8dp. Its words start after it. Pen.LEAD is the same. -->
+    <dimen name="row_lead">41dp</dimen>
+    <!-- What makes the middle of the box the middle of the ring. -->
+    <dimen name="row_lead_pad">7dp</dimen>
+</resources>

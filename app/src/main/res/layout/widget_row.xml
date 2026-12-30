@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    One task: a 48dp box holding the ring (tap: complete), then the title over a line with the due
+    One task: a box holding the ring (tap: complete), then the title over a line with the due
     date, repeat mark, reminders and labels on the left and the project on the right (tap: open).
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -16,7 +16,8 @@
 
         <FrameLayout
             android:id="@+id/check"
-            android:layout_width="48dp"
+            android:layout_width="@dimen/row_lead"
+            android:paddingStart="@dimen/row_lead_pad"
             android:layout_height="match_parent"
             android:contentDescription="@string/complete">
 
