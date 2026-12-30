@@ -318,8 +318,8 @@ class HabitWidget : AppWidgetProvider() {
         }
 
         /** One of [lines]. */
-        fun line(context: Context, line: HabitLine, today: LocalDate, width: Int, rings: Boolean, week: java.time.DayOfWeek?, first: Boolean, small: Boolean = false, columns: Int = 1, streaks: Int = 0): RemoteViews = when (line) {
-            is HabitLine.Part -> RowViews.part(context, line.part, width, first)
+        fun line(context: Context, line: HabitLine, today: LocalDate, width: Int, rings: Boolean, week: java.time.DayOfWeek?, small: Boolean = false, columns: Int = 1, streaks: Int = 0): RemoteViews = when (line) {
+            is HabitLine.Part -> RowViews.part(context, line.part, width)
             is HabitLine.One -> habit(context, line.habit, today, width, rings, week, small, columns, streaks)
         }
 
@@ -393,7 +393,7 @@ class HabitsFactory(private val context: Context, private val widget: Int, priva
     // A habit in each of its ways and a time of day, each with the phone's font and with words drawn as pictures.
     override fun getViewTypeCount(): Int = 11
     override fun getLoadingView(): RemoteViews = RemoteViews(context.packageName, R.layout.widget_loading)
-    override fun getViewAt(position: Int): RemoteViews = lines.getOrNull(position)?.let { HabitWidget.line(Look.of(context, widget), it, today, width, rings, Prefs(context).habitWeek(widget), position == 0, small, columns, streaks) } ?: loadingView
+    override fun getViewAt(position: Int): RemoteViews = lines.getOrNull(position)?.let { HabitWidget.line(Look.of(context, widget), it, today, width, rings, Prefs(context).habitWeek(widget), small, columns, streaks) } ?: loadingView
 }
 
 /** A line of the habits list: a time of day, or a habit under it. */

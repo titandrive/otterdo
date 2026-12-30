@@ -52,7 +52,7 @@ class PreviewActivity : Activity() {
             override fun getCount() = rows.size
             override fun getItem(position: Int) = rows[position]
             override fun getItemId(position: Int) = position.toLong()
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View = RowViews.line(this@PreviewActivity, rows[position], today, wide, first = position == 0).apply(this@PreviewActivity, parent)
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View = RowViews.line(this@PreviewActivity, rows[position], today, wide).apply(this@PreviewActivity, parent)
         }
         widget.findViewById<View>(R.id.empty).visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
         list.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE

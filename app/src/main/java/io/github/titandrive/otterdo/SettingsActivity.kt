@@ -1162,18 +1162,18 @@ private class WidgetPreview(context: Context, private val shown: Int, private va
                 Widgets.Kind.TASKS -> {
                     val rows = Lists.lines(context, shown, today).take(4)
                     widget = TodayWidget.frame(context, shown, wide).apply(context, this)
-                    fill(widget.findViewById(R.id.list), rows.map { RowViews.line(context, it, today, wide, first = it === rows[0]) })
+                    fill(widget.findViewById(R.id.list), rows.map { RowViews.line(context, it, today, wide) })
                     widget.findViewById<View>(R.id.list).visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
                     widget.findViewById<View>(R.id.empty).visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
                 }
                 Widgets.Kind.HABITS -> {
                     val rings = Prefs(context).habitRings(shown)
                     widget = HabitWidget.frame(context, shown, wide, preview = true).apply(context, this)
-                    fill(widget.findViewById(if (rings) R.id.rings else R.id.list), HabitWidget.lines(Habits.shown(context, shown).orEmpty(), !rings && Prefs(context).habitParts(shown)).take(4).let { all -> all.mapIndexed { i, l -> HabitWidget.line(Look.of(context, shown), l, today, wide, rings, Prefs(context).habitWeek(shown), i == 0, streaks = HabitWidget.streaks(Look.of(context, shown), all)) } })
+                    fill(widget.findViewById(if (rings) R.id.rings else R.id.list), HabitWidget.lines(Habits.shown(context, shown).orEmpty(), !rings && Prefs(context).habitParts(shown)).take(4).let { all -> all.map { l -> HabitWidget.line(Look.of(context, shown), l, today, wide, rings, Prefs(context).habitWeek(shown), streaks = HabitWidget.streaks(Look.of(context, shown), all)) } })
                 }
                 Widgets.Kind.ISSUES -> {
                     widget = IssueWidget.frame(context, shown, wide, preview = true).apply(context, this)
-                    fill(widget.findViewById(R.id.list), IssueWidget.lines(context, shown).take(5).mapIndexed { i, l -> IssueWidget.line(Look.of(context, shown), shown, l, wide, i == 0) })
+                    fill(widget.findViewById(R.id.list), IssueWidget.lines(context, shown).take(5).map { IssueWidget.line(Look.of(context, shown), shown, it, wide) })
                 }
             }
             addView(widget, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))

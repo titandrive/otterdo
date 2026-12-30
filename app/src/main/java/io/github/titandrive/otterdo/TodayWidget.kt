@@ -295,7 +295,7 @@ class RowsFactory(private val context: Context, private val widget: Int) : Remot
     override fun getLoadingView(): RemoteViews = RemoteViews(context.packageName, R.layout.widget_loading)
 
     override fun getViewAt(position: Int): RemoteViews =
-        lines.getOrNull(position)?.let { RowViews.line(context, it, today, width, first = position == 0) } ?: loadingView
+        lines.getOrNull(position)?.let { RowViews.line(context, it, today, width) } ?: loadingView
 }
 
 /** The lines of the list. */
@@ -303,15 +303,15 @@ object RowViews {
     /** How far a sub-task stands in from its task, dp: its ring is then under the first letters of that one. */
     private const val INDENT = 21f
 
-    fun line(context: Context, line: Line, today: LocalDate, width: Int, first: Boolean): RemoteViews = when (line) {
+    fun line(context: Context, line: Line, today: LocalDate, width: Int): RemoteViews = when (line) {
         is Line.Task -> build(context, line.row, today, width)
-        is Line.Heading -> heading(context, line, today, width, first)
-        is Line.Part -> part(context, line.part, width, first)
+        is Line.Heading -> heading(context, line, today, width)
+        is Line.Part -> part(context, line.part, width)
         Line.Clear -> clear(context, width)
     }
 
     /** A part of today: its sign where a task has its ring, and its name, lighter than a day's heading. */
-    fun part(context: Context, part: String, width: Int, first: Boolean): RemoteViews {
+    fun part(context: Context, part: String, width: Int): RemoteViews {
         val pen = Pen(context)
         val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_part_drawn else R.layout.widget_part)
         val (icon, name) = when (part) {
@@ -320,7 +320,7 @@ object RowViews {
             DayPart.EVENING -> R.drawable.ic_moon to R.string.evening
             else -> R.drawable.ic_cal to R.string.any_time
         }
-        v.setViewPadding(R.id.part, 0, if (first) 0 else pen.px(6f), pen.px(13.2f), pen.px(1f))
+        v.setViewPadding(R.id.part, 0, pen.px(6f), pen.px(13.2f), pen.px(1f))
         v.setImageViewResource(R.id.part_icon, icon)
         v.tint(context, R.id.part_icon, R.color.muted)
         pen.write(v, R.id.part_text, context.getString(name), R.color.subtext0, 12.45f, width - pen.px(Pen.LEAD + 13.2f))
@@ -337,14 +337,14 @@ object RowViews {
     }
 
     /** The heading of a [Row.group]: Overdue, or the day as "Today · Tuesday · Dec 22". */
-    private fun heading(context: Context, line: Line.Heading, today: LocalDate, width: Int, first: Boolean): RemoteViews {
+    private fun heading(context: Context, line: Line.Heading, today: LocalDate, width: Int): RemoteViews {
         val late = line.group == Row.OVERDUE
         val said = if (late) context.getString(R.string.overdue) else Dates.heading(context, line.group, today)
         val pen = Pen(context)
         val v = RemoteViews(context.packageName, if (pen.draws) R.layout.widget_heading_drawn else R.layout.widget_heading)
-        // The space over a heading sets it off from the day before; the first has the header over it.
+        // The space over a heading sets it off from the day before.
         val d = context.resources.displayMetrics.density
-        v.setViewPadding(R.id.heading_text, (16 * d).toInt(), if (first) 0 else (6 * d).toInt(), (13.2f * d).toInt(), 0)
+        v.setViewPadding(R.id.heading_text, (16 * d).toInt(), (6 * d).toInt(), (13.2f * d).toInt(), 0)
         pen.write(
             v, R.id.heading_text, said, if (late) R.color.red else R.color.subtext1, 12.45f, width - pen.px(29.2f), bold = true,
         )
@@ -418,11 +418,11 @@ object RowViews {
 /**
  * Shows the header of any of the widgets, or leaves it out. What stands above the list then keeps it
  * off the edge of the background; with none to be seen ([bare]) the list starts at the very top, and
- * one that starts with a [row], which has room of its own over its words, a little above that. The
- * layouts draw the list up by 6dp, which comes off this.
+ * one that starts with a [row] a little above that. The layouts draw the list up by 12dp, which comes
+ * off this: a heading has 6dp of its own over it, a row next to nothing.
  */
 fun RemoteViews.header(hidden: Boolean, pen: Pen, bare: Boolean, row: Boolean) {
-    setViewPadding(R.id.no_header, 0, pen.px(if (!bare) 12f else if (row) 2f else 6f), 0, 0)
+    setViewPadding(R.id.no_header, 0, pen.px((if (!bare) 12f else if (row) 2f else 6f) + if (row) 6f else 0f), 0, 0)
     setViewVisibility(R.id.header, if (hidden) View.GONE else View.VISIBLE)
     setViewVisibility(R.id.no_header, if (hidden) View.VISIBLE else View.GONE)
 }

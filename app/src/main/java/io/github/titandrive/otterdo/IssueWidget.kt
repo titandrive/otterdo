@@ -358,11 +358,11 @@ class IssueWidget : AppWidgetProvider() {
         fun path(rows: List<Row>): String = rows.map { it.projectId }.distinct().singleOrNull()?.let { "/project/" + Uri.encode(it) } ?: "/projects"
 
         /** A [line] of the widget [id]. */
-        fun line(context: Context, id: Int, line: Line, width: Int, first: Boolean): RemoteViews {
+        fun line(context: Context, id: Int, line: Line, width: Int): RemoteViews {
             val pen = Pen(context)
             return when (line) {
                 is Line.Repo -> RemoteViews(context.packageName, if (pen.draws) R.layout.widget_repo_drawn else R.layout.widget_repo).also { v ->
-                    v.setViewPadding(R.id.part, 0, if (first) 0 else pen.px(6f), pen.px(13.2f), pen.px(if (line.folded) 5f else 1f))
+                    v.setViewPadding(R.id.part, 0, pen.px(6f), pen.px(13.2f), pen.px(if (line.folded) 5f else 1f))
                     v.setImageViewResource(R.id.part_icon, if (line.provider == "github") R.drawable.ic_github else R.drawable.ic_repo)
                     v.tint(context, R.id.part_icon, R.color.muted)
                     v.setImageViewResource(R.id.fold, if (line.folded) R.drawable.ic_chevron_right else R.drawable.ic_chevron_down)
@@ -451,5 +451,5 @@ class IssuesFactory(private val context: Context, private val widget: Int) : Rem
     // A repository, an issue and the rest of them, each with the phone's font and with words drawn as pictures, and the loading row.
     override fun getViewTypeCount(): Int = 7
     override fun getLoadingView(): RemoteViews = RemoteViews(context.packageName, R.layout.widget_loading)
-    override fun getViewAt(position: Int): RemoteViews = lines.getOrNull(position)?.let { IssueWidget.line(Look.of(context, widget), widget, it, width, position == 0) } ?: loadingView
+    override fun getViewAt(position: Int): RemoteViews = lines.getOrNull(position)?.let { IssueWidget.line(Look.of(context, widget), widget, it, width) } ?: loadingView
 }
