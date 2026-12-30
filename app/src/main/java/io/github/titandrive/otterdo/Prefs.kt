@@ -318,10 +318,14 @@ class Prefs(context: Context) {
         get() = p.getString("taskButtonsHidden", null).orEmpty()
         set(v) = p.edit().putString("taskButtonsHidden", v).apply()
 
-    /** The day weeks begin with and "Next week" means, 1 (Monday) to 7 (Sunday); the phone's own until chosen. */
+    /** The day weeks begin with where a task's date is picked, and "Next week" means, 1 (Monday) to 7 (Sunday); the phone's own until chosen. */
     var weekStart: Int
         get() = p.getInt("weekStart", java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek.value)
-        set(v) = p.edit().putInt("weekStart", v.coerceIn(1, 7)).apply()
+        set(v) {
+            // The habits widgets went by this one too until they chose: they stay with what it was.
+            val before = weekStart
+            p.edit().apply { if (!p.contains("habitWeekStart")) putInt("habitWeekStart", before) }.putInt("weekStart", v.coerceIn(1, 7)).apply()
+        }
 
     /** The day "This weekend" means, 1 (Monday) to 7 (Sunday); Saturday until chosen. */
     var weekend: Int
@@ -355,8 +359,8 @@ class Prefs(context: Context) {
 
     fun setHabitWeekly(id: Int, on: Boolean) = p.edit().putBoolean("weekly.$id", on).apply()
 
-    /** The day its week starts on, 1 for Monday: OpenTodo's until one is chosen. */
-    fun habitWeekStart(id: Int): Int = p.getInt("weekFrom.$id", weekStart).coerceIn(1, 7)
+    /** The day its week starts on, 1 for Monday, whatever the tasks' calendar has. */
+    fun habitWeekStart(id: Int): Int = p.getInt("weekFrom.$id", p.getInt("habitWeekStart", weekStart)).coerceIn(1, 7)
 
     fun setHabitWeekStart(id: Int, day: Int) = p.edit().putInt("weekFrom.$id", day).apply()
 

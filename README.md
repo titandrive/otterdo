@@ -23,7 +23,7 @@ Not affiliated with OpenTodo.
 3. In OpenTodo, go to **Settings → Integrations → API tokens → New token** and give it full access.
 4. Tap the widget, enter your server's address and the token, and tap **Connect**.
 
-The app lists your widgets, each with a page of its own, and what they share: the server, notifications, the calendar and updates. Quick add and Yapper are on the page of the tasks widget. Long-press a widget and choose to configure it to go straight to its page. Each habits and issues widget has a theme, font, size and opacity of its own; the main widget's are also those of the app's panes. Any of them can go without its header, to take less room.
+The app lists your widgets, each with a page of its own, and what they share: the server, notifications and updates. Quick add, Yapper and the calendar are on the page of the tasks widget. Long-press a widget and choose to configure it to go straight to its page. Each habits and issues widget has a theme, font, size and opacity of its own; the main widget's are also those of the app's panes. Any of them can go without its header, to take less room.
 
 ## The task widget
 

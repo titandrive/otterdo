@@ -64,7 +64,7 @@ import java.time.LocalDate
 import java.util.concurrent.Executors
 import kotlinx.coroutines.delay
 
-/** The pages of [SettingsActivity]: the first one, a widget's, those of what all widgets share, which the first lists, and those of the main widget's ways to add a task. */
+/** The pages of [SettingsActivity]: the first one, a widget's, those of what all widgets share, which the first lists, and those of the main widget: its ways to add a task, and the calendar its dates are picked from. */
 enum class Page(val title: String, val icon: Int) {
     HOME("", 0),
     WIDGET("", 0),
@@ -576,7 +576,7 @@ class SettingsActivity : ComponentActivity() {
                             if (shown == AppWidgetManager.INVALID_APPWIDGET_ID) QuietButton("Add to home screen") { add(kind) }
                             if (!connected) ServerCard()
                             if (alone) OwnCard(version) { version++ } else {
-                                PlainCard { for (p in listOf(Page.QUICK_ADD, Page.YAPPER)) PageRow(p, version) }
+                                PlainCard { for (p in listOf(Page.QUICK_ADD, Page.YAPPER, Page.CALENDAR)) PageRow(p, version) }
                                 TasksCard()
                             }
                             AppearanceCard()
@@ -707,7 +707,7 @@ class SettingsActivity : ComponentActivity() {
     private fun AppRows(version: Int, connected: Boolean) {
         RowsCard("App") {
             if (connected) PageRow(Page.SERVER, version)
-            for (p in listOf(Page.NOTIFICATIONS, Page.CALENDAR, Page.UPDATES)) PageRow(p, version)
+            for (p in listOf(Page.NOTIFICATIONS, Page.UPDATES)) PageRow(p, version)
             var haptics by remember { mutableStateOf(prefs.haptics) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconTile(R.drawable.ic_vibrate)
