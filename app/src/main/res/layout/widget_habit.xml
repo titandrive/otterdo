@@ -53,6 +53,14 @@
                 android:textColor="@color/subtext1"
                 android:textSize="12.45sp" />
         </FrameLayout>
+        <ImageView
+            android:id="@+id/bullet"
+            android:layout_width="3dp"
+            android:layout_height="3dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_bullet"
+            android:tint="@color/muted"
+            android:layout_marginEnd="6dp" />
         <!-- As wide as the two are; when that is too much, the name gives way. -->
         <LinearLayout
             android:layout_width="wrap_content"

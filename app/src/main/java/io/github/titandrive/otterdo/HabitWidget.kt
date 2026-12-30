@@ -238,8 +238,13 @@ class HabitWidget : AppWidgetProvider() {
             val streak = pen.wide(h.streak.toString(), 12.45f)
             val column = maxOf(streak, streaks)
             pen.write(v, R.id.habit_facts, h.streak.toString(), if (h.streak > 0) R.color.subtext1 else R.color.muted, 12.45f, column)
-            v.setViewPadding(R.id.streak, 0, 0, column - streak + pen.px(8f), 0)
-            val room = width - pen.px(48f + 13.2f + shown * DAY + 6f + 14f + 8f) - column
+            // Less the space after the streak: with a bullet in it, unless the names need that room.
+            val most = width - pen.px(48f + 13.2f + shown * DAY + 6f + 14f) - column
+            val bullet = most >= pen.px(105f)
+            val room = most - pen.px(if (bullet) 15f else 8f)
+            v.setViewPadding(R.id.streak, 0, 0, column - streak + pen.px(if (bullet) 6f else 8f), 0)
+            v.setViewVisibility(R.id.bullet, if (bullet) View.VISIBLE else View.GONE)
+            v.tint(context, R.id.bullet, R.color.muted)
             // The numbers alone where the whole name would not stand beside it, and nothing where it still would not.
             val says = if (state == DayState.SLIPPED) listOf(context.getString(R.string.habit_slipped)) else listOf(false, true).mapNotNull { facts(context, h, day, it) }
             val amount = says.map { "($it)" }.firstOrNull { pen.wide(name, 13.75f) + pen.px(6f) + pen.wide(it, 12.45f) <= room }
