@@ -127,7 +127,7 @@ class HabitActivity : SheetActivity() {
         }, LinearLayout.LayoutParams(px(48f), px(48f)))
         addView(text(getString(R.string.today), R.color.text, 15f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         step(R.drawable.ic_minus, R.string.habit_less, -h.step, h.amount(day) > 0)
-        addView(text(getString(R.string.habit_amount, HabitWidget.number(h.amount(day)), HabitWidget.number(h.goal), h.unit).trim(), R.color.text, 15f))
+        addView(text(HabitWidget.amount(this@HabitActivity, h, day), R.color.text, 15f))
         step(R.drawable.ic_plus, R.string.habit_more, h.step, true)
     }
 }

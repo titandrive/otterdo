@@ -248,12 +248,22 @@ class HabitWidget : AppWidgetProvider() {
         /** The streak, and how far today or the week is. */
         fun said(context: Context, h: Habit, day: String): String = listOfNotNull(if (h.streak > 0) h.streak.toString() else context.getString(R.string.habit_no_streak), facts(context, h, day, false)).joinToString(" · ")
 
-        /** "5 of 8 glasses", or "2 of 3 this week"; [short] is the numbers alone. */
+        /** "5 of 8 glasses", or "2 of 3 this week", and past the goal "10 glasses" or "4 this week"; [short] is the numbers alone. */
         private fun facts(context: Context, h: Habit, day: String, short: Boolean): String? = when {
-            h.goal > 0 -> context.getString(R.string.habit_amount, number(h.amount(day)), number(h.goal), if (short) "" else h.unit).trim()
+            h.goal > 0 -> amount(context, h, day, short)
+            h.target > 0 && h.kept > h.target -> if (short) h.kept.toString() else context.getString(if (h.period == "month") R.string.habit_goal_month else R.string.habit_goal_week, h.kept)
             h.target > 0 && short -> context.getString(R.string.habit_amount, h.kept.toString(), h.target.toString(), "").trim()
             h.target > 0 -> context.getString(if (h.period == "month") R.string.habit_month else R.string.habit_week, h.kept, h.target)
             else -> null
+        }
+
+        /** How much of its goal a habit that is counted has on [day]; past it, how much there is. */
+        fun amount(context: Context, h: Habit, day: String, short: Boolean = false): String {
+            val n = h.amount(day)
+            // As it is shown: 2.04 of 2 is not past it.
+            if (Math.round((n - h.goal) * 10) <= 0) return context.getString(R.string.habit_amount, number(n), number(h.goal), if (short) "" else h.unit).trim()
+            // A goal of one has its unit in the singular; any other is written as more than one already.
+            return if (short) number(n) else "${number(n)} ${if (h.goal == 1.0) Units.many(h.unit) else h.unit}".trim()
         }
 
         fun number(n: Double): String = if (n == Math.floor(n)) n.toLong().toString() else "%.1f".format(n)
@@ -368,4 +378,23 @@ class HabitsFactory(private val context: Context, private val widget: Int, priva
 sealed interface HabitLine {
     data class Part(val part: String) : HabitLine
     data class One(val habit: Habit) : HabitLine
+}
+
+/** The units people count a habit in, as they wrote them. */
+object Units {
+    /** Not said with an s: short forms, and what is not counted by the piece. */
+    private val SAME = setOf("min", "mins", "sec", "cal", "kcal", "gal", "tsp", "tbsp", "kms", "lbs", "mph", "kph", "bpm", "feet", "water", "milk", "juice", "food", "fruit", "work", "time", "sleep", "exercise", "reading", "people", "percent")
+
+    /** [unit] for more than one: "cup" as "cups". Only a plain English word; any other stays as it is. */
+    fun many(unit: String): String {
+        val u = unit.trim()
+        val low = u.lowercase()
+        if (java.util.Locale.getDefault().language != "en" || low in SAME || u.length < 3 || u.any { it !in 'a'..'z' && it !in 'A'..'Z' } || u == u.uppercase()) return u
+        return when {
+            low.endsWith("ss") || low.endsWith("x") || low.endsWith("ch") || low.endsWith("sh") -> u + "es"
+            low.endsWith("s") -> u
+            low.endsWith("y") && low[low.length - 2] !in "aeiou" -> u.dropLast(1) + "ies"
+            else -> u + "s"
+        }
+    }
 }

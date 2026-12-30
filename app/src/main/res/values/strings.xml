@@ -52,6 +52,9 @@
     <string name="habit_log">Log %1$s</string>
     <string name="habit_undo">Undo %1$s</string>
     <string name="habit_amount">%1$s of %2$s %3$s</string>
+    <!-- Past the goal, which the full ring says is met. -->
+    <string name="habit_goal_week">%1$d this week</string>
+    <string name="habit_goal_month">%1$d this month</string>
     <string name="habit_week">%1$d of %2$d this week</string>
     <string name="habit_month">%1$d of %2$d this month</string>
     <string name="menu_habits">Habits shown</string>
