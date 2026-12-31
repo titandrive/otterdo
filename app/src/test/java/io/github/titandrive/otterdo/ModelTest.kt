@@ -623,6 +623,38 @@ class ModelTest {
     }
 
     @Test
+    fun theInboxCanKeepDatedTasksAndShowWhatIsLacking() {
+        val tag = JSONArray().put("l1")
+        val s = snapshot(
+            task("plain", "position" to 1.0),
+            task("tagged", "position" to 2.0, "labels" to tag),
+            task("dated", "position" to 3.0, "due" to due("2026-12-20")),
+            task("both", "position" to 4.0, "due" to due("2026-12-20"), "labels" to tag),
+            // Goes where its parent goes, whatever it has or lacks itself.
+            task("step", "position" to 5.0, "parent_id" to "both"),
+            task("someday", "position" to 6.0, "start" to "someday"),
+            task("placed", "project_id" to "p"),
+            task("child-of-placed", "parent_id" to "placed"),
+            task("habit", "due" to due("2026-12-20"), "habit" to true),
+            projects = JSONArray().put(JSONObject().put("id", "p").put("name", "P")),
+        )
+        fun inbox(spec: ViewSpec, dated: Boolean = true) = Snapshot.parse(s.toJson().toString())!!.rows(spec, today, noon, zone, null, dated = dated)
+        val all = ViewSpec(ViewSpec.INBOX)
+        assertEquals(listOf("plain", "tagged", "dated", "both", "step", "someday"), inbox(all).map { it.id })
+        assertEquals("2026-12-20", inbox(all)[2].date)
+        assertEquals(listOf("plain", "tagged"), inbox(all, dated = false).map { it.id })
+        val noLabel = all.copy(labels = setOf(ViewSpec.NO_LABEL))
+        assertEquals(listOf("plain", "dated", "someday"), inbox(noLabel).map { it.id })
+        assertEquals(listOf("plain", "tagged", "someday"), inbox(all.copy(noDate = true)).map { it.id })
+        assertEquals(listOf("plain", "someday"), inbox(noLabel.copy(noDate = true)).map { it.id })
+        // A label and none at once; and a view is stored whole.
+        assertEquals(6, inbox(all.copy(labels = setOf(ViewSpec.NO_LABEL, "l1"))).size)
+        assertEquals(noLabel.copy(noDate = true), ViewSpec.parse(noLabel.copy(noDate = true).toJson().toString()))
+        assertTrue(all.copy(noDate = true).filtered)
+        assertFalse(ViewSpec(noDate = true).filtered)
+    }
+
+    @Test
     fun aViewIsNarrowedToTickedProjectsAndLabels() {
         val s = snapshot(
             task("home", "due" to due("2026-12-20"), "project_id" to "h", "labels" to JSONArray().put("l1")),

@@ -173,11 +173,11 @@ data class Other(val id: String, val title: String, val projectId: String?)
 
 /**
  * What one widget lists: Today, Upcoming or the Inbox, narrowed to the ticked projects and labels.
- * Nothing ticked is no narrowing. With [hideHabits], habits are left out. With [parts], Today is split into the parts of the day. With [untimedFirst], a day starts with its tasks that have no time, not with those that do. [NO_PROJECT] among the projects stands for tasks without one.
+ * Nothing ticked is no narrowing. With [hideHabits], habits are left out. With [parts], Today is split into the parts of the day. With [untimedFirst], a day starts with its tasks that have no time, not with those that do. [NO_PROJECT] among the projects stands for tasks without one, [NO_LABEL] among the labels too. With [noDate], the Inbox has only what has no date.
  */
-data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptySet(), val labels: Set<String> = emptySet(), val hideHabits: Boolean = false, val parts: Boolean = false, val untimedFirst: Boolean = false) {
-    /** Narrowed to projects or labels, which the title says; hidden habits are not worth a word there. */
-    val filtered: Boolean get() = (kind != INBOX && projects.isNotEmpty()) || labels.isNotEmpty()
+data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptySet(), val labels: Set<String> = emptySet(), val hideHabits: Boolean = false, val parts: Boolean = false, val untimedFirst: Boolean = false, val noDate: Boolean = false) {
+    /** Narrowed to projects, labels or what has no date, which the title says; hidden habits are not worth a word there. */
+    val filtered: Boolean get() = (kind != INBOX && projects.isNotEmpty()) || labels.isNotEmpty() || (kind == INBOX && noDate)
 
     /** The page of the OpenTodo app that shows this list. */
     val path: String get() = when (kind) { UPCOMING -> "/upcoming"; INBOX -> "/inbox"; else -> "/today" }
@@ -185,24 +185,26 @@ data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptyS
     /** Whether [t] is something to tick, and not a habit when those are hidden. */
     fun shows(t: Task): Boolean = !t.avoid && !(hideHabits && t.habit)
 
-    /** Whether [t] passes the ticked projects and labels, and is no hidden habit nor one to keep from. Every Inbox task is without a project, so projects do not narrow the Inbox. */
-    fun keeps(t: Task): Boolean =
-        shows(t) && (kind == INBOX || projects.isEmpty() || (t.projectId ?: NO_PROJECT) in projects) && (labels.isEmpty() || t.labels.any { it in labels })
+    /** Whether [t] passes the ticked projects and labels, and is no hidden habit nor one to keep from. Every Inbox task is without a project, so projects do not narrow the Inbox. What is lacking goes by [top], the task it is a sub-task of: those stay together. */
+    fun keeps(t: Task, top: Task = t): Boolean =
+        shows(t) && (kind == INBOX || projects.isEmpty() || (t.projectId ?: NO_PROJECT) in projects) && (labels.isEmpty() || t.labels.any { it in labels } || (NO_LABEL in labels && (top.labels.isEmpty() || t.labels.isEmpty() && top.labels.any { it in labels }))) &&
+            (kind != INBOX || !noDate || (top.due == null && (top.start == null || top.start == "someday")))
 
-    fun toJson(): JSONObject = JSONObject().put("kind", kind).put("projects", JSONArray(projects.toList())).put("labels", JSONArray(labels.toList())).put("hideHabits", hideHabits).put("parts", parts).put("untimedFirst", untimedFirst)
+    fun toJson(): JSONObject = JSONObject().put("kind", kind).put("projects", JSONArray(projects.toList())).put("labels", JSONArray(labels.toList())).put("hideHabits", hideHabits).put("parts", parts).put("untimedFirst", untimedFirst).put("noDate", noDate)
 
     companion object {
         const val TODAY = "today"
         const val UPCOMING = "upcoming"
         const val INBOX = "inbox"
         const val NO_PROJECT = "none"
+        const val NO_LABEL = "none"
 
         fun parse(json: String?): ViewSpec {
             if (json.isNullOrEmpty()) return ViewSpec()
             return try {
                 val o = JSONObject(json)
                 fun set(key: String) = o.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNullTo(LinkedHashSet()) { a.optString(it).takeIf { s -> s.isNotEmpty() } } }.orEmpty()
-                ViewSpec(o.optString("kind").takeIf { it == UPCOMING || it == INBOX } ?: TODAY, set("projects"), set("labels"), o.optBoolean("hideHabits", false), o.optBoolean("parts", false), o.optBoolean("untimedFirst", false))
+                ViewSpec(o.optString("kind").takeIf { it == UPCOMING || it == INBOX } ?: TODAY, set("projects"), set("labels"), o.optBoolean("hideHabits", false), o.optBoolean("parts", false), o.optBoolean("untimedFirst", false), o.optBoolean("noDate", false))
             } catch (e: Exception) {
                 ViewSpec()
             }
@@ -432,13 +434,16 @@ class Snapshot(
     fun today(today: LocalDate, now: LocalTime, zone: ZoneId, me: String?, hidden: Set<String> = emptySet()): List<Row> =
         rows(ViewSpec(), today, now, zone, me, hidden)
 
-    /** The list [spec] names, narrowed to its projects and labels. Upcoming ends [ahead] days after today; 0 is no end. The tasks [always] are not narrowed away. */
-    fun rows(spec: ViewSpec, today: LocalDate, now: LocalTime, zone: ZoneId, me: String?, hidden: Set<String> = emptySet(), ahead: Int = 0, always: Set<String> = emptySet()): List<Row> {
+    /** The list [spec] names, narrowed to its projects and labels. Upcoming ends [ahead] days after today; 0 is no end. The tasks [always] are not narrowed away. The Inbox is OpenTodo's own, which a task leaves once it has a date, or with [dated] all that has no project, but for habits. */
+    fun rows(spec: ViewSpec, today: LocalDate, now: LocalTime, zone: ZoneId, me: String?, hidden: Set<String> = emptySet(), ahead: Int = 0, always: Set<String> = emptySet(), dated: Boolean = false): List<Row> {
         val open = tasks.asSequence()
             .filter { it.id !in hidden }
             .filter { me == null || it.assigneeId == null || it.assigneeId == me }
             .filter { it.projectId == null || projects[it.projectId]?.archived != true || it.id in always }
-        val mine = open.filter { it.id in always || spec.keeps(it) }
+        val by = if (spec.kind == ViewSpec.INBOX) tasks.associateBy { it.id } else emptyMap()
+        /** [t], what it is a sub-task of, and so on up; not for ever with tasks that are each other's parent. */
+        fun up(t: Task) = generateSequence(t) { by[it.parentId] }.take(64)
+        val mine = open.filter { it.id in always || spec.keeps(it, if (it.parentId == null) it else up(it).last()) }
         // Steps without a day of their own go where their parent goes.
         val steps = if (spec.kind == ViewSpec.INBOX) emptyList() else open
             .filter { it.parentId != null && it.due == null && it.deadline == null && it.start == null && spec.shows(it) }
@@ -448,7 +453,8 @@ class Snapshot(
                 val last = today.plusDays(ahead.toLong()).toString()
                 if (ahead <= 0) rows else rows.filter { it.group == Row.OVERDUE || it.group == null || it.group <= last }
             }
-            ViewSpec.INBOX -> mine.filter { it.inbox }.sortedWith(compareBy({ it.position }, { it.id })).map { row(it, null, false) }.toList()
+            ViewSpec.INBOX -> if (!dated) mine.filter { it.inbox }.sortedWith(compareBy({ it.position }, { it.id })).map { row(it, null, false) }.toList()
+            else mine.filter { t -> !t.habit && (t.inbox || up(t).all { it.projectId == null }) }.sortedWith(compareBy({ it.position }, { it.id })).map { line(it, today, now, zone) }.toList()
             else -> today(mine, today, now, zone, spec.untimedFirst).let { rows -> grouped(rows, today).takeIf { all -> all.any { it.group == Row.OVERDUE } } ?: rows }.let { if (spec.parts) parted(it) else it }
         })
     }
@@ -521,6 +527,15 @@ class Snapshot(
             next = next.parentId?.let { task(it) }
         }
         return out
+    }
+
+    /** [t] as a line by itself, on this phone's clock. */
+    private fun line(t: Task, today: LocalDate, now: LocalTime, zone: ZoneId): Row {
+        val local = t.due?.local(zone)
+        val day = today.toString()
+        val clock = "%02d:%02d".format(now.hour, now.minute)
+        val late = local != null && (local.date < day || (local.date == day && local.time != null && local.time < clock))
+        return row(t, local, late || (t.deadline != null && t.deadline < day))
     }
 
     private fun row(t: Task, local: Due?, overdue: Boolean) = Row(
@@ -700,7 +715,7 @@ class Snapshot(
             // The parents of open sub-tasks too, whatever they lack: a sub-task's pane names them and goes back to them.
             val parents = all.mapNotNullTo(HashSet()) { o -> Task.parseOpen(o)?.parentId }
             val dated = all.mapNotNull { o -> Task.parseOpen(o)?.let { it.copy(inbox = inInbox(o), habit = it.habit || ofHabit(o), avoid = it.avoid || ofAvoid(o)) } }
-                .filter { it.inbox || it.due != null || it.deadline != null || (it.start != null && it.start != "someday") || it.parentId != null || it.id in parents || it.issue != null }
+                .filter { it.inbox || it.projectId == null || it.due != null || it.deadline != null || (it.start != null && it.start != "someday") || it.parentId != null || it.id in parents || it.issue != null }
             val ids = dated.mapTo(HashSet()) { it.id }
             val counts = HashMap<String, Int>()
             val open = all.mapNotNull { o -> Task.parseOpen(o) }.associateBy { it.id }

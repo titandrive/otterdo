@@ -28,6 +28,7 @@ The app lists your widgets, each with a page of its own, and what they share: th
 <img src="docs/pictures/tasks.png" alt="Today by time of day, and Upcoming" width="800">
 
 - **Tap the title** to choose what it shows: Today, Upcoming or the Inbox, narrowed to projects or labels, with or without habits, and Today by time of day. Tasks with a time come first each day, or those without one. Each widget keeps its own choice.
+- **The Inbox** has every task without a project, also those with a date. To have it as in OpenTodo, where a task leaves once it has a date, turn off **Show tasks with a date** in the settings. The menu can narrow it to tasks without a label, without a date, or with neither.
 - **Tap a circle** to complete a task. It stays crossed out for 2 seconds, so you can take it back.
 - **Tap a task** to open it: edit it, reschedule it, add sub-tasks and comments, or change its priority, reminders, labels, deadline and project. Priorities go by your own names for them, if you gave them any in OpenTodo.
 - **Buttons at the top:** open OpenTodo, refresh, Yapper and quick add. Refresh is hidden while live updates are on.

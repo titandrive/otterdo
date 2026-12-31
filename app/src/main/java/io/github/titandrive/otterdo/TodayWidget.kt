@@ -452,7 +452,7 @@ object Lists {
         // Quick add holds a new one for a moment: too soon to call it not sent.
         val fresh = adds.filter { it.held() }.mapTo(HashSet()) { Add.ID + it.key }
         return snapshot.with(adds.map { if (it.refused != null) it.stuck(LocalDate.now().toString()) else it.task() })
-            .rows(spec, LocalDate.now(), LocalTime.now(), ZoneId.systemDefault(), Prefs(context).userId, hidden, Prefs(context).daysAhead, refused).take(MOST).map { if (it.id in crossed) it.copy(done = true) else if (it.id in refused) it.copy(refused = true) else if (it.id in fresh) it.copy(waiting = false) else it }
+            .rows(spec, LocalDate.now(), LocalTime.now(), ZoneId.systemDefault(), Prefs(context).userId, hidden, Prefs(context).daysAhead, refused, Prefs(context).inboxDated).take(MOST).map { if (it.id in crossed) it.copy(done = true) else if (it.id in refused) it.copy(refused = true) else if (it.id in fresh) it.copy(waiting = false) else it }
     }
 
     fun name(context: Context, kind: String): String = context.getString(
@@ -466,8 +466,9 @@ object Lists {
         val snapshot = Store.snapshot(context)
         val projects = if (spec.kind == ViewSpec.INBOX) emptySet() else spec.projects
         val one = when {
+            spec.kind == ViewSpec.INBOX && spec.noDate -> if (spec.labels.isEmpty()) context.getString(R.string.no_date) else null
             projects.size == 1 && spec.labels.isEmpty() -> projects.first().let { if (it == ViewSpec.NO_PROJECT) context.getString(R.string.no_project) else snapshot?.projects?.get(it)?.name?.let { n -> "#$n" } }
-            projects.isEmpty() && spec.labels.size == 1 -> snapshot?.labels?.get(spec.labels.first())?.name?.let { "@$it" }
+            projects.isEmpty() && spec.labels.size == 1 -> spec.labels.first().let { if (it == ViewSpec.NO_LABEL) context.getString(R.string.no_label) else snapshot?.labels?.get(it)?.name?.let { n -> "@$n" } }
             else -> null
         }
         return "$name · " + (one ?: context.getString(R.string.filtered))

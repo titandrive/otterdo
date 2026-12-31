@@ -227,7 +227,7 @@ class MenuActivity : SheetActivity() {
         Store.snapshot(this)?.let { s ->
             val kept = spec.copy(
                 projects = spec.projects.filterTo(LinkedHashSet()) { it == ViewSpec.NO_PROJECT || s.projects[it]?.archived == false },
-                labels = spec.labels.filterTo(LinkedHashSet()) { it in s.labels },
+                labels = spec.labels.filterTo(LinkedHashSet()) { it == ViewSpec.NO_LABEL || it in s.labels },
             )
             if (kept != spec) set(kept)
         }
@@ -456,12 +456,15 @@ class MenuActivity : SheetActivity() {
                 }
             }
             if (labels.isNotEmpty()) {
-                row(R.drawable.ic_tag, R.color.subtext1, getString(R.string.menu_labels), arrow = labelsOpen, note = summary(spec.labels) { snapshot.labels[it]?.name }) {
+                row(R.drawable.ic_tag, R.color.subtext1, getString(R.string.menu_labels), arrow = labelsOpen, note = summary(spec.labels) { if (it == ViewSpec.NO_LABEL) getString(R.string.no_label) else snapshot.labels[it]?.name }) {
                     labelsOpen = !labelsOpen
                     render()
                 }
                 if (labelsOpen) {
                     row(0, 0, getString(R.string.menu_all), indent = true, ticked = spec.labels.isEmpty()) { set(spec.copy(labels = emptySet())); render() }
+                    row(R.drawable.ic_none, R.color.muted, getString(R.string.no_label), indent = true, ticked = ViewSpec.NO_LABEL in spec.labels) {
+                        set(spec.copy(labels = toggle(spec.labels, ViewSpec.NO_LABEL))); render()
+                    }
                     for (l in labels) row(R.drawable.ic_tag, Palette.nearest(l.color), l.name, indent = true, ticked = l.id in spec.labels) {
                         set(spec.copy(labels = toggle(spec.labels, l.id))); render()
                     }
@@ -469,8 +472,13 @@ class MenuActivity : SheetActivity() {
             }
         }
 
-        // Says what a tap does.
-        if (snapshot != null) row(if (spec.hideHabits) R.drawable.ic_eye else R.drawable.ic_eye_off, R.color.subtext1, getString(if (spec.hideHabits) R.string.menu_show_habits else R.string.menu_hide_habits)) {
+        val inbox = spec.kind == ViewSpec.INBOX && prefs.inboxDated
+        if (inbox) row(R.drawable.ic_cal, R.color.subtext1, getString(R.string.menu_no_date), ticked = spec.noDate) {
+            set(spec.copy(noDate = !spec.noDate)); render()
+        }
+
+        // Says what a tap does. An Inbox with dated tasks has no habits anyway.
+        if (snapshot != null && !inbox) row(if (spec.hideHabits) R.drawable.ic_eye else R.drawable.ic_eye_off, R.color.subtext1, getString(if (spec.hideHabits) R.string.menu_show_habits else R.string.menu_hide_habits)) {
             set(spec.copy(hideHabits = !spec.hideHabits)); render()
         }
 
@@ -478,7 +486,7 @@ class MenuActivity : SheetActivity() {
             set(spec.copy(parts = !spec.parts)); render()
         }
 
-        // Nothing in the Inbox has a time.
+        // The Inbox is not by day.
         if (spec.kind != ViewSpec.INBOX) row(R.drawable.ic_clock, R.color.subtext1, getString(R.string.menu_untimed), ticked = spec.untimedFirst) {
             set(spec.copy(untimedFirst = !spec.untimedFirst)); render()
         }

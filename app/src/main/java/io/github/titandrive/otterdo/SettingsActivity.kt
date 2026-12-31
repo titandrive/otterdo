@@ -936,7 +936,7 @@ class SettingsActivity : ComponentActivity() {
             if (snapshot == null) emptyList()
             else listOf(ViewSpec.NO_PROJECT to getString(R.string.no_project)) + ProjectOrder.sorted(this, snapshot.projects.values.filter { !it.archived }).map { it.id to it.name }
         }
-        val labels = remember(snapshot) { snapshot?.labels?.values.orEmpty().sortedBy { it.name.lowercase() }.map { it.id to it.name } }
+        val labels = remember(snapshot) { snapshot?.labels?.values.orEmpty().sortedBy { it.name.lowercase() }.map { it.id to it.name }.let { if (it.isEmpty()) it else listOf(ViewSpec.NO_LABEL to getString(R.string.no_label)) + it } }
         fun set(new: ViewSpec) {
             spec = new
             prefs.setView(shown, new)
@@ -951,9 +951,16 @@ class SettingsActivity : ComponentActivity() {
         // Every Inbox task is without a project.
         if (projects.size > 1 && spec.kind != ViewSpec.INBOX) NavRow(title = getString(R.string.menu_projects), subtitle = null, value = picked(projects, spec.projects)) { open = "projects" }
         if (labels.isNotEmpty()) NavRow(title = getString(R.string.menu_labels), subtitle = null, value = picked(labels, spec.labels)) { open = "labels" }
-        SwitchRow(getString(R.string.menu_hide_habits), spec.hideHabits) { set(spec.copy(hideHabits = it)) }
+        var dated by remember(version) { mutableStateOf(prefs.inboxDated) }
+        if (spec.kind == ViewSpec.INBOX) SwitchRow("Show tasks with a date", dated) {
+            dated = it
+            prefs.inboxDated = it
+            set(prefs.view(shown))
+        }
+        if (spec.kind == ViewSpec.INBOX && dated) SwitchRow(getString(R.string.menu_no_date), spec.noDate) { set(spec.copy(noDate = it)) }
+        else SwitchRow(getString(R.string.menu_hide_habits), spec.hideHabits) { set(spec.copy(hideHabits = it)) }
         if (spec.kind == ViewSpec.TODAY) SwitchRow(getString(R.string.menu_parts), spec.parts) { set(spec.copy(parts = it)) }
-        // Nothing in the Inbox has a time.
+        // The Inbox is not by day.
         if (spec.kind != ViewSpec.INBOX) {
             SettingLabel("Show first each day")
             PillSegmented(listOf(false, true), spec.untimedFirst, { if (it) "Without a time" else "With a time" }) { set(spec.copy(untimedFirst = it)) }
@@ -967,7 +974,7 @@ class SettingsActivity : ComponentActivity() {
                 // With every one ticked there is no narrowing, and a project made later is shown too.
                 onDismiss = { open = ""; if (spec.projects.containsAll(ids)) set(spec.copy(projects = emptySet())) },
             ) { set(spec.copy(projects = ids - it)) }
-            "labels" -> ChecksSheet(getString(R.string.menu_labels), labels, tags - spec.labels, icon = { null }, onDismiss = { open = "" }) { set(spec.copy(labels = tags - it)) }
+            "labels" -> ChecksSheet(getString(R.string.menu_labels), labels, tags - spec.labels, icon = { null }, onDismiss = { open = ""; if (spec.labels.containsAll(tags)) set(spec.copy(labels = emptySet())) }) { set(spec.copy(labels = tags - it)) }
         }
     }
 
