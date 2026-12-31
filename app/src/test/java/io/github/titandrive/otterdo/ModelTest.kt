@@ -1773,4 +1773,15 @@ class ModelTest {
         assertEquals("Buy paint #Home", d.line)
         assertEquals("", d.source.optString(Into.KEY))
     }
+
+    /** A unit written for one is said for more than one when the number is. */
+    @Test fun unitFollowsItsNumber() {
+        assertEquals("bottle", Units.of(1.0, "bottle"))
+        assertEquals("bottle", Units.of(0.5, "bottle"))
+        assertEquals("bottles", Units.of(2.0, "bottle"))
+        assertEquals("bottles", Units.of(2.0, "bottles"))
+        assertEquals("glasses", Units.of(8.0, "glass"))
+        assertEquals("protein", Units.of(100.0, "protein"))
+        assertEquals("ml", Units.of(500.0, "ml"))
+    }
 }

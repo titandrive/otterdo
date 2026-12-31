@@ -285,9 +285,8 @@ class HabitWidget : AppWidgetProvider() {
         fun amount(context: Context, h: Habit, day: String, short: Boolean = false): String {
             val n = h.amount(day)
             // As it is shown: 2.04 of 2 is not past it.
-            if (Math.round((n - h.goal) * 10) <= 0) return context.getString(R.string.habit_amount, number(n), number(h.goal), if (short) "" else h.unit).trim()
-            // A goal of one has its unit in the singular; any other is written as more than one already.
-            return if (short) number(n) else "${number(n)} ${if (h.goal == 1.0) Units.many(h.unit) else h.unit}".trim()
+            if (Math.round((n - h.goal) * 10) <= 0) return context.getString(R.string.habit_amount, number(n), number(h.goal), if (short) "" else Units.of(h.goal, h.unit)).trim()
+            return if (short) number(n) else "${number(n)} ${Units.of(n, h.unit)}".trim()
         }
 
         fun number(n: Double): String = if (n == Math.floor(n)) n.toLong().toString() else "%.1f".format(n)
@@ -409,7 +408,11 @@ sealed interface HabitLine {
 /** The units people count a habit in, as they wrote them. */
 object Units {
     /** Not said with an s: short forms, and what is not counted by the piece. */
-    private val SAME = setOf("min", "mins", "sec", "cal", "kcal", "gal", "tsp", "tbsp", "kms", "lbs", "mph", "kph", "bpm", "feet", "water", "milk", "juice", "food", "fruit", "work", "time", "sleep", "exercise", "reading", "people", "percent")
+    private val SAME = setOf("min", "mins", "sec", "cal", "kcal", "gal", "tsp", "tbsp", "kms", "lbs", "mph", "kph", "bpm", "feet", "water", "milk", "juice", "food", "fruit", "work", "time", "sleep", "exercise", "reading", "people", "percent",
+        "men", "women", "children", "teeth", "protein", "sugar", "fiber", "fibre", "salt", "sodium", "caffeine", "tea", "money", "cash", "homework", "practice", "cardio", "yoga", "meditation", "writing", "running", "walking", "studying", "training")
+
+    /** [unit] as it goes with [n]: "1 of 1 bottle", "1 of 2 bottles". */
+    fun of(n: Double, unit: String): String = if (n > 1) many(unit) else unit.trim()
 
     /** [unit] for more than one: "cup" as "cups". Only a plain English word; any other stays as it is. */
     fun many(unit: String): String {
