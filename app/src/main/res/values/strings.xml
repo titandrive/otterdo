@@ -44,8 +44,10 @@
     <string name="habits_count">%1$d of %2$d today</string>
     <string name="habits_loading">Loading your habits\u2026</string>
     <string name="empty_habits">No habits yet. Tap to add one in OpenTodo.</string>
-    <string name="habit_day_log">Log %1$s</string>
-    <string name="habit_day_undo">Undo %1$s</string>
+    <string name="habit_day_done">Done</string>
+    <string name="habit_day_not_done">Not done</string>
+    <string name="habit_day_kept">Kept</string>
+    <string name="habit_day_slipped">Slipped</string>
     <string name="habit_less">One less</string>
     <string name="habit_more">One more</string>
     <string name="habit_slipped">slipped</string>

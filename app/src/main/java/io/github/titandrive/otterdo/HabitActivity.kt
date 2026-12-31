@@ -16,15 +16,15 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /**
- * A habit's last seven days, large enough to tap: a tap logs a day that was forgotten, another takes
- * it back. One that is counted has each day's amount in its circle: a tap picks the day and changes
- * nothing, and the amount goes up and down below.
+ * A habit's last seven days, large enough to tap: a tap picks a day and changes nothing. Below, that
+ * day is done or not, kept or slipped, or its amount goes up and down; one that is counted has each
+ * day's amount in its circle.
  */
 class HabitActivity : SheetActivity() {
     private lateinit var items: LinearLayout
     private var id = ""
     private var drawn: Triple<Habit, LocalDate, LocalDate>? = null
-    /** The day the amount is for; null is today. */
+    /** The day that is changed below; null is the last one that can be. */
     private var picked: LocalDate? = null
     private val main = Handler(Looper.getMainLooper())
     /** The server's answer changes the streak, a moment after a tap. */
@@ -57,7 +57,8 @@ class HabitActivity : SheetActivity() {
     private fun render() {
         val h = Habits.list(this)?.firstOrNull { it.id == id } ?: return finish()
         val today = LocalDate.now()
-        val on = picked?.takeIf { it > today.minusDays(7) && h.open(it.toString(), today.toString()) } ?: today
+        val on = picked?.takeIf { it > today.minusDays(7) && h.open(it.toString(), today.toString()) }
+            ?: (0L..6L).map { today.minusDays(it) }.firstOrNull { h.open(it.toString(), today.toString()) } ?: today
         val now = Triple(h, today, on)
         if (drawn == now) return
         drawn = now
@@ -83,7 +84,7 @@ class HabitActivity : SheetActivity() {
         for (back in 6L downTo 0L) week.addView(day(h, today.minusDays(back), today, on, color), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         items.addView(week, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-        if (h.goal > 0 && h.open(on.toString(), today.toString())) items.addView(amount(h, on, today), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(12f) })
+        if (h.open(on.toString(), today.toString())) items.addView(if (h.goal > 0) amount(h, on, today) else choice(h, on, today), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(12f) })
     }
 
     private fun day(h: Habit, day: LocalDate, today: LocalDate, on: LocalDate, color: Int): View {
@@ -112,15 +113,15 @@ class HabitActivity : SheetActivity() {
                 if (!can) px(10f).let { setPadding(it, it, it, it) }
             }, LinearLayout.LayoutParams(px(32f), px(32f)).apply { topMargin = px(7f); bottomMargin = px(7f) })
             addView(text(day.dayOfMonth.toString(), if (now) R.color.mauve else R.color.subtext0, 12f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-            contentDescription = if (h.goal > 0) day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault()) + ", " + HabitWidget.amount(this@HabitActivity, h, key)
-            else getString(if (DayState.full(state) != h.avoid) R.string.habit_day_undo else R.string.habit_day_log, day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault()))
+            contentDescription = day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault()) + when {
+                !can -> ""
+                h.goal > 0 -> ", " + HabitWidget.amount(this@HabitActivity, h, key)
+                else -> sides(h, state).firstOrNull { it.on }?.let { ", " + getString(it.name) }.orEmpty()
+            }
             if (can) {
-                setBackgroundResource(ripple())
-                if (h.goal > 0) {
-                    if (day == on) setBackgroundResource(R.drawable.tile_selected_bg)
-                    isSelected = day == on
-                    setOnClickListener { picked = day; render() }
-                } else setOnClickListener { Habits.log(this@HabitActivity, h.id) { it.toggle(key, today.toString()) }; render() }
+                setBackgroundResource(if (day == on) R.drawable.tile_selected_bg else ripple())
+                isSelected = day == on
+                setOnClickListener { picked = day; render() }
             }
         }
     }
@@ -141,6 +142,35 @@ class HabitActivity : SheetActivity() {
         }
     }
 
+    /** What a day can be, what the server is told for it, and whether it is that. */
+    private class Side(val name: Int, val state: String, val on: Boolean, val tint: Int)
+
+    /** The two a day that is not counted goes between; a skipped one is neither. */
+    private fun sides(h: Habit, state: String?): List<Side> = (state == DayState.SKIPPED).let { skipped ->
+        if (h.avoid) (state == DayState.SLIPPED).let { listOf(Side(R.string.habit_day_kept, DayState.CLEAR, !it && !skipped, R.color.text), Side(R.string.habit_day_slipped, DayState.SLIPPED, it, R.color.red)) }
+        else DayState.full(state).let { listOf(Side(R.string.habit_day_not_done, DayState.CLEAR, !it && !skipped, R.color.text), Side(R.string.habit_day_done, DayState.DONE, it, R.color.text)) }
+    }
+
+    /** Whether [on] was done, or kept to: two sides to tap, the one that holds filled. */
+    private fun choice(h: Habit, on: LocalDate, today: LocalDate): View = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = px(48f)
+        addView(text(called(on, today), R.color.text, 15f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        for (s in sides(h, h.state(on.toString(), today.toString()))) addView(text(getString(s.name), if (s.on) s.tint else R.color.subtext0, 15f).apply {
+            gravity = Gravity.CENTER
+            setPadding(px(14f), 0, px(14f), 0)
+            setBackgroundResource(if (s.on) R.drawable.tile_selected_bg else ripple())
+            isSelected = s.on
+            if (!s.on) setOnClickListener { Habits.log(this@HabitActivity, h.id) { HabitTap(it.id, on.toString(), s.state, null, 0, 0) }; render() }
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, px(40f)).apply { marginStart = px(4f) })
+    }
+
+    private fun called(on: LocalDate, today: LocalDate): String = when (on) {
+        today -> getString(R.string.today)
+        today.minusDays(1) -> getString(R.string.yesterday)
+        else -> on.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
+    }
+
     /** The amount of [on], between a step down and a step up. */
     private fun amount(h: Habit, on: LocalDate, today: LocalDate): View = LinearLayout(this).apply {
         val day = on.toString()
@@ -153,11 +183,7 @@ class HabitActivity : SheetActivity() {
                 setOnClickListener { Habits.log(this@HabitActivity, h.id) { it.add(day, by) }; render() }
             }
         }, LinearLayout.LayoutParams(px(48f), px(48f)))
-        addView(text(when (on) {
-            today -> getString(R.string.today)
-            today.minusDays(1) -> getString(R.string.yesterday)
-            else -> on.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
-        }, R.color.text, 15f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(text(called(on, today), R.color.text, 15f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         step(R.drawable.ic_minus, R.string.habit_less, -h.step, h.amount(day) > 0)
         addView(text(HabitWidget.amount(this@HabitActivity, h, day), R.color.text, 15f))
         step(R.drawable.ic_plus, R.string.habit_more, h.step, true)
