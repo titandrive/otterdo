@@ -136,11 +136,6 @@ class Prefs(context: Context) {
         get() = p.getInt(own("opacity"), 0)
         set(v) = p.edit().putInt(own("opacity"), v.coerceIn(0, 100)).apply()
 
-    /** The Inbox has every task without a project, those with a date too; else only what OpenTodo has in its own. */
-    var inboxDated: Boolean
-        get() = p.getBoolean("inboxDated", true)
-        set(v) = p.edit().putBoolean("inboxDated", v).apply()
-
     /** Keep a connection to the server open and refresh the moment something changes (off unless turned on). */
     var live: Boolean
         get() = p.getBoolean("live", false)
@@ -338,8 +333,7 @@ class Prefs(context: Context) {
         set(v) = p.edit().putInt("weekend", v.coerceIn(1, 7)).apply()
 
     /** What the widget [id] lists; Today, unnarrowed, until its menu says otherwise. */
-    /** Where the Inbox has no dated tasks, there is nothing for [ViewSpec.noDate] to leave out. */
-    fun view(id: Int): ViewSpec = ViewSpec.parse(p.getString("view.$id", null)).let { if (inboxDated) it else it.copy(noDate = false) }
+    fun view(id: Int): ViewSpec = ViewSpec.parse(p.getString("view.$id", null))
 
     fun setView(id: Int, spec: ViewSpec) = p.edit().putString("view.$id", spec.toJson().toString()).apply()
 

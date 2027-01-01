@@ -22,7 +22,7 @@
     <string name="filtered">filtered</string>
     <string name="no_project">No project</string>
     <string name="no_label">No label</string>
-    <string name="menu_no_date">Only without a date</string>
+    <string name="menu_dated">Show tasks with date</string>
     <string name="menu_show">Show</string>
     <string name="menu_projects">Projects</string>
     <string name="menu_labels">Labels</string>

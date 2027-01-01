@@ -951,13 +951,7 @@ class SettingsActivity : ComponentActivity() {
         // Every Inbox task is without a project.
         if (projects.size > 1 && spec.kind != ViewSpec.INBOX) NavRow(title = getString(R.string.menu_projects), subtitle = null, value = picked(projects, spec.projects)) { open = "projects" }
         if (labels.isNotEmpty()) NavRow(title = getString(R.string.menu_labels), subtitle = null, value = picked(labels, spec.labels)) { open = "labels" }
-        var dated by remember(version) { mutableStateOf(prefs.inboxDated) }
-        if (spec.kind == ViewSpec.INBOX) SwitchRow("Show tasks with a date", dated) {
-            dated = it
-            prefs.inboxDated = it
-            set(prefs.view(shown))
-        }
-        if (spec.kind == ViewSpec.INBOX && dated) SwitchRow(getString(R.string.menu_no_date), spec.noDate) { set(spec.copy(noDate = it)) }
+        if (spec.kind == ViewSpec.INBOX) SwitchRow(getString(R.string.menu_dated), !spec.noDate) { set(spec.copy(noDate = !it)) }
         else SwitchRow(getString(R.string.menu_hide_habits), spec.hideHabits) { set(spec.copy(hideHabits = it)) }
         if (spec.kind == ViewSpec.TODAY) SwitchRow(getString(R.string.menu_parts), spec.parts) { set(spec.copy(parts = it)) }
         // The Inbox is not by day.

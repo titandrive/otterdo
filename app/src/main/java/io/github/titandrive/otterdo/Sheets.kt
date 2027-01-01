@@ -472,12 +472,12 @@ class MenuActivity : SheetActivity() {
             }
         }
 
-        val inbox = spec.kind == ViewSpec.INBOX && prefs.inboxDated
-        if (inbox) row(R.drawable.ic_cal, R.color.subtext1, getString(R.string.menu_no_date), ticked = spec.noDate) {
+        val inbox = spec.kind == ViewSpec.INBOX
+        if (inbox) row(R.drawable.ic_cal, R.color.subtext1, getString(R.string.menu_dated), ticked = !spec.noDate) {
             set(spec.copy(noDate = !spec.noDate)); render()
         }
 
-        // Says what a tap does. An Inbox with dated tasks has no habits anyway.
+        // Says what a tap does. The Inbox has no habits.
         if (snapshot != null && !inbox) row(if (spec.hideHabits) R.drawable.ic_eye else R.drawable.ic_eye_off, R.color.subtext1, getString(if (spec.hideHabits) R.string.menu_show_habits else R.string.menu_hide_habits)) {
             set(spec.copy(hideHabits = !spec.hideHabits)); render()
         }

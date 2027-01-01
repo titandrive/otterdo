@@ -173,11 +173,11 @@ data class Other(val id: String, val title: String, val projectId: String?)
 
 /**
  * What one widget lists: Today, Upcoming or the Inbox, narrowed to the ticked projects and labels.
- * Nothing ticked is no narrowing. With [hideHabits], habits are left out. With [parts], Today is split into the parts of the day. With [untimedFirst], a day starts with its tasks that have no time, not with those that do. [NO_PROJECT] among the projects stands for tasks without one, [NO_LABEL] among the labels too. With [noDate], the Inbox has only what has no date.
+ * Nothing ticked is no narrowing. With [hideHabits], habits are left out. With [parts], Today is split into the parts of the day. With [untimedFirst], a day starts with its tasks that have no time, not with those that do. [NO_PROJECT] among the projects stands for tasks without one, [NO_LABEL] among the labels too. With [noDate], tasks with a date are left out of the Inbox.
  */
 data class ViewSpec(val kind: String = TODAY, val projects: Set<String> = emptySet(), val labels: Set<String> = emptySet(), val hideHabits: Boolean = false, val parts: Boolean = false, val untimedFirst: Boolean = false, val noDate: Boolean = false) {
-    /** Narrowed to projects, labels or what has no date, which the title says; hidden habits are not worth a word there. */
-    val filtered: Boolean get() = (kind != INBOX && projects.isNotEmpty()) || labels.isNotEmpty() || (kind == INBOX && noDate)
+    /** Narrowed to projects or labels, which the title says; hidden habits and dates are not worth a word there. */
+    val filtered: Boolean get() = (kind != INBOX && projects.isNotEmpty()) || labels.isNotEmpty()
 
     /** The page of the OpenTodo app that shows this list. */
     val path: String get() = when (kind) { UPCOMING -> "/upcoming"; INBOX -> "/inbox"; else -> "/today" }

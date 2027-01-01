@@ -650,8 +650,9 @@ class ModelTest {
         // A label and none at once; and a view is stored whole.
         assertEquals(6, inbox(all.copy(labels = setOf(ViewSpec.NO_LABEL, "l1"))).size)
         assertEquals(noLabel.copy(noDate = true), ViewSpec.parse(noLabel.copy(noDate = true).toJson().toString()))
-        assertTrue(all.copy(noDate = true).filtered)
-        assertFalse(ViewSpec(noDate = true).filtered)
+        // Hidden dates go without a word in the title, as hidden habits do.
+        assertFalse(all.copy(noDate = true).filtered)
+        assertTrue(noLabel.filtered)
     }
 
     @Test
