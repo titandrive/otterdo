@@ -1068,7 +1068,21 @@ class ModelTest {
         assertEquals(all, TaskButtons.order(""))
         // Kept order first, unknown and repeated names dropped, the rest behind.
         assertEquals(listOf("move", "labels") + (all - setOf("move", "labels")), TaskButtons.order("move,gone,labels,move"))
-        assertEquals(setOf("deadline"), TaskButtons.hidden("deadline,gone"))
+        val days = TaskButtons.DAYS
+        assertEquals(setOf("deadline") + days, TaskButtons.hidden("deadline,gone", ""))
+        // An order kept before there were any for a day leaves them hidden; once it has them it is as chosen.
+        assertEquals(days, TaskButtons.hidden("", "move,labels"))
+        assertEquals(setOf("weekend"), TaskButtons.hidden("weekend", all.joinToString(",")))
+    }
+
+    @Test
+    fun theButtonsForADayMeanTheSameAsTheDatePane() {
+        fun on(today: String) = TaskButtons.DAYS.map { TaskButtons.day(it, LocalDate.parse(today), 1, 6).toString().drop(5) }
+        // Tomorrow, weekend, next week, next weekend.
+        assertEquals(listOf("01-02", "01-02", "01-04", "01-09"), on("2027-01-01"))
+        assertEquals(listOf("01-05", "01-09", "01-11", "01-16"), on("2027-01-04"))
+        // On the Saturday itself the weekend to come is the next one.
+        assertEquals(listOf("01-03", "01-09", "01-04", "01-09"), on("2027-01-02"))
     }
 
     @Test

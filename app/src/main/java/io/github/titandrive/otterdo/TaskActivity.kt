@@ -420,9 +420,8 @@ class TaskActivity : PickerActivity() {
 
         // The buttons, all in view: an even grid in the order chosen, the name beside the icon. One that holds something is in colour and says what.
         val prefs = Prefs(this)
-        val hiddenButtons = TaskButtons.hidden(prefs.taskButtonsHidden)
         // A description that is there is shown above, and tapped there.
-        val shown = TaskButtons.order(prefs.taskButtons).filter { it !in hiddenButtons && !(it == TaskButtons.DESCRIPTION && description.isNotBlank()) }
+        val shown = TaskButtons.shown(prefs).filter { !(it == TaskButtons.DESCRIPTION && description.isNotBlank()) }
         fun chip(icon: Int, label: String, set: Int? = null, inset: Float = 0f, tap: () -> Unit): View {
             val c = LinearLayout(this).apply {
                 gravity = Gravity.CENTER
@@ -460,12 +459,17 @@ class TaskActivity : PickerActivity() {
                     chip(R.drawable.ic_hourglass, label, if (deadline < today) R.color.red else R.color.mauve) { deadlineSheet() }
                 }
             }
+            in TaskButtons.DAYS -> {
+                val to = TaskButtons.day(name, today, prefs.weekStart, prefs.weekend)
+                val icon = when (name) { TaskButtons.TOMORROW -> R.drawable.ic_sun; TaskButtons.NEXT_WEEK -> R.drawable.ic_next_week; else -> R.drawable.ic_couch }
+                chip(icon, TaskButtons.ALL.getValue(name), if (to == date) R.color.mauve else null) { if (to != null) putOn(to) }
+            }
             else -> chip(R.drawable.ic_hash, "Move", inset = 3f) { projectSheet() }
         }
         if (shown.isNotEmpty()) {
             val gap = px(6f)
             // Three to a row, or two where that is too narrow for the names or leaves four of them even.
-            val wide = (resources.displayMetrics.widthPixels - px(48f) - 2 * gap) / 3 >= px(118f)
+            val wide = (resources.displayMetrics.widthPixels - px(48f) - 2 * gap) / 3 >= px(if (TaskButtons.NEXT_WEEKEND in shown) 132f else 118f)
             val columns = if (wide && shown.size != 4) 3 else 2
             for (names in shown.chunked(columns)) {
                 val line = LinearLayout(this).apply { setPadding(px(24f), 0, px(24f), 0) }
@@ -669,7 +673,7 @@ class TaskActivity : PickerActivity() {
     private fun buttonsSheet(): Unit = openSheet(getString(R.string.edit_buttons)) { body ->
         val prefs = Prefs(this)
         val order = TaskButtons.order(prefs.taskButtons).toMutableList()
-        val hidden = TaskButtons.hidden(prefs.taskButtonsHidden).toMutableSet()
+        val hidden = TaskButtons.hidden(prefs.taskButtonsHidden, prefs.taskButtons).toMutableSet()
         fun keep() {
             prefs.taskButtons = order.joinToString(",")
             prefs.taskButtonsHidden = hidden.joinToString(",")
@@ -677,6 +681,10 @@ class TaskActivity : PickerActivity() {
         }
         val high = px(52f)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val count = text("", R.color.muted, 13f).apply { setPadding(px(16f), 0, px(16f), px(8f)) }
+        fun tell() { count.text = "${order.count { it !in hidden }} of ${TaskButtons.MOST} shown" }
+        tell()
+        body.addView(count)
         for (name in order.toList()) {
             val row = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -694,8 +702,13 @@ class TaskActivity : PickerActivity() {
             }
             mark()
             row.setOnClickListener {
+                if (name in hidden && order.count { it !in hidden } >= TaskButtons.MOST) {
+                    Toast.makeText(this, "Only ${TaskButtons.MOST} fit. Hide one first.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
                 if (!hidden.remove(name)) hidden.add(name)
                 mark()
+                tell()
                 keep()
             }
             val grip = glyph(R.drawable.ic_grip, R.color.muted, 12f)
@@ -779,6 +792,15 @@ class TaskActivity : PickerActivity() {
     }
 
     /** The date has a pane of its own, the one a reminder's Schedule opens. */
+    /** To [day], at the time it has. */
+    private fun putOn(day: LocalDate) {
+        val t = task ?: return
+        val zone = ZoneId.systemDefault()
+        val time = t.due?.local(zone)?.time?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+        val due = Edits.due(t.due, day, time, zone)
+        if (due != t.due) change(JSONObject().put("due", Edits.dueJson(due))) { it.copy(due = due) }
+    }
+
     private fun dateSheet() = startActivity(Haptics.inside(Intent(this, ScheduleActivity::class.java).putExtra(ID, id)))
 
     private fun projectSheet() {
