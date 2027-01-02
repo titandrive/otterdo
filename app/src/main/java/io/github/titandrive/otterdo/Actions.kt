@@ -71,6 +71,9 @@ object RowAction {
     /** The ring of the habit [id], outside a list. */
     fun habit(context: Context, id: String, round: Boolean): PendingIntent = header(context, 7, if (round) ROUND else HABIT, id)
 
+    /** The pane of the habit [id], outside a list. */
+    fun week(context: Context, id: String): PendingIntent = header(context, 8, WEEK, id)
+
     fun refresh(context: Context): PendingIntent = header(context, 4, REFRESH, "")
 
     fun checkIssues(context: Context): PendingIntent = header(context, 6, ISSUES, "")
@@ -112,8 +115,8 @@ class RowActionActivity : Activity() {
         when (RowAction.kind(intent)) {
             RowAction.OPEN -> if (id != null) startActivity(Haptics.inside(Intent(this, TaskActivity::class.java).putExtra(TaskActivity.ID, id)))
             // The ring of a task crossed out a moment ago takes that back.
-            RowAction.COMPLETE -> if (id != null && !Tick.undo(this, id)) Tick.task(this, id)
-            RowAction.HABIT, RowAction.ROUND -> if (id != null) Habits.tap(this, id, RowAction.kind(intent) == RowAction.ROUND)
+            RowAction.COMPLETE -> if (id != null && !Tick.undo(this, id) && Habits.checkOff(this, id) { Tick.task(this, id) }) startActivity(Haptics.inside(HabitActivity.asking(this, id)))
+            RowAction.HABIT, RowAction.ROUND -> if (id != null && Habits.checkIn(this, id, RowAction.kind(intent) == RowAction.ROUND)) startActivity(Haptics.inside(HabitActivity.asking(this, id)))
             RowAction.WEEK -> if (id != null) startActivity(Haptics.inside(Intent(this, HabitActivity::class.java).putExtra(TaskActivity.ID, id)))
             RowAction.APP -> if (id != null) OpenTodo.open(this, id)
             RowAction.WEB -> if (id != null) web(id)
@@ -190,9 +193,12 @@ object Tick {
     }
 
     /** Takes back a tick made less than [HOLD_MS] ago; false when there is none to take back. */
-    fun undo(context: Context, id: String): Boolean {
+    fun undo(context: Context, id: String): Boolean = drop(context, id).also { if (it) Haptics.click(context) }
+
+    /** The same, unfelt: for a tap that was felt already. */
+    fun drop(context: Context, id: String): Boolean {
         if (!Store.takeBack(context, id)) return false
-        Haptics.click(context)
+        Habits.unticked(context, id)
         TodayWidget.redrawAll(context)
         Reminders.arm(context)
         return true

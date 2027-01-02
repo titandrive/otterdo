@@ -125,7 +125,8 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:taskAffinity=""
-            android:theme="@style/Theme.Otterdo.Sheet" />
+            android:theme="@style/Theme.Otterdo.Sheet"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <!-- Row taps: no window; reached only through the widget's own pending intent. -->
         <activity

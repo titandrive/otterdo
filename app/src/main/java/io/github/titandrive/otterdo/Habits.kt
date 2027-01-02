@@ -52,6 +52,12 @@ data class Habit(
     val avoid: Boolean = false,
     /** State and amount by day; a day that is not one of the habit's has none. */
     val days: Map<String, Pair<String, Double>> = emptyMap(),
+    /** The smallest form that still counts, in the user's words; empty for a habit without one. */
+    val tiny: String = "",
+    /** OpenTodo asks how it went after each check-in. */
+    val askNote: Boolean = false,
+    /** What was noted of a day, by day. */
+    val notes: Map<String, String> = emptyMap(),
 ) {
     fun amount(day: String): Double = days[day]?.second ?: 0.0
 
@@ -79,6 +85,20 @@ data class Habit(
     /** [day] can be logged: it is one of the habit's days, and not ahead. */
     fun open(day: String, today: String = day): Boolean = day <= today && state(day, today).let { it != null && it != DayState.UPCOMING }
 
+    /** [day] was checked in, or for one to avoid a slip was logged: there is a record of it, which can have a note. */
+    fun logged(day: String, today: String = day): Boolean = state(day, today).let { if (avoid) it == DayState.SLIPPED else DayState.full(it) }
+
+    /** [tap] leaves no record of its day, and so no note. */
+    fun clears(tap: HabitTap): Boolean = if (tap.amount != null) tap.amount < goal else tap.state == DayState.CLEAR
+
+    /** The day as it is, with [note] on it; null for a day without a record. */
+    fun noted(day: String, today: String, note: String): HabitTap? = when {
+        !logged(day, today) -> null
+        // The whole amount again, as it may not have been sent yet. A day can be done without one, checked off as a task.
+        goal > 0 && amount(day) >= goal -> HabitTap(id, day, null, amount(day), 0, 0, note)
+        else -> HabitTap(id, day, state(day, today), null, 0, 0, note)
+    }
+
     /** This habit with [tap] made: as the server will have it, near enough until it answers. What a day gone by does to the streak is left to it. */
     fun with(tap: HabitTap, today: String = tap.day): Habit {
         val before = days[tap.day]?.first
@@ -92,6 +112,7 @@ data class Habit(
         val change = (if (DayState.kept(now)) 1 else 0) - (if (DayState.kept(before)) 1 else 0)
         return copy(
             days = days + (tap.day to (now to amount)),
+            notes = if (clears(tap)) notes - tap.day else if (tap.note != null) notes + (tap.day to tap.note) else notes,
             // Taken back: it stands on that day again.
             current = if (past || avoid || DayState.full(now) || current == null || current <= tap.day) current else tap.day,
             streak = if (past) streak else if (avoid) { if (now == DayState.SLIPPED) 0 else streak } else if (target > 0) streak else maxOf(0, streak + change),
@@ -122,7 +143,7 @@ data class Habit(
     }
 
     /** [tap] asks for what is so already: tapped there and back. */
-    fun already(tap: HabitTap): Boolean = days[tap.day].let { was ->
+    fun already(tap: HabitTap): Boolean = (tap.note == null || tap.note == notes[tap.day]) && days[tap.day].let { was ->
         // A day can be done without an amount, checked off as a task.
         if (tap.amount != null) tap.amount == (was?.second ?: 0.0) && (tap.amount >= goal) == DayState.full(was?.first)
         else if (tap.state == DayState.CLEAR) if (avoid) was?.first != DayState.SLIPPED else !DayState.kept(was?.first) && was?.first != DayState.SKIPPED
@@ -131,8 +152,8 @@ data class Habit(
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("title", title).put("unit", unit).put("color", color ?: JSONObject.NULL).put("part", part ?: JSONObject.NULL)
         .put("current", current ?: JSONObject.NULL).put("streak", streak).put("target", target).put("period", period ?: JSONObject.NULL).put("kept", kept)
-        .put("goal", goal).put("step", step).put("ask", ask).put("avoid", avoid)
-        .put("days", JSONArray(days.map { (d, s) -> JSONObject().put("date", d).put("state", s.first).put("amount", s.second) }))
+        .put("goal", goal).put("step", step).put("ask", ask).put("avoid", avoid).put("tiny", tiny).put("ask_note", askNote)
+        .put("days", JSONArray(days.map { (d, s) -> JSONObject().put("date", d).put("state", s.first).put("amount", s.second).apply { notes[d]?.let { put("note", it) } } }))
 
     companion object {
         /** The colours OpenTodo gives habits without one, by their id (web/src/app/habits/habitText.ts habitHue). */
@@ -147,9 +168,18 @@ data class Habit(
             }
         }
 
+        /** The notes of [a]: the server has them among what people wrote, the phone's own file beside the state. */
+        private fun notes(a: JSONArray?): Map<String, String> = LinkedHashMap<String, String>().apply {
+            if (a != null) for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                put(o.str("date") ?: continue, o.optJSONObject("untrusted_text")?.str("note") ?: o.str("note") ?: continue)
+            }
+        }
+
         fun parse(o: JSONObject): Habit? = Habit(
             o.str("id") ?: return null, o.str("title").orEmpty(), o.str("unit").orEmpty(), o.str("color"), o.str("part"), o.str("current"), o.optInt("streak"),
             o.optInt("target"), o.str("period"), o.optInt("kept"), o.optDouble("goal", 0.0), o.optDouble("step", 1.0), o.optBoolean("ask"), o.optBoolean("avoid"), days(o.optJSONArray("days")),
+            o.str("tiny").orEmpty(), o.optBoolean("ask_note"), notes(o.optJSONArray("days")),
         )
 
         /** The answer of `GET /habits/{id}` or of logging a day; [task] is the habit's task, which alone has its colour. */
@@ -162,6 +192,7 @@ data class Habit(
                 id, words?.str("title").orEmpty(), words?.str("unit").orEmpty(), task?.str("habit_color") ?: project ?: hue(first), h.str("day_part"), h.str("current_date"),
                 h.optInt("streak"), h.optInt("target"), h.str("period"), h.optInt("kept"), h.optDouble("amount", 0.0), h.optDouble("step", 1.0).takeIf { it > 0 } ?: 1.0,
                 task?.optBoolean("habit_ask", false) == true, h.str("mode") == "avoid", days(answer.optJSONArray("days")),
+                words?.str("tiny").orEmpty(), task?.optBoolean("habit_ask_note", false) == true, notes(answer.optJSONArray("days")),
             )
         }
 
@@ -170,8 +201,8 @@ data class Habit(
     }
 }
 
-/** A day of a habit logged here that the server has not got yet: the [state], or for one that is counted the day's whole [amount]. */
-data class HabitTap(val id: String, val day: String, val state: String?, val amount: Double?, val at: Long, val until: Long) {
+/** A day of a habit logged here that the server has not got yet: the [state], or for one that is counted the day's whole [amount]; [note] is how it went, null to leave what is there. */
+data class HabitTap(val id: String, val day: String, val state: String?, val amount: Double?, val at: Long, val until: Long, val note: String? = null) {
     /** More taps may follow: nothing is sent yet. */
     fun held(now: Long = System.currentTimeMillis()): Boolean = now in at until until
 }
@@ -203,12 +234,12 @@ object Habits {
 
     fun taps(context: Context): List<HabitTap> = synchronized(lock) {
         read(tapsFile(context)) { o ->
-            HabitTap(o.str("id") ?: return@read null, o.str("day") ?: return@read null, o.str("state"), if (o.isNull("amount")) null else o.optDouble("amount"), o.optLong("at"), o.optLong("until"))
+            HabitTap(o.str("id") ?: return@read null, o.str("day") ?: return@read null, o.str("state"), if (o.isNull("amount")) null else o.optDouble("amount"), o.optLong("at"), o.optLong("until"), o.str("note"))
         }.orEmpty()
     }
 
     private fun writeTaps(context: Context, taps: List<HabitTap>) = write(tapsFile(context), JSONArray(taps.map {
-        JSONObject().put("id", it.id).put("day", it.day).put("state", it.state ?: JSONObject.NULL).put("amount", it.amount ?: JSONObject.NULL).put("at", it.at).put("until", it.until)
+        JSONObject().put("id", it.id).put("day", it.day).put("state", it.state ?: JSONObject.NULL).put("amount", it.amount ?: JSONObject.NULL).put("at", it.at).put("until", it.until).put("note", it.note ?: JSONObject.NULL)
     }))
 
     /** The habits as a widget shows them, with what was logged here; null before a first read. */
@@ -243,21 +274,62 @@ object Habits {
      */
     fun tap(context: Context, id: String, round: Boolean = false): Boolean = LocalDate.now().toString().let { today -> log(context, id) { it.tap(today, 0, 0, round) } }
 
+    /** [tap], and whether that was a check-in of a habit that asks how it went: then there is a note to ask for. */
+    fun checkIn(context: Context, id: String, round: Boolean = false): Boolean = asks(context, id) { tap(context, id, round) }
+
+    /** [tick] checks the task [id] off in a list: whether that was such a check-in. Not for one that was left from an earlier day, whose record is that day's. */
+    fun checkOff(context: Context, id: String, tick: () -> Unit): Boolean =
+        asks(context, id, tick) && Store.pending(context).any { it.id == id && it.occurrence == LocalDate.now().toString() }
+
+    private fun asks(context: Context, id: String, make: () -> Unit): Boolean {
+        val today = LocalDate.now().toString()
+        fun now() = list(context)?.firstOrNull { it.id == id }
+        val before = now()?.logged(today)
+        make()
+        return before == false && now()?.let { it.askNote && it.logged(today) } == true
+    }
+
+    /** The tick of [id] reached the server: the day stays done until the habits are read again. */
+    fun ticked(context: Context, id: String) = synchronized(lock) {
+        val today = LocalDate.now().toString()
+        val habits = kept(context) ?: return@synchronized
+        if (habits.any { it.id == id && it.state(today, today) == DayState.PENDING })
+            keep(context, habits.map { if (it.id == id) it.with(HabitTap(id, today, DayState.DONE, null, 0, 0), today) else it })
+    }
+
+    /** The tick of [id] was taken back: what was logged on top of it today goes too. */
+    fun unticked(context: Context, id: String) = synchronized(lock) {
+        val today = LocalDate.now().toString()
+        val taps = taps(context)
+        val left = taps.filterNot { it.id == id && it.day == today && it.held() }
+        if (left.size < taps.size) writeTaps(context, left)
+    }
+
     /** The same for what [what] makes of the habit as it stands: a day gone by, or an amount. */
     fun log(context: Context, id: String, what: (Habit) -> HabitTap?): Boolean {
         val app = context.applicationContext
         val now = System.currentTimeMillis()
+        var until = now + Tick.HOLD_MS
         synchronized(lock) {
-            val tap = list(app)?.firstOrNull { it.id == id }?.let(what)?.copy(at = now, until = now + Tick.HOLD_MS) ?: return false
+            val habit = list(app)?.firstOrNull { it.id == id } ?: return false
+            val made = what(habit) ?: return false
+            // Checked off in a list a moment ago: that tick goes first, or is taken back with the day.
+            val today = made.day == LocalDate.now().toString()
+            if (today && habit.clears(made)) Tick.drop(app, id)
+            val tick = if (today) Store.pending(app).firstOrNull { it.id == id } else null
+            if (tick != null) until = maxOf(until, tick.until)
+            // A note that was not sent yet goes along with what replaces it.
+            val note = made.note ?: if (habit.clears(made)) null else taps(app).firstOrNull { it.id == id && it.day == made.day }?.note
+            val tap = made.copy(at = now, until = until, note = note)
             val others = taps(app).filterNot { it.id == id && it.day == tap.day }
             val base = kept(app)?.firstOrNull { it.id == id }
             // One not held any more may be on its way: what undoes it has to be sent as well.
-            val sent = taps(app).any { it.id == id && it.day == tap.day && !it.held(now) }
+            val sent = tick != null || taps(app).any { it.id == id && it.day == tap.day && !it.held(now) }
             writeTaps(app, if (!sent && base?.already(tap) == true) others else others + tap)
         }
         HabitWidget.redrawAll(app)
-        Handler(Looper.getMainLooper()).postDelayed({ HabitWidget.redrawAll(app); if (taps(app).any { !it.held() }) Sync.runAsync(app) }, Tick.HOLD_MS + 50)
-        SyncJob.soon(app, Tick.HOLD_MS + 1_000)
+        Handler(Looper.getMainLooper()).postDelayed({ HabitWidget.redrawAll(app); if (taps(app).any { !it.held() }) Sync.runAsync(app) }, until - now + 50)
+        SyncJob.soon(app, until - now + 1_000)
         return true
     }
 
@@ -265,13 +337,17 @@ object Habits {
     fun send(context: Context, api: Api) {
         val zone = ZoneId.systemDefault().id
         for (t in taps(context).sortedBy { it.at }) {
-            if (t.held()) continue
+            // Before the tick of its task, it would have that complete the next day too.
+            if (t.held() || Store.pending(context).any { it.id == t.id }) continue
             val was = kept(context)?.firstOrNull { it.id == t.id }
             val body = JSONObject().put("date", t.day).put("timezone", zone)
-            if (t.amount != null) body.put("set_amount", t.amount) else body.put("state", t.state)
+            if (t.amount != null) body.put("set_amount", t.amount) else body.put("state", t.state).apply { t.note?.let { put("note", it) } }
             try {
                 if (t.state == DayState.SLIPPED && was?.early(t.day) == true) back(api, t, was.current)
                 val answer = api.post("/habits/${enc(t.id)}/log", body)
+                // The server takes no note with an amount: it goes on the record the goal made.
+                if (t.amount != null && t.note != null && was?.clears(t) == false)
+                    api.post("/habits/${enc(t.id)}/log", JSONObject().put("date", t.day).put("timezone", zone).put("state", DayState.DONE).put("note", t.note))
                 if (t.state == DayState.CLEAR && was != null) back(api, t, answer.optJSONObject("habit")?.str("current_date"))
                 synchronized(lock) {
                     // Kept as answered until the read that follows, so nothing flickers.

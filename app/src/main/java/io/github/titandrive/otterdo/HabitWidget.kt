@@ -103,7 +103,7 @@ class HabitWidget : AppWidgetProvider() {
             v.setViewVisibility(R.id.habit_title, if (TodayWidget.height(context, id) in 1 until 58) View.GONE else View.VISIBLE)
             pen.write(v, R.id.habit_title, name, if (done) R.color.muted else R.color.text, 11.5f, width - pen.px(12f), center = true, struck = h != null && done)
             v.setContentDescription(R.id.root, if (h == null) name else context.getString(if (done) R.string.habit_undo else R.string.habit_log, name))
-            v.setOnClickPendingIntent(R.id.root, if (h == null) RowAction.app(context, "/habits") else if (h.ask) RowAction.app(context, "/habits/" + Uri.encode(h.id)) else RowAction.habit(context, h.id, round(context)))
+            v.setOnClickPendingIntent(R.id.root, if (h == null) RowAction.app(context, "/habits") else if (h.ask) RowAction.week(context, h.id) else RowAction.habit(context, h.id, round(context)))
             return v
         }
 
@@ -201,9 +201,9 @@ class HabitWidget : AppWidgetProvider() {
             ring(context, v, h, state, open, color, pen.px(if (!rings) 18f else if (small) 34f else 46f))
             val round = round(context)
             v.setContentDescription(R.id.check, context.getString(if ((h.goal == 0.0 || round) && (DayState.full(state) != h.avoid)) R.string.habit_undo else R.string.habit_log, h.title))
-            // How much is asked for in OpenTodo, whose page for the habit has the field.
+            // How much is asked for in the pane, which has it go up and down.
             val page = RowAction.fillApp("/habits/" + Uri.encode(h.id))
-            v.setOnClickFillInIntent(R.id.check, if (!open) RowAction.fillWeek(h.id) else if (h.ask) page else RowAction.fillHabit(h.id, round))
+            v.setOnClickFillInIntent(R.id.check, if (!open || h.ask) RowAction.fillWeek(h.id) else RowAction.fillHabit(h.id, round))
             // The large rings and a small widget have no days to tap, so there the name leads to them.
             v.setOnClickFillInIntent(R.id.open, if (rings || small) RowAction.fillWeek(h.id) else page)
             if (small) {

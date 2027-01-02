@@ -308,7 +308,7 @@ class TaskActivity : PickerActivity() {
     }
 
     private fun complete() {
-        Tick.task(this, id)
+        if (Habits.checkOff(this, id) { Tick.task(this, id) }) startActivity(Haptics.inside(HabitActivity.asking(this, id)))
         finish()
     }
 

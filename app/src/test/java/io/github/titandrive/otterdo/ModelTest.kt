@@ -296,6 +296,43 @@ class ModelTest {
     )!!
 
     @Test
+    fun aHabitsTinyVersionAndNotesAreKept() {
+        val day = today.toString()
+        val o = JSONObject().put("habit", JSONObject().put("id", "r").put("untrusted_text", JSONObject().put("title", "r").put("tiny", "One page")).put("current_date", day))
+            .put("days", JSONArray().put(JSONObject().put("date", "2026-12-19").put("state", "tiny").put("untrusted_text", JSONObject().put("note", "Late"))).put(JSONObject().put("date", day).put("state", "pending")))
+        val h = Habit.fromServer(o, JSONObject().put("habit_ask_note", true), null)!!
+        assertEquals(Triple("One page", true, mapOf("2026-12-19" to "Late")), Triple(h.tiny, h.askNote, h.notes))
+        assertEquals(h, Habit.parse(h.toJson()))
+        // Nothing to note of a day that was not checked in.
+        assertEquals(null, h.noted(day, day, "Well"))
+        val tiny = h.with(HabitTap("r", day, "tiny", null, 0, 0))
+        assertTrue(tiny.logged(day) && tiny.streak == 1)
+        val note = tiny.noted(day, day, "Well")!!
+        assertEquals("tiny" to "Well", note.state to note.note)
+        assertTrue(!tiny.already(note) && tiny.with(note).already(note))
+        assertEquals("Well", tiny.with(note).notes[day])
+        // Done after all keeps the note; taken back, it goes with the day.
+        assertEquals("Well", tiny.with(note).with(HabitTap("r", day, "done", null, 0, 0)).notes[day])
+        assertEquals(null, tiny.with(note).with(HabitTap("r", day, "clear", null, 0, 0)).notes[day])
+    }
+
+    @Test
+    fun aNoteOnACountedHabitKeepsItsAmount() {
+        val day = today.toString()
+        val water = habit("water", day to "pending") { put("amount", 2.0) }
+        val one = water.with(water.tap(day, 0, 0)!!)
+        assertTrue(!one.logged(day) && one.noted(day, day, "x") == null)
+        val two = one.with(one.tap(day, 0, 0)!!)
+        val note = two.noted(day, day, "Easy")!!
+        assertEquals(2.0 to "Easy", note.amount to note.note)
+        assertTrue(!two.clears(note) && two.clears(two.add(day, -1.0)))
+        assertEquals(null, two.with(note).with(two.add(day, -1.0)).notes[day])
+        // Checked off as a task, without an amount: the note must not set it to none.
+        val task = habit("water", day to "done") { put("amount", 2.0) }.noted(day, day, "x")!!
+        assertEquals("done" to null, task.state to task.amount)
+    }
+
+    @Test
     fun aTapLogsAHabitAndTakesItBack() {
         val day = today.toString()
         val read = habit("read", "2026-12-19" to "done", day to "pending", "2026-12-21" to "upcoming")

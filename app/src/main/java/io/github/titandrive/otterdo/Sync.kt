@@ -68,7 +68,8 @@ object Sync {
                 } catch (e: ApiException) {
                     android.util.Log.i("Otterdo", "finished today: HTTP ${e.status}")
                 }
-                if (HabitWidget.placed(app)) try {
+                // Without the widget too, where one is to ask how it went when its task is ticked.
+                if (HabitWidget.placed(app) || (0 until tasks.length()).any { tasks.optJSONObject(it)?.optBoolean("habit_ask_note") == true }) try {
                     Habits.fetch(app, api, tasks, snapshot.projects)
                 } catch (e: ApiException) {
                     // A server without habits; the tasks are there all the same.
@@ -159,6 +160,7 @@ object Sync {
                 } else {
                     api.patch("/tasks/${enc(p.id)}", done)
                 }
+                Habits.ticked(context, p.id)
                 Store.removePending(context, p.id)
             } catch (e: ApiException) {
                 // The server said no (gone, forbidden, read-only token): the tick is dropped and the task shows again.

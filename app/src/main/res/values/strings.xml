@@ -47,6 +47,11 @@
     <string name="habits_loading">Loading your habits\u2026</string>
     <string name="empty_habits">No habits yet. Tap to add one in OpenTodo.</string>
     <string name="habit_day_done">Done</string>
+    <string name="habit_day_tiny">Tiny</string>
+    <string name="habit_tiny_is">Tiny: %1$s</string>
+    <string name="habit_note">How did it go?</string>
+    <string name="habit_note_save">Save the note</string>
+    <string name="habit_note_skip">Not now</string>
     <string name="habit_day_not_done">Not done</string>
     <string name="habit_day_kept">Kept</string>
     <string name="habit_day_slipped">Slipped</string>

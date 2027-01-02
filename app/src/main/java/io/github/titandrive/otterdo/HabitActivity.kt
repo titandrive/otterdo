@@ -1,14 +1,25 @@
 package io.github.titandrive.otterdo
 
+import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.Editable
+import android.text.InputFilter
+import android.text.InputType
+import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import java.time.LocalDate
@@ -18,10 +29,18 @@ import java.util.Locale
 /**
  * A habit's last seven days, large enough to tap: a tap picks a day and changes nothing. Below, that
  * day is done or not, kept or slipped, or its amount goes up and down; one that is counted has each
- * day's amount in its circle.
+ * day's amount in its circle. A habit that asks how it went has a line for that under a day that was
+ * checked in; the pane opens for it after a tap on a ring ([asking]).
  */
 class HabitActivity : SheetActivity() {
+    /** What is drawn anew with each change, and the line for a note, which stays while it is typed in. */
     private lateinit var items: LinearLayout
+    private lateinit var foot: LinearLayout
+    private var field: EditText? = null
+    /** The day and the saved note [foot] is for; null while it is empty. */
+    private var noting: Pair<LocalDate, String>? = null
+    /** The pane is there for the note alone: it goes once that is answered. */
+    private var asked = false
     private var id = ""
     private var drawn: Triple<Habit, LocalDate, LocalDate>? = null
     /** The day that is changed below; null is the last one that can be. */
@@ -39,9 +58,14 @@ class HabitActivity : SheetActivity() {
         super.onCreate(savedInstanceState)
         if (twice) return
         sheet(R.layout.activity_menu)
-        items = findViewById(R.id.items)
+        val all = findViewById<LinearLayout>(R.id.items)
+        items = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        foot = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        all.addView(items, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        all.addView(foot, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        asked = intent.getBooleanExtra(ASK, false)
         id = intent.getStringExtra(TaskActivity.ID).orEmpty()
-        items.setPadding(px(18f), px(18f), px(18f), px(18f))
+        all.setPadding(px(18f), px(18f), px(18f), px(18f))
     }
 
     override fun onResume() {
@@ -54,12 +78,95 @@ class HabitActivity : SheetActivity() {
         main.removeCallbacks(look)
     }
 
+    /** What was typed is kept when the pane goes, but for its cross. */
+    override fun finish() {
+        if (!twice) save()
+        super.finish()
+    }
+
+    /** Typed, and not what is saved already. */
+    private fun typed(): String? = field?.text?.toString()?.trim()?.takeIf { it.isNotEmpty() && it != noting?.second }
+
+    private fun save() {
+        val words = typed() ?: return
+        val on = noting?.first ?: return
+        noting = on to words
+        Habits.log(this, id) { it.noted(on.toString(), LocalDate.now().toString(), words) }
+    }
+
+    /** The line under a day that was checked in: what was noted of it, or the question. */
+    private fun note(h: Habit, on: LocalDate, today: LocalDate) {
+        val saved = h.notes[on.toString()].orEmpty()
+        if (!h.logged(on.toString(), today.toString()) || !h.askNote && saved.isEmpty()) {
+            foot.removeAllViews()
+            field = null
+            noting = null
+            return
+        }
+        if (noting == on to saved || noting?.first == on && typed() != null) return
+        foot.removeAllViews()
+        noting = on to saved
+        val line = EditText(this).apply {
+            background = null
+            typeface = mono
+            includeFontPadding = false
+            hint = getString(R.string.habit_note)
+            setText(saved)
+            setTextColor(getColor(R.color.text))
+            setHintTextColor(getColor(R.color.overlay1))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            isSingleLine = true
+            filters = arrayOf(InputFilter.LengthFilter(maxOf(NOTE, saved.length)))
+            setPadding(0, 0, 0, 0)
+        }
+        field = line
+        fun answered() {
+            save()
+            if (asked) return finish()
+            line.clearFocus()
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(line.windowToken, 0)
+            render()
+        }
+        val done = glyph(R.drawable.ic_check, R.color.mauve, 13f).apply {
+            contentDescription = getString(R.string.habit_note_save)
+            setBackgroundResource(ripple())
+            visibility = View.GONE
+            setOnClickListener { answered() }
+        }
+        val no = glyph(R.drawable.ic_x, R.color.subtext1, 14f).apply {
+            contentDescription = getString(R.string.habit_note_skip)
+            setBackgroundResource(ripple())
+            visibility = if (asked) View.VISIBLE else View.GONE
+            setOnClickListener { line.setText(saved); finish() }
+        }
+        line.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable) { done.visibility = if (typed() == null) View.GONE else View.VISIBLE }
+        })
+        line.setOnEditorActionListener { _, action, event ->
+            val enter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
+            if (action == EditorInfo.IME_ACTION_DONE || enter) { answered(); true } else false
+        }
+        foot.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundResource(R.drawable.field_bg)
+            setPadding(px(14f), 0, px(2f), 0)
+            addView(line, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+            addView(done, LinearLayout.LayoutParams(px(44f), px(44f)))
+            addView(no, LinearLayout.LayoutParams(px(44f), px(44f)))
+        }, LinearLayout.LayoutParams(MATCH_PARENT, px(48f)).apply { topMargin = px(10f) })
+    }
+
     private fun render() {
         val h = Habits.list(this)?.firstOrNull { it.id == id } ?: return finish()
         val today = LocalDate.now()
         val on = picked?.takeIf { it > today.minusDays(7) && h.open(it.toString(), today.toString()) }
             ?: (0L..6L).map { today.minusDays(it) }.firstOrNull { h.open(it.toString(), today.toString()) } ?: today
         val now = Triple(h, today, on)
+        note(h, on, today)
         if (drawn == now) return
         drawn = now
         items.removeAllViews()
@@ -84,7 +191,11 @@ class HabitActivity : SheetActivity() {
         for (back in 6L downTo 0L) week.addView(day(h, today.minusDays(back), today, on, color), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         items.addView(week, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-        if (h.open(on.toString(), today.toString())) items.addView(if (h.goal > 0) amount(h, on, today) else choice(h, on, today), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(12f) })
+        val open = h.open(on.toString(), today.toString())
+        if (open) items.addView(if (h.goal > 0) amount(h, on, today) else choice(h, on, today), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(12f) })
+        // What counts as tiny, for who does not know it by heart.
+        if (open && h.goal == 0.0 && !h.avoid && h.tiny.isNotBlank())
+            items.addView(text(getString(R.string.habit_tiny_is, h.tiny), R.color.subtext0, 13f, lines = 2), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(4f) })
     }
 
     private fun day(h: Habit, day: LocalDate, today: LocalDate, on: LocalDate, color: Int): View {
@@ -121,7 +232,7 @@ class HabitActivity : SheetActivity() {
             if (can) {
                 setBackgroundResource(if (day == on) R.drawable.tile_selected_bg else ripple())
                 isSelected = day == on
-                setOnClickListener { picked = day; render() }
+                setOnClickListener { save(); picked = day; render() }
             }
         }
     }
@@ -145,13 +256,17 @@ class HabitActivity : SheetActivity() {
     /** What a day can be, what the server is told for it, and whether it is that. */
     private class Side(val name: Int, val state: String, val on: Boolean, val tint: Int)
 
-    /** The two a day that is not counted goes between; a skipped one is neither. */
+    /** What a day that is not counted goes between, with the tiny version where the habit has one; a skipped day is none of them. */
     private fun sides(h: Habit, state: String?): List<Side> = (state == DayState.SKIPPED).let { skipped ->
         if (h.avoid) (state == DayState.SLIPPED).let { listOf(Side(R.string.habit_day_kept, DayState.CLEAR, !it && !skipped, R.color.text), Side(R.string.habit_day_slipped, DayState.SLIPPED, it, R.color.red)) }
-        else DayState.full(state).let { listOf(Side(R.string.habit_day_not_done, DayState.CLEAR, !it && !skipped, R.color.text), Side(R.string.habit_day_done, DayState.DONE, it, R.color.text)) }
+        else listOfNotNull(
+            Side(R.string.habit_day_not_done, DayState.CLEAR, !DayState.full(state) && !skipped, R.color.text),
+            Side(R.string.habit_day_tiny, DayState.TINY, state == DayState.TINY, R.color.text).takeIf { h.tiny.isNotBlank() || it.on },
+            Side(R.string.habit_day_done, DayState.DONE, state == DayState.DONE, R.color.text),
+        )
     }
 
-    /** Whether [on] was done, or kept to: two sides to tap, the one that holds filled. */
+    /** Whether [on] was done, or kept to: sides to tap, the one that holds filled. */
     private fun choice(h: Habit, on: LocalDate, today: LocalDate): View = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = px(48f)
@@ -187,5 +302,14 @@ class HabitActivity : SheetActivity() {
         step(R.drawable.ic_minus, R.string.habit_less, -h.step, h.amount(day) > 0)
         addView(text(HabitWidget.amount(this@HabitActivity, h, day), R.color.text, 15f))
         step(R.drawable.ic_plus, R.string.habit_more, h.step, true)
+    }
+
+    companion object {
+        private const val ASK = "ask"
+        /** As long as OpenTodo's own line takes, characters. */
+        private const val NOTE = 500
+
+        /** The pane of [id] right after a check-in, to ask how it went. */
+        fun asking(context: Context, id: String): Intent = Intent(context, HabitActivity::class.java).putExtra(TaskActivity.ID, id).putExtra(ASK, true)
     }
 }
