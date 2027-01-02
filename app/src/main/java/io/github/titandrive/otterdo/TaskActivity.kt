@@ -395,7 +395,7 @@ class TaskActivity : PickerActivity() {
         }
 
         // The date.
-        val due = t.due?.local(ZoneId.systemDefault())
+        val due = t.stands(today.toString(), ZoneId.systemDefault())
         val date = due?.let { runCatching { LocalDate.parse(it.date) }.getOrNull() }
         val time = due?.time?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
         val day = LinearLayout(this).apply {

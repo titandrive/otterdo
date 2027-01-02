@@ -83,6 +83,12 @@ data class Task(
     /** When it was made, unix ms; 0 when that is not known. */
     val created: Long = 0,
 ) {
+    /**
+     * The date and time it is listed with on [today], on this phone's clock. A habit is never late, as in
+     * OpenTodo (web/src/lib/views.ts neverLate): a day it was not kept, or only in part, is over, and it is for today.
+     */
+    fun stands(today: String, zone: ZoneId): Due? = due?.local(zone)?.let { if (habit && it.date < today) it.copy(date = today) else it }
+
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("title", title).put("project_id", projectId ?: JSONObject.NULL).put("parent_id", parentId ?: JSONObject.NULL)
         .put("priority", priority)
@@ -531,10 +537,10 @@ class Snapshot(
 
     /** [t] as a line by itself, on this phone's clock. */
     private fun line(t: Task, today: LocalDate, now: LocalTime, zone: ZoneId): Row {
-        val local = t.due?.local(zone)
         val day = today.toString()
+        val local = t.stands(day, zone)
         val clock = "%02d:%02d".format(now.hour, now.minute)
-        val late = local != null && (local.date < day || (local.date == day && local.time != null && local.time < clock))
+        val late = !t.habit && local != null && (local.date < day || (local.date == day && local.time != null && local.time < clock))
         return row(t, local, late || (t.deadline != null && t.deadline < day))
     }
 
@@ -641,11 +647,11 @@ class Snapshot(
         val clock = "%02d:%02d".format(now.hour, now.minute)
         return tasks
             .mapNotNull { t ->
-                val local = t.due?.local(zone)
+                val local = t.stands(day, zone)
                 val hard = (local != null && local.date <= day) || (t.deadline != null && t.deadline <= day)
                 val started = t.start != null && t.start != "someday" && t.start <= day && !(t.start == day && t.startTime != null && t.startTime > clock)
                 if (!hard && !started) return@mapNotNull null
-                val late = local != null && (local.date < day || (local.date == day && local.time != null && local.time < clock))
+                val late = !t.habit && local != null && (local.date < day || (local.date == day && local.time != null && local.time < clock))
                 val overdue = late || (t.deadline != null && t.deadline < day && local?.date != day)
                 t to row(t, local, overdue)
             }

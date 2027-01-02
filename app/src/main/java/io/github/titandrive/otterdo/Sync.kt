@@ -148,7 +148,9 @@ object Sync {
             if (p.held()) continue
             try {
                 val done = JSONObject().put("completed_at", p.at)
-                if (p.recurring && p.occurrence != null) {
+                if (p.recurring && Habits.caughtUp(context, api, p)) {
+                    // A habit, for today.
+                } else if (p.recurring && p.occurrence != null) {
                     try {
                         api.post("/tasks/${enc(p.id)}/occurrences/${p.occurrence}/complete", done)
                     } catch (e: ApiException) {

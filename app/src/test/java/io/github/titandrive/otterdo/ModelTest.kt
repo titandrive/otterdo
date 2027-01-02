@@ -252,6 +252,22 @@ class ModelTest {
     }
 
     @Test
+    fun aHabitIsNeverLate() {
+        val s = snapshot(
+            task("part", "due" to due("2026-12-19"), "habit" to true), task("nine", "due" to due("2026-12-17", "09:00"), "habit" to true),
+            task("chore", "due" to due("2026-12-19")), task("tomorrow", "due" to due("2026-12-21"), "habit" to true),
+        )
+        for (kind in listOf(ViewSpec.UPCOMING, ViewSpec.TODAY)) {
+            val rows = s.rows(ViewSpec(kind), today, noon, zone, null).associateBy { it.id }
+            assertEquals("overdue", rows.getValue("chore").group)
+            for (id in listOf("part", "nine")) rows.getValue(id).let { assertEquals(listOf("2026-12-20", "2026-12-20", false), listOf(it.group, it.date, it.overdue)) }
+        }
+        // What a tick names is still the server's own date.
+        assertEquals("2026-12-19", s.rows(ViewSpec(), today, noon, zone, null).first { it.id == "part" }.occurrence)
+        assertEquals("2026-12-21", s.rows(ViewSpec(ViewSpec.UPCOMING), today, noon, zone, null).first { it.id == "tomorrow" }.group)
+    }
+
+    @Test
     fun upcomingStartsWithWhatIsOverdueAndToday() {
         val s = snapshot(
             task("ahead", "due" to due("2026-12-21")),

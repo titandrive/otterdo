@@ -277,9 +277,9 @@ object Habits {
     /** [tap], and whether that was a check-in of a habit that asks how it went: then there is a note to ask for. */
     fun checkIn(context: Context, id: String, round: Boolean = false): Boolean = asks(context, id) { tap(context, id, round) }
 
-    /** [tick] checks the task [id] off in a list: whether that was such a check-in. Not for one that was left from an earlier day, whose record is that day's. */
+    /** [tick] checks the task [id] off in a list: whether that was such a check-in. One that was left from an earlier day is checked in for today ([Sync]). */
     fun checkOff(context: Context, id: String, tick: () -> Unit): Boolean =
-        asks(context, id, tick) && Store.pending(context).any { it.id == id && it.occurrence == LocalDate.now().toString() }
+        asks(context, id, tick) && Store.pending(context).any { it.id == id && it.occurrence != null && it.occurrence <= LocalDate.now().toString() }
 
     private fun asks(context: Context, id: String, make: () -> Unit): Boolean {
         val today = LocalDate.now().toString()
@@ -287,6 +287,28 @@ object Habits {
         val before = now()?.logged(today)
         make()
         return before == false && now()?.let { it.askNote && it.logged(today) } == true
+    }
+
+    /**
+     * The tick of a habit that was left from an earlier day is for the day it was made, as in OpenTodo
+     * (web/src/lib/habitActions.ts checkIn): that day is logged, and the habit goes on from there. False for
+     * any other, and on a day that is none of the habit's own: then the day it was left from is completed.
+     */
+    fun caughtUp(context: Context, api: Api, p: Pending): Boolean {
+        val zone = ZoneId.systemDefault()
+        val day = java.time.Instant.ofEpochMilli(p.at).atZone(zone).toLocalDate().toString()
+        if (p.occurrence == null || p.occurrence >= day) return false
+        val h = kept(context)?.firstOrNull { it.id == p.id }?.takeIf { !it.avoid && it.open(day) } ?: return false
+        return try {
+            api.post("/habits/${enc(p.id)}/log", JSONObject().put("date", day).put("timezone", zone.id).apply {
+                // One with an amount has all of it.
+                if (h.goal > 0) put("set_amount", maxOf(h.goal, h.days[day]?.second ?: 0.0)) else put("state", DayState.DONE)
+            })
+            true
+        } catch (e: ApiException) {
+            if (e.status != 400 && e.status != 404) throw e
+            false
+        }
     }
 
     /** The tick of [id] reached the server: the day stays done until the habits are read again. */
